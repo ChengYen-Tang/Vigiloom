@@ -192,11 +192,40 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
     internal static bool IsInactive(bool stopped, bool revoked, ServiceHealthUnknownReason? reason) =>
         stopped || revoked || reason == ServiceHealthUnknownReason.Disabled;
 
+    internal static WorkspaceSection SummarizeApplications(IEnumerable<PublicHealthOverview> states)
+    {
+        ApplicationCounts counts = new();
+        foreach (PublicHealthOverview state in states) counts.Add(state);
+        return counts.Section([]);
+    }
+
+    private sealed class ApplicationCounts
+    {
+        private int total, attention, affected, healthy;
+
+        public int Add(PublicHealthOverview state)
+        {
+            total++;
+            if (IsInactive(state)) return 3;
+            if (state.Status.State == ServiceHealthState.Healthy)
+            {
+                healthy++;
+                return 2;
+            }
+            attention++;
+            if (state.Status.State == ServiceHealthState.Unknown) return 1;
+            affected++;
+            return 0;
+        }
+
+        public WorkspaceSection Section(IReadOnlyList<WorkspaceItem> items) =>
+            new(total, attention, items) { Affected = affected, Healthy = healthy };
+    }
+
     private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token, Guid? groupId, bool includeTelemetry)
     {
         List<WorkspaceItem> items = new();
-        int count = 0; int attention = 0;
-        int affected = 0, healthy = 0;
+        ApplicationCounts counts = new();
         for (int page = 1; ;)
         {
             GroupServiceOverviewPage batch = await services.ListForOverviewAsync(groupId, page, token);
@@ -207,12 +236,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
             {
                 PublicHealthOverview state = states.TryGetValue(service.Id, out PublicHealthOverview? observed) ? observed :
                     new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
-                count++;
-                bool inactive = IsInactive(state);
-                int priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
-                if (priority < 2) attention++;
-                if (priority == 0) affected++;
-                if (!inactive && state.Status.State == ServiceHealthState.Healthy) healthy++;
+                int priority = counts.Add(state);
                 string name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
                     state.Status.State switch { ServiceHealthState.Healthy => "正常", ServiceHealthState.Degraded => "降級", ServiceHealthState.Unhealthy => "異常", _ => "未知或資料不足" };
                 Keep(items, new(service.Id, service.Name, service.Environment, name, state.LastEvaluatedAt, priority));
@@ -240,7 +264,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 for (int i = 0; i < items.Count; i++) items[i] = items[i] with { TelemetryUnavailable = true };
             }
         }
-        return new(count, attention, items) { Affected = affected, Healthy = healthy };
+        return counts.Section(items);
     }
 
     private static string AgentName(AgentConnectionState state) => state switch

@@ -127,12 +127,14 @@
     private string? error;
     private bool confirm;
 
+    [Parameter] public DeviceDetails? Current { get; set; }
+
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         if (Id is Guid id)
         {
-            device = await Devices.GetAsync(id, token);
+            device = Current?.Id == id ? Current : await Devices.GetAsync(id, token);
             if (device is null || device.Archived)
             {
                 Input = null;
@@ -140,20 +142,9 @@
                 return;
             }
         }
-        if (Id is Guid deviceId)
-        {
-            publication = await Publications.GetAsync("devices", deviceId, token);
-            if (publication is not null)
-            {
-                for (int page = 1; ; page++)
-                {
-                    PublicationTemplatePage result = await Publications.TemplatesAsync(page, token);
-                    templates.AddRange(result.Items);
-                    if (!result.HasMore || result.Items.Count == 0) break;
-                }
-            }
-        }
-        options = await Groups.GetDeviceGroupOptionsAsync(Id, token);
+        Task<DeviceGroupOption[]> groups = Groups.GetDeviceGroupOptionsAsync(Id, token);
+        if (Id is Guid deviceId) await Task.WhenAll(groups, ReadPublicationAsync(deviceId, token));
+        options = await groups;
         Input ??= new()
         {
             Name = device?.Name ?? "", Target = device?.ManualTargets?.FirstOrDefault() ?? device?.Address ?? "",
@@ -165,6 +156,18 @@
             Enabled = device?.Enabled ?? true, Version = device?.Version,
             Selected = options.Where(option => option.IsMember || device is null && option.Id == Group).Select(option => option.Id).ToArray()
         };
+    }
+
+    private async Task ReadPublicationAsync(Guid deviceId, CancellationToken token)
+    {
+        publication = await Publications.GetAsync("devices", deviceId, token);
+        if (publication is null) return;
+        for (int page = 1; ; page++)
+        {
+            PublicationTemplatePage result = await Publications.TemplatesAsync(page, token);
+            templates.AddRange(result.Items);
+            if (!result.HasMore || result.Items.Count == 0) break;
+        }
     }
 
     private async Task SaveAsync()

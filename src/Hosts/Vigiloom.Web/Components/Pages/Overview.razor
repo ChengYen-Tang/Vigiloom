@@ -154,10 +154,13 @@
             {
                 Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
-                await Task.WhenAll(current, security);
+                Task<Vigiloom.Contracts.Groups.GroupDetails?> selected = Detail is not null && Group is Guid group
+                    ? Services.GetRequiredService<IGroupManagement>().GetAsync(group, token)
+                    : Task.FromResult<Vigiloom.Contracts.Groups.GroupDetails?>(null);
+                await Task.WhenAll(current, security, selected);
                 overview = await current;
                 securityCount = await security;
-                if (Detail is not null && Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
+                groupName = (await selected)?.Name;
                 if (overview is { } data)
                 {
                     changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping"))

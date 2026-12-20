@@ -161,14 +161,23 @@
         HttpContext.Response.Headers.CacheControl = "no-store";
         NewSource ??= new();
         if (Issue) return;
-        sources = await Sources.ListAsync(Number, token);
-        if (CollectorId is Guid id && await Collector.GetAsync(id, token) is { } owner)
+        Task<IReadOnlyList<ServiceSourceSummary>> sourceList = Sources.ListAsync(Number, token);
+        await Task.WhenAll(sourceList, ReadCollectorsAsync(token));
+        sources = await sourceList;
+        if (selected is { } owner)
         {
-            selected = owner;
-            routes = await Collector.RoutesAsync(id, token);
             HashSet<Guid> mapped = routes.Select(route => route.SourceId).ToHashSet();
             available = sources.Where(item => !item.RevokedAt.HasValue && item.Id != owner.MonitoringSourceId && !mapped.Contains(item.Id)).ToArray();
             Mapping ??= new() { Version = owner.Version };
+        }
+    }
+
+    private async Task ReadCollectorsAsync(CancellationToken token)
+    {
+        selected = CollectorId is Guid id ? await Collector.GetAsync(id, token) : null;
+        if (selected is not null)
+        {
+            routes = await Collector.RoutesAsync(selected.Id, token);
             return;
         }
         collectorItems = await Collector.ListAsync(CollectorNumber, token);

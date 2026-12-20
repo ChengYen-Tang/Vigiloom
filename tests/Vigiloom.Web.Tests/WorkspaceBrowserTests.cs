@@ -101,6 +101,7 @@ public sealed class WorkspaceBrowserTests
             await Assertions.Expect(users.Locator(".user-table")).ToBeVisibleAsync();
             await users.Locator(".workspace-dialog-close").ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveValueAsync("角色");
+            await Assertions.Expect(matches).ToBeFocusedAsync();
         }, TestContext.CancellationToken);
 
     [TestMethod]

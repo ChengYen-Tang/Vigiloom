@@ -106,7 +106,7 @@
         }
         else if (!IsDialogBackground && Edit && !device.Archived)
         {
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Navigation.GetUriWithQueryParameter("edit", (bool?)null)" Group="Group" /></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" Current="device" CloseUrl="@Navigation.GetUriWithQueryParameter("edit", (bool?)null)" Group="Group" /></AuthorizeView>
         }
     }
 </main>

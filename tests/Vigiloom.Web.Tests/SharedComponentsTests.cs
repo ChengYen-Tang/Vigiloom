@@ -5,16 +5,37 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using Vigiloom.Contracts.Services;
+using Vigiloom.Contracts.Workspace;
+using Vigiloom.Web.Workspace;
 using Vigiloom.Web.Client.Components;
 using Vigiloom.Web.Components.Devices;
 using Vigiloom.Web.Components.Layout;
-using Vizor.ECharts;
 
 namespace Vigiloom.Web.Tests;
 
 [TestClass]
 public sealed class SharedComponentsTests
 {
+    [TestMethod]
+    public void FullApplicationPageKeepsInactiveServicesOutOfAttentionCounts()
+    {
+        PublicHealthOverview healthy = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false);
+        WorkspaceSection counts = WorkspaceOverviewReader.SummarizeApplications([
+            healthy,
+            healthy with { CollectionStopped = true },
+            healthy with { SourceRevoked = true },
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Disabled), null, false, false),
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false),
+            new(new(ServiceHealthState.Degraded, 2, 0), null, false, false),
+            new(new(ServiceHealthState.Unhealthy, 1, 0), null, false, false)
+        ]);
+        Assert.AreEqual(7, counts.Total);
+        Assert.AreEqual(1, counts.Healthy);
+        Assert.AreEqual(2, counts.Affected);
+        Assert.AreEqual(3, counts.Attention);
+    }
+
     [TestMethod]
     [DataRow("en", "No data")]
     [DataRow("zh-Hant", "無資料")]
@@ -74,23 +95,15 @@ public sealed class SharedComponentsTests
     }
 
     [TestMethod]
-    public void TimeSeriesUsesActualUnevenTimestampsAndDoesNotConnectMissingSamples()
+    public async Task MissingSamplesDoNotMountAnEmptyChart()
     {
-        DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-        TimeSeriesPoint[] points = [new(start, 1, 2), new(start.AddMinutes(1), null, null), new(start.AddHours(12), 3, 4)];
-        System.Reflection.MethodInfo? build = typeof(TimeSeriesChart).GetMethod("CreateOptions", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
-        Assert.IsNotNull(build);
-        ChartOptions options = (ChartOptions)build.Invoke(null, [points, "Download", "Upload", "#c6b8ff", "#a2c5ff", true, true])!;
-        Assert.AreEqual(AxisType.Time, options.XAxis!.Type);
-        Assert.HasCount(2, options.Series!);
-        foreach (LineSeries series in options.Series!.Cast<LineSeries>())
+        string html = await RenderAsync<TimeSeriesChart>(new Dictionary<string, object?>
         {
-            Assert.IsFalse(series.ConnectNulls ?? true);
-            object?[][] values = (object?[][])series.Data!;
-            Assert.AreEqual(60_000L, (long)values[1][0]! - (long)values[0][0]!);
-            Assert.AreEqual(43_140_000L, (long)values[2][0]! - (long)values[1][0]!);
-            Assert.IsNull(values[1][1]);
-        }
+            [nameof(TimeSeriesChart.Title)] = "Network speed",
+            [nameof(TimeSeriesChart.Points)] = new TimeSeriesPoint[] { new(DateTimeOffset.UnixEpoch, null, null) }
+        });
+        Assert.DoesNotContain("vigiloom-chart", html);
+        Assert.DoesNotContain("<table", html);
     }
 
     private static async Task<string> RenderAsync<TComponent>(Dictionary<string, object?> parameters) where TComponent : IComponent

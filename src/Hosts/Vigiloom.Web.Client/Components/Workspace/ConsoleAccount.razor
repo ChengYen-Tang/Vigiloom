@@ -62,7 +62,8 @@
         using PeriodicTimer timer = new(TimeSpan.FromSeconds(30));
         try
         {
-            do
+            // The server has already revalidated the cookie and rendered the current user for this navigation.
+            while (await timer.WaitForNextTickAsync(token))
             {
                 await InvokeAsync(async () =>
                 {
@@ -70,7 +71,6 @@
                     if (!token.IsCancellationRequested) StateHasChanged();
                 });
             }
-            while (await timer.WaitForNextTickAsync(token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }

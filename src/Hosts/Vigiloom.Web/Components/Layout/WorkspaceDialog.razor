@@ -8,7 +8,8 @@
     </div>
 }
 <dialog class="card workspace-dialog @Size" aria-label="@(TitleId is null ? Title : null)" aria-labelledby="@TitleId" data-workspace-dialog>
-    <a class="button workspace-dialog-close" href="@CloseUrl" data-enhance-nav="false" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
+    <a class="button workspace-dialog-close" href="@CloseUrl" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
+    <div class="navigation-progress" role="status" hidden>@T("載入中…", "加载中…", "Loading…")</div>
     <div class="workspace-dialog-body">
         @if (TitleId is not null)
         {

@@ -79,9 +79,12 @@
     protected override async Task OnInitializedAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        channel = await Line.GetAsync(token);
+        Task<LineChannelView> settings = Line.GetAsync(token);
+        Task<IReadOnlyList<LineDeliverySummary>> recent = Line.GetRecentAsync(token);
+        await Task.WhenAll(settings, recent);
+        channel = await settings;
         Input ??= new() { Enabled = channel.Enabled, Seconds = channel.AggregationSeconds };
-        deliveries = await Line.GetRecentAsync(token);
+        deliveries = await recent;
         if (Saved) message = T("設定已儲存", "设置已保存", "Settings saved");
     }
 

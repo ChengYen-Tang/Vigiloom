@@ -47,6 +47,14 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("50");
         await page.GetByRole(AriaRole.Link, new() { Name = "上一頁" }).ClickAsync();
         await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("80");
+        await AssertSpeedChartAsync(page);
+
+        await page.RouteAsync("**/Components/TimeSeriesChart*.js", route => route.AbortAsync());
+        await page.ReloadAsync();
+        ILocator fallback = page.Locator(".time-series-chart");
+        await Assertions.Expect(fallback.GetByRole(AriaRole.Status)).ToHaveTextAsync("圖表暫時無法顯示", new() { Timeout = 30000 });
+        await fallback.Locator("summary").ClickAsync();
+        await Assertions.Expect(fallback.Locator("tbody tr")).ToHaveCountAsync(4);
     }, context.CancellationToken);
 
     private static async Task AssertSpeedChartAsync(IPage page)
@@ -66,6 +74,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                 const [download, upload] = options.series;
                 return options.xAxis.length === 1 && options.yAxis.length === 1
                     && download.name === '下載' && upload.name === '上傳'
+                    && download.data.every((point, i) => point[0] === upload.data[i][0])
                     && download.data[0][1] === 80 && upload.data[0][1] === 20
                     && download.data[1][1] === null && upload.data[1][1] === null
                     && download.data[2][1] === 50 && upload.data[2][1] === null

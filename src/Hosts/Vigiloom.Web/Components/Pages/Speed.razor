@@ -167,14 +167,21 @@
     {
         CancellationToken token = HttpContext.RequestAborted;
         DateTimeOffset until = Clock.GetUtcNow();
-        result = await SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
+        Task<SpeedHistoryPage> history = SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
+        details = null;
+        if (!IsDialogBackground && (Run ?? RunId) is Guid id)
+        {
+            Task<SpeedRunDetails?> selection = SpeedHistory.GetAsync(id, token);
+            await Task.WhenAll(history, selection);
+            details = await selection;
+        }
+        result = await history;
         points = result.Trend.OrderBy(item => item.CompletedAt ?? item.StartedAt ?? item.RequestedAt).Select(item =>
         {
             bool measured = HasMeasurement(item);
             return new TimeSeriesPoint(item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
                 measured ? item.DownloadMbps : null, measured ? item.UploadMbps : null);
         }).ToArray();
-        details = !IsDialogBackground && (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
     }
 
     private async Task CancelAsync()

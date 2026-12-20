@@ -197,9 +197,15 @@
         try
         {
             data = await Timeline.GetAsync(query, token);
-            if (!IsDialogBackground) await Audit.RecordAsync(actor, query, data.Items.Count, false, token);
             items = data.Items.Where(entry => !Security || SecuritySources.Contains(entry.Source, StringComparer.Ordinal)).ToArray();
-            names = IsDialogBackground ? new([], []) : await Names.ReadAsync(items.Select(entry => (entry.ResourceId, entry.ResourceKind)), token);
+            names = new([], []);
+            if (!IsDialogBackground)
+            {
+                Task audit = Audit.RecordAsync(actor, query, data.Items.Count, false, token);
+                Task<ResourceNames> resources = Names.ReadAsync(items.Select(entry => (entry.ResourceId, entry.ResourceKind)), token);
+                await Task.WhenAll(audit, resources);
+                names = await resources;
+            }
             failed = false;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)

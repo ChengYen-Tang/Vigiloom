@@ -56,7 +56,13 @@
     protected override async Task OnInitializedAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        status = await Platform.GetAsync(token);
+        Task<PlatformStatusSnapshot> health = Platform.GetAsync(token);
+        await Task.WhenAll(health, ReadJobsAsync(token));
+        status = await health;
+    }
+
+    private async Task ReadJobsAsync(CancellationToken token)
+    {
         try { jobs = await JobsReader.GetAsync(token); }
         catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read recent jobs."); failed = true; }
     }

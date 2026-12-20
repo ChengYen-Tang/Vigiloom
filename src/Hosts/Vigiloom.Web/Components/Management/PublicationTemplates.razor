@@ -114,8 +114,11 @@
         CancellationToken token = HttpContext.RequestAborted;
         if (!Editing)
         {
-            templates = await Publications.TemplatesAsync(Math.Clamp(Page ?? 1, 1, 10000), token);
-            currentDefault = await Publications.DefaultTemplateAsync(token);
+            Task<PublicationTemplatePage> page = Publications.TemplatesAsync(Math.Clamp(Page ?? 1, 1, 10000), token);
+            Task<PublicationTemplateItem?> defaultTemplate = Publications.DefaultTemplateAsync(token);
+            await Task.WhenAll(page, defaultTemplate);
+            templates = await page;
+            currentDefault = await defaultTemplate;
             return;
         }
         if (Input is not null) return;

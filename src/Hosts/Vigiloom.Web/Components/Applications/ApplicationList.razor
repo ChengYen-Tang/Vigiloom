@@ -242,8 +242,10 @@
             }).ToArray();
             hasMore = (long)directory.Page * directory.PageSize < directory.Total;
             if (HttpMethods.IsGet(HttpContext.Request.Method))
-                overview = await Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>()
-                    .ReadApplicationSectionAsync(token, Group, includeTelemetry: false);
+                overview = Number == 1 && SelectedHealth is null && string.IsNullOrWhiteSpace(Search) &&
+                    rows.Length == directory.Total && rows.All(row => row.Summary is not null)
+                    ? WorkspaceOverviewReader.SummarizeApplications(rows.Select(row => row.Summary!.Health))
+                    : await Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group, includeTelemetry: false);
             if (History is Guid id && (Group is null || rows.Any(item => item.Id == id)) && (await Published.ServiceAsync(id, token))?.HasPublicHistory == true)
                 historyId = id;
         }

@@ -82,11 +82,18 @@
         bool[] observed = new bool[counts.Length];
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
-        foreach (PublicService service in services)
+        foreach (PublicService[] batch in services.Where(service => service.HasPublicPeriods).Chunk(4))
         {
-            if (!service.HasPublicPeriods) continue;
-            PublicServiceHealthPeriods? history = await published.ServicePeriodsAsync(service.Id, start, end, timeout.Token);
-            if (history is null) continue;
+            PublicServiceHealthPeriods?[] histories = await Task.WhenAll(batch.Select(service =>
+                published.ServicePeriodsAsync(service.Id, start, end, timeout.Token)));
+            foreach (PublicServiceHealthPeriods? history in histories)
+                if (history is not null) AddHistory(history);
+        }
+        return Enumerable.Range(0, counts.Length).Select(index =>
+            new TimeSeriesPoint(start.AddTicks(width.Ticks * index), observed[index] ? counts[index] : null)).ToArray();
+
+        void AddHistory(PublicServiceHealthPeriods history)
+        {
             HashSet<int> affected = [];
             foreach (PublicHealthPeriod period in history.Periods)
             {
@@ -102,7 +109,5 @@
             }
             foreach (int bucket in affected) counts[bucket]++;
         }
-        return Enumerable.Range(0, counts.Length).Select(index =>
-            new TimeSeriesPoint(start.AddTicks(width.Ticks * index), observed[index] ? counts[index] : null)).ToArray();
     }
 }

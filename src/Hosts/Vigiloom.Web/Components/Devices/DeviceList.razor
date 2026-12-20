@@ -242,7 +242,21 @@
 
     private async Task ReadInventoryAsync(CancellationToken token)
     {
-        if (!Archived && Filter is Reachability filter && HttpMethods.IsGet(HttpContext.Request.Method))
+        if (Archived || !HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            await ReadMatchesAsync(token);
+            return;
+        }
+
+        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> counts = Services
+            .GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>().ReadDeviceSectionsAsync(token, Group);
+        await Task.WhenAll(counts, ReadMatchesAsync(token));
+        overview = await counts;
+    }
+
+    private async Task ReadMatchesAsync(CancellationToken token)
+    {
+        if (Filter is Reachability filter && HttpMethods.IsGet(HttpContext.Request.Method))
         {
             DevicePage first = await ReadPageAsync(1, token);
             List<DeviceRow> matches = new(first.PageSize);
@@ -268,8 +282,6 @@
             total = batch.Total;
             hasMore = (long)batch.Page * batch.PageSize < total;
         }
-        if (!Archived && HttpMethods.IsGet(HttpContext.Request.Method))
-            overview = await Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>().ReadDeviceSectionsAsync(token, Group);
     }
 
     private Task<DevicePage> ReadPageAsync(int page, CancellationToken token) => Devices.ListAsync(

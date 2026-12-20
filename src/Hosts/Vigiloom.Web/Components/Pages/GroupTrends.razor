@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.Workspace
+@using Vigiloom.Web.Groups
 @inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
 @inject IServiceProvider Services
 @inject TimeProvider Clock
@@ -113,10 +114,10 @@
         try
         {
             Task<WorkspaceAlert[]> alerts = Services.GetRequiredService<WorkspaceAlertHistory>().ReadAsync(Group, begin, now, token);
-            Task<WorkspaceSection> applications = Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group);
+            Task<int?> applications = ApplicationCountAsync(token);
             await Task.WhenAll(alerts, applications);
             WorkspaceAlert[] episodes = await alerts;
-            WorkspaceSection state = await applications;
+            int? total = await applications;
             Dictionary<DateOnly, (int Services, int Devices)> counts = episodes.GroupBy(item => OfDay(item.OpenedAt))
                 .ToDictionary(items => items.Key, items => (items.Count(item => !item.IsDevice), items.Count(item => item.IsDevice)));
             points = Enumerable.Range(0, 7).Select(index =>
@@ -128,7 +129,7 @@
             serviceCount = counts.Values.Sum(value => value.Services);
             ApplicationCount[] affected = episodes.Where(item => !item.IsDevice).GroupBy(item => item.ResourceId)
                 .Select(items => new ApplicationCount(items.Key, items.First().Name, items.Count())).ToArray();
-            applicationRatio = state.Unavailable ? "—" : $"{affected.Length} / {state.Total}";
+            applicationRatio = total.HasValue ? $"{affected.Length} / {total}" : "—";
             ranked = affected.Where(item => item.Count > 1).OrderByDescending(item => item.Count)
                 .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
             selectedEvents = episodes.Where(item => OfDay(item.OpenedAt) == selected).OrderByDescending(item => item.OpenedAt).ToArray();
@@ -138,6 +139,21 @@
         {
             Logger.LogWarning(exception, "Could not load daily group trends.");
             failed = true;
+        }
+    }
+
+    private async Task<int?> ApplicationCountAsync(CancellationToken token)
+    {
+        try
+        {
+            GroupServicePage directory = await Services.GetRequiredService<IServiceMembership>()
+                .ListAsync(Group, false, Group.HasValue ? true : null, null, 1, token, excludeSelf: Group is null);
+            return directory.Total;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not count applications for group trends.");
+            return null;
         }
     }
 

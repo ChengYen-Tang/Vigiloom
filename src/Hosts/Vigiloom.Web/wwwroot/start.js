@@ -134,16 +134,38 @@ openWorkspaceDialog();
 Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
     .then(() => {
         Blazor.addEventListener("enhancedload", openWorkspaceDialog);
-        let pendingLink;
+        let source, pending, progress, opener;
+        function rememberSource(element) {
+            source = element;
+            setTimeout(() => { source = null; }, 0);
+        }
+        document.addEventListener("click", event => {
+            const link = event.target.closest("a[href]");
+            if (link) rememberSource(link);
+        }, true);
+        document.addEventListener("submit", event => rememberSource(event.submitter), true);
+        function endNavigation() {
+            pending?.removeAttribute("aria-busy");
+            if (progress) progress.hidden = true;
+            pending = progress = null;
+        }
         Blazor.addEventListener("enhancednavigationstart", () => {
-            pendingLink?.removeAttribute("aria-busy");
-            pendingLink = document.activeElement?.closest(".rail-links a, .tabs a, .log-levels a, .log-pages a");
-            pendingLink?.setAttribute("aria-busy", "true");
-            document.querySelector(".navigation-progress").hidden = false;
+            endNavigation();
+            pending = source;
+            if (!document.querySelector("[data-workspace-dialog][open]"))
+                opener = pending?.closest("main a[href]")?.getAttribute("href");
+            pending?.setAttribute("aria-busy", "true");
+            progress = document.querySelector("dialog[open] > .navigation-progress") ?? document.querySelector("body > .navigation-progress");
+            if (progress) progress.hidden = false;
         });
         Blazor.addEventListener("enhancednavigationend", () => {
-            pendingLink?.removeAttribute("aria-busy");
-            pendingLink = null;
-            document.querySelector(".navigation-progress").hidden = true;
+            const closing = pending?.hasAttribute("data-dialog-close");
+            endNavigation();
+            if (document.querySelector("[data-workspace-dialog]")) return;
+            const link = closing && opener ? document.querySelector(`main a[href="${CSS.escape(opener)}"]`) : null;
+            opener = null;
+            if (link) link.focus();
+            else if (closing && document.activeElement === document.body)
+                document.querySelector("main h1")?.focus();
         });
     });

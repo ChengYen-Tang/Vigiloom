@@ -114,14 +114,24 @@
         IEnumerable<HostMetricValue> cpuSamples = byKind[AgentMetricKind.CpuTotalPercent];
         cpu = cpuSamples.FirstOrDefault();
         cpuThreshold = null;
+        points = [];
         if (cpu is { AgentId: { Version: 7 } } latest)
-        {
-            try { cpuThreshold = (await Host.GetMetricThresholdAsync(Id, latest.AgentId, latest.Kind, latest.Source, latest.Dimension, token))?.State; }
-            catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read CPU threshold status."); }
-        }
-        points = cpu is null ? [] : cpuSamples.Where(item => item.AgentId == cpu.AgentId && item.Source == cpu.Source && item.Dimension == cpu.Dimension)
-            .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
-        if (minutes >= 360 && cpu is { AgentId: { Version: 7 } } series)
+            await Task.WhenAll(ReadThresholdAsync(latest, token), ReadTrendAsync(latest, from, until, token));
+        if (points.Length == 0 && cpu is { } current)
+            points = cpuSamples.Where(item => item.AgentId == current.AgentId && item.Source == current.Source && item.Dimension == current.Dimension)
+                .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
+        ReadUsage(byKind);
+    }
+
+    private async Task ReadThresholdAsync(HostMetricValue latest, CancellationToken token)
+    {
+        try { cpuThreshold = (await Host.GetMetricThresholdAsync(Id, latest.AgentId, latest.Kind, latest.Source, latest.Dimension, token))?.State; }
+        catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read CPU threshold status."); }
+    }
+
+    private async Task ReadTrendAsync(HostMetricValue series, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        if (minutes >= 360)
         {
             try
             {
@@ -144,6 +154,10 @@
                 Logger.LogWarning(exception, "Could not read the full CPU trend.");
             }
         }
+    }
+
+    private void ReadUsage(ILookup<AgentMetricKind, HostMetricValue> byKind)
+    {
         (HostMetricValue Total, double Used)[] ram = Usage(byKind[AgentMetricKind.MemoryTotalBytes], byKind[AgentMetricKind.MemoryAvailableBytes]);
         if (ram.FirstOrDefault() is { Total: { } total, Used: double used })
         {

@@ -552,7 +552,8 @@ app.MapGet("/api/v1/access", (HttpContext context) => TypedResults.Ok(new ApiCli
     context.User.FindAll("scope").Select(claim => claim.Value).ToArray())))
     .RequireAuthorization("ApiClientRead").RequireRateLimiting("api-client")
     .ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).WithSummary("Inspect the authenticated API client's scopes");
-app.MapStaticAssets();
+// Only public build assets bypass the session lookup. Pages and APIs still run the full pipeline.
+app.MapStaticAssets().ShortCircuit();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
