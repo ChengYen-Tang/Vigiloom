@@ -180,8 +180,8 @@
     [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
     [Parameter, SupplyParameterFromQuery] public string? Tab { get; set; }
     [Parameter] public bool IsDialogBackground { get; set; }
-    private string PublicationLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
-        $"/settings/publication/services/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active });
+    private string PublicationLink => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+        $"/settings/publication/services/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active }));
     [SupplyParameterFromQuery(Name = "checks")] private bool ShowChecks { get; set; }
     [SupplyParameterFromQuery] private bool Related { get; set; }
     private string RelatedLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active, Number), "related", "true");

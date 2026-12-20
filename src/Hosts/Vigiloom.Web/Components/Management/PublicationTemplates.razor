@@ -53,27 +53,36 @@
         </div>
         <section class="card">
             @if (message is not null) { <p role="status">@message</p> }
-            <div class="table record-table"><table>
-                <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-                <tbody>
-                    @foreach (PublicationTemplateItem item in templates?.Items ?? [])
-                    {
-                        <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
-                            <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
-                            <td><div class="actions"><a class="button" href="@SettingsDialog.Link($"/settings/publication?edit={item.Id:D}", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a>
-                                @if (!item.IsDefault)
-                                {
-                                    <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
-                                        <AntiforgeryToken /><input type="hidden" name="templateId" value="@item.Id" /><input type="hidden" name="templateVersion" value="@item.Version" />
-                                        <input type="hidden" name="defaultId" value="@currentDefault?.Id" /><input type="hidden" name="defaultVersion" value="@currentDefault?.Version" />
-                                        <button class="button" type="submit">@T("設為預設", "设为默认", "Set default")</button>
-                                    </form>
-                                }
-                            </div></td></tr>
-                    }
-                </tbody>
-            </table></div>
-            @if (templates is { } page)
+            @if (templates is { Items.Count: 0 })
+            {
+                <p class="muted">@(templates.Page > 1
+                    ? T("這一頁沒有範本", "这一页没有模板", "No templates on this page")
+                    : T("目前沒有可用的公開範本", "目前没有可用的公开模板", "No public templates available"))</p>
+            }
+            else
+            {
+                <div class="table record-table"><table>
+                    <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                    <tbody>
+                        @foreach (PublicationTemplateItem item in templates?.Items ?? [])
+                        {
+                            <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
+                                <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
+                                <td><div class="actions"><a class="button" href="@SettingsDialog.Link($"/settings/publication?edit={item.Id:D}", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a>
+                                    @if (!item.IsDefault)
+                                    {
+                                        <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
+                                            <AntiforgeryToken /><input type="hidden" name="templateId" value="@item.Id" /><input type="hidden" name="templateVersion" value="@item.Version" />
+                                            <input type="hidden" name="defaultId" value="@currentDefault?.Id" /><input type="hidden" name="defaultVersion" value="@currentDefault?.Version" />
+                                            <button class="button" type="submit">@T("設為預設", "设为默认", "Set default")</button>
+                                        </form>
+                                    }
+                                </div></td></tr>
+                        }
+                    </tbody>
+                </table></div>
+            }
+            @if (templates is { } page && (page.Page > 1 || page.HasMore))
             {
                 <nav class="actions" aria-label="Pagination">
                     @if (page.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }

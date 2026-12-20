@@ -64,6 +64,9 @@ public sealed class CollectorSourceFormTests(TestContext context)
             using HttpResponseMessage page = await admin.GetAsync(path, token);
             string markup = WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync(token));
             Assert.Contains(path + "&issue=true", markup);
+            using HttpResponseMessage issue = await admin.GetAsync(path + "&issue=true", token);
+            AngleSharp.Html.Dom.IHtmlDocument createPage = await new HtmlParser().ParseDocumentAsync(await issue.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual(path, createPage.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
             Assert.Contains("Billing", markup);
             Assert.DoesNotContain("Revoked source", markup);
             Assert.Contains(directory + "&collectorPage=2", markup);

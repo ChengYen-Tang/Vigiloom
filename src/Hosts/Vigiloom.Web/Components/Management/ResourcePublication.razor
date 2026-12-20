@@ -57,8 +57,8 @@
     private string Back => Kind switch
     {
         "groups" => $"/groups/{Id:D}?edit=true",
-        "devices" or "services" => QueryHelpers.AddQueryString($"/{Kind}/{Id:D}",
-            new Dictionary<string, string?> { ["tab"] = Tab, ["group"] = Group?.ToString("D") }),
+        "devices" or "services" => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/{Kind}/{Id:D}",
+            new Dictionary<string, string?> { ["tab"] = Tab, ["group"] = Group?.ToString("D") })),
         _ => "/settings"
     };
 

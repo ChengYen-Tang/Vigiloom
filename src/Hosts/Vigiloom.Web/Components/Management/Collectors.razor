@@ -12,7 +12,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" Size="wide" CloseUrl="@ApplicationClose">
+<SettingsDialog Title="@Title" Size="wide" CloseUrl="@(Issue ? ReturnLink : CollectorId.HasValue ? ListLink : ApplicationClose)">
     <div class="heading">
         <div>
             <small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small>

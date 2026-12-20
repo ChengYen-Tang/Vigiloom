@@ -8,7 +8,7 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <HostDialog Id="Id" Tab="@OriginTab" CloseUrl="@Back" Title="@Title" Size="wide">
-    <div><small><a href="@Back">@device?.Name</a></small><h1>@Title</h1></div>
+    <div><small><a href="@HostUrl">@device?.Name</a></small><h1>@Title</h1></div>
     @if (device is not null && Finding is Guid key && key.Version == 7)
     {
         <FindingHistory DeviceId="Id" FindingId="key" Close="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["finding"] = null, ["cursor"] = null, ["untilUnix"] = null })" />
@@ -19,6 +19,7 @@
         <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
             <form class="actions" method="get">
                 <InventoryFields />
+                @if (Timeline is string timeline) { <input type="hidden" name="timeline" value="@timeline" /> }
                 @if (OriginTab == "inventory")
                 {
                     <input type="hidden" name="origin" value="inventory" />
@@ -103,7 +104,9 @@
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
     private static readonly string[] InventoryKeys = ["softwareSearch", "source", "softwarePage"];
     private string OriginTab => HttpContext.Request.Query["origin"] == "inventory" ? "inventory" : "security";
-    private string Back
+    private string? Timeline => HostDialog.Timeline(HttpContext.Request.Query);
+    private string Back => Timeline ?? HostUrl;
+    private string HostUrl
     {
         get
         {

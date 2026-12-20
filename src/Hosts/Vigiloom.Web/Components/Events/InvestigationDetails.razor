@@ -76,7 +76,8 @@
         get
         {
             string path = Event.Link.Replace($"/devices/{Event.ResourceId:D}?tab=vulnerabilities&", $"/devices/{Event.ResourceId:D}/vulnerabilities?", StringComparison.Ordinal);
-            if (Timeline is not null && path.StartsWith($"/devices/{Event.ResourceId:D}/host-logs/", StringComparison.Ordinal))
+            if (Timeline is not null && (path.StartsWith($"/devices/{Event.ResourceId:D}/host-logs/", StringComparison.Ordinal) ||
+                path.Split('?', 2)[0] == $"/devices/{Event.ResourceId:D}/vulnerabilities"))
                 path = QueryHelpers.AddQueryString(path, "timeline", Timeline);
             return Group is Guid group ? QueryHelpers.AddQueryString(path, "group", group.ToString("D")) : path;
         }

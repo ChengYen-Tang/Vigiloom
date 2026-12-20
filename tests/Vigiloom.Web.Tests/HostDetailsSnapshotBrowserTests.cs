@@ -193,6 +193,10 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.Contains("selection=1", link);
         AngleSharp.Dom.IDocument details = await Open(link);
         Assert.Contains("security finding", details.QuerySelector("dialog")!.TextContent);
+        string finding = details.QuerySelector("dialog a[href*='/vulnerabilities?']")!.GetAttribute("href")!;
+        AngleSharp.Dom.IDocument findings = await Open(finding);
+        Assert.AreEqual(link, findings.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+        Assert.AreEqual(link, findings.QuerySelector("input[name=timeline]")!.GetAttribute("value"));
         string next = details.QuerySelector(".event-navigation a")!.GetAttribute("href")!;
         Assert.Contains("search=security", next);
         Assert.Contains("selection=0", next);
