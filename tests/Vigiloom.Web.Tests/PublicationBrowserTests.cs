@@ -73,7 +73,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         IPage page = await browser.NewPageAsync();
         await OpenPublicationAsync(page, publicationUrl);
-        await page.GotoAsync($"{deviceUrl}?edit=true");
+        await page.GotoAsync($"{deviceUrl}?tab=device&edit=true");
         ILocator editor = page.Locator("form.device-editor");
         ILocator templateSelect = editor.Locator("select[name='Input.Template']");
         Assert.IsFalse(await templateSelect.IsVisibleAsync());
