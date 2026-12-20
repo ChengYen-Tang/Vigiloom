@@ -60,6 +60,7 @@ public sealed class WorkspaceBrowserTests
             await writer.Locator("form:has(input[name='Input.IntervalSeconds']) button[type=submit]").ClickAsync();
             await Assertions.Expect(idle.Locator(interval)).ToHaveValueAsync("60", new() { Timeout = 10000 });
             await Assertions.Expect(idle.Locator(version)).ToHaveValueAsync("v2");
+            await Assertions.Expect(idle).ToHaveURLAsync(origin + "/settings/ping");
             await Assertions.Expect(draft.Locator("dialog[open] .live-notice")).ToBeVisibleAsync();
             await Assertions.Expect(draft.Locator(interval)).ToHaveValueAsync("45");
             await Assertions.Expect(draft.Locator(version)).ToHaveValueAsync("v1");

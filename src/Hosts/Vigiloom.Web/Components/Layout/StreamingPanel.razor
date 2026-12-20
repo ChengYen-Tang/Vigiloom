@@ -5,9 +5,21 @@
 @code {
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
 
+    // Keep the background refresh marker out of generated links and return URLs.
+    internal static void IdentifyRefresh(HttpContext context)
+    {
+        const string marker = "_live=1";
+        if (context.Request.QueryString.Value is not string query ||
+            (query != "?" + marker && !query.EndsWith("&" + marker, StringComparison.Ordinal)) ||
+            !IsEnhanced(context)) return;
+        context.Items[typeof(StreamingPanel)] = true;
+        context.Request.QueryString = new QueryString(query[..^(marker.Length + 1)]);
+    }
+
     internal static bool CanStream(HttpContext? context) =>
-        context is not null && HttpMethods.IsGet(context.Request.Method) &&
-        !(context.Request.GetTypedHeaders().Referer is { IsAbsoluteUri: true } source &&
-          source.PathAndQuery == $"{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}") &&
+        context is not null && !context.Items.ContainsKey(typeof(StreamingPanel)) && IsEnhanced(context);
+
+    private static bool IsEnhanced(HttpContext context) =>
+        HttpMethods.IsGet(context.Request.Method) &&
         context.Request.Headers.Accept.ToString().Contains("blazor-enhanced-nav=on", StringComparison.OrdinalIgnoreCase);
 }

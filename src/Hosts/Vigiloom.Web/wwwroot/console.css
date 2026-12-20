@@ -604,7 +604,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 .overview-resources .actions span { margin-right: 4px; }
 .directory-page th, .directory-page td { vertical-align: middle; }
 .directory-page .badge { white-space: nowrap; }
-.group-scope { font-size: .94rem; color: var(--muted); }
 .directory-summary, .comparison-panel { gap: 12px; padding: 12px 16px; font-variant-numeric: tabular-nums; }
 .directory-summary .distribution-key { justify-content: flex-start; gap: 4px 8px; color: var(--muted); }
 .directory-summary .distribution-key a {
@@ -641,15 +640,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 .comparison-panel summary small { font-weight: 400; margin-inline-start: 8px; }
 .comparison-panel .comparison { margin-top: 14px; }
 .comparison-panel > small.warn, .compare-row > div > small.warn, .directory-page .heading small.warn { display: block; margin-top: 4px; }
-.public-inventory .heading > div:first-child { min-width: 0; overflow-wrap: anywhere; }
-.public-inventory li.heading { display: grid; grid-template-columns: minmax(0, min(35%, 18rem)) minmax(0, 1fr) auto; gap: 12px; }
-.public-inventory li > div:first-child { display: grid; gap: 2px; }
-.public-inventory li .actions { justify-content: end; }
-.public-inventory li .actions:empty { display: none; }
-.public-inventory li .actions > span { min-width: 6ch; text-align: end; }
-.public-inventory .actions { gap: 12px; font-variant-numeric: tabular-nums; }
-.public-inventory .actions a:not(.button) { text-decoration: none; }
-.public-inventory .actions a:hover { text-decoration: underline; }
 .time-series-chart { min-width: 0; margin: 0; }
 .trend-rank { margin: .75rem 0; }
 .trend-rank meter { width: 100%; accent-color: var(--bad); }
@@ -837,12 +827,11 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
 .evidence-table > table > tbody > tr > td.log-text { min-width: 210px; }
 .job-table > table { min-width: 495px; }
 
-.cards.published-trends { grid-template-columns: repeat(2,minmax(0,1fr)); }
 
 
 @media (max-width: 700px) {
     .directory-page { gap: 12px; }
-    .directory-page > .card, .public-inventory { padding: 13px 14px; }
+    .directory-page > .card { padding: 13px 14px; }
     .directory-summary .distribution-key { font-size: .9rem; gap: 4px; }
     .directory-summary .distribution-key a { gap: 4px; padding: 8px; }
     .directory-table td:last-child { text-align: start; }
@@ -867,10 +856,6 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
     .directory-table .resource-actions:empty, .directory-table .resource-actions:has(> .actions:empty) { display: none; }
     .directory-page .mobile-field { display: inline; color: var(--muted); }
     .directory-page :is(td, span) > .mobile-field { margin-inline-end: .5em; }
-    .public-inventory .actions { gap: 8px 12px; font-size: .9rem; }
-    .public-inventory li.heading { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-    .public-inventory li .actions { grid-column: 1 / -1; justify-content: start; }
-    .public-inventory li .actions > span { text-align: start; }
     .comparison-panel summary small { display: block; margin: 4px 0 0; }
     .comparison-panel .compare-row { min-width: 0; grid-template-columns: 1fr; gap: 4px; }
     .comparison-panel .compare-row:first-child { display: none; }

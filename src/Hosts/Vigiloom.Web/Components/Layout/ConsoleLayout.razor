@@ -97,8 +97,9 @@
 
     private RenderFragment NavigationLinks => @<nav class="rail-links" aria-label="@T("監控工作區", "监控工作区", "Monitoring workspace")">
         <small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
-        @foreach ((string path, string label) in canRead ? Links : Links.Take(3))
+        @foreach ((string path, string label) in Links)
         {
+            if (!canRead && path is "/events" or "/security") continue;
             bool selected = path switch
             {
                 "/" => IsOverview || Path.StartsWith("/workspace/", StringComparison.Ordinal),

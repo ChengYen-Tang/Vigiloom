@@ -156,17 +156,22 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.Contains("監控總覽", html);
         Assert.Contains("/account/login?ReturnUrl=%2F", html);
         Assert.DoesNotContain("平台管理", html);
-        Assert.DoesNotContain("navigation-select group-filter", html);
+        Assert.Contains("navigation-select group-filter", html);
+        Assert.Contains("overview-trend", html);
+        Assert.Contains("overview-resources", html);
+        Assert.Contains("最新變化", html);
+        Assert.Contains("網路測速", html);
+        Assert.DoesNotContain("overview-all-events", html);
         if (hasPeriods)
         {
-            Assert.Contains("Public API", html);
+            Assert.Contains("服務正常", html);
+            Assert.Contains("1 / 1", html);
             Assert.Contains("<!--Blazor:", html);
             Assert.Contains("\"type\":\"auto\"", html);
         }
         else
         {
             Assert.Contains("目前沒有可見的監控對象", html);
-            Assert.DoesNotContain("overview-trend", html);
             Assert.DoesNotContain("0 / 0", html);
         }
         Assert.AreEqual(0, published.IndividualReads);

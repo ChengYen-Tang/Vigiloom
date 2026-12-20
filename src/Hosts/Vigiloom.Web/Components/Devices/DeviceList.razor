@@ -103,8 +103,7 @@
                     {
                         <tr @key="device.Id">
                             <td class="resource-name">
-                                @if (canRead) { <a href="@DetailLink(device.Id)">@device.Name</a> }
-                                else { @device.Name }
+                                <a href="@DetailLink(device.Id)">@device.Name</a>
                             </td>@if (canRead) { <td class="resource-target">@device.Address</td> }
                             <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
                             @if (!Archived)
@@ -230,10 +229,7 @@
         overview = (new WorkspaceSection(data.Length, data.Length - reachable, []) { Healthy = reachable, Affected = offline }, new(0, 0, []));
         const int size = 50;
         DeviceRow[] found = data.Where(item => string.IsNullOrWhiteSpace(Search) || item.Name.Contains(Search, StringComparison.OrdinalIgnoreCase))
-            .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, item.State switch
-            {
-                "Operational" => Reachability.Reachable, "Unavailable" => Reachability.Unreachable, _ => Reachability.Unknown
-            }, item.ObservedAt, item.HasPublicHistory))
+            .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, PublicState(item), item.ObservedAt, item.HasPublicHistory))
             .Where(item => Filter is null || item.Reachability == Filter).ToArray();
         total = found.Length;
         rows = found.Skip((Number - 1) * size).Take(size).ToArray();
@@ -338,6 +334,10 @@
     private string Link(int? page = null, string? form = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Route,
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page is > 1 ? page.ToString() : null,
             ["form"] = form, ["settingsSearch"] = SettingsSearch, ["status"] = Filter?.ToString() });
+    internal static Reachability PublicState(PublicDevice item) => item.State switch
+    {
+        "Operational" => Reachability.Reachable, "Unavailable" => Reachability.Unreachable, _ => Reachability.Unknown
+    };
     internal static string Tone(Reachability? state) => state switch { Reachability.Reachable => "good", Reachability.Unreachable => "bad", _ => "" };
     internal static string PingLabel(Reachability? state, bool enabled) => !enabled ? T("已停用", "已停用", "Disabled") : state switch
     {

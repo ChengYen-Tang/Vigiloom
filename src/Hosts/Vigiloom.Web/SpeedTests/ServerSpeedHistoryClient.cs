@@ -8,17 +8,18 @@ internal sealed class ServerSpeedHistoryClient(AuthenticationStateProvider authe
 {
     public async Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token)
     {
-        await AuthorizeAsync(token);
+        AuthenticationState state = await authentication.GetCurrentStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true || query.Search is not null) await AuthorizeAsync(state, token);
         if (!SpeedHistoryValidation.Valid(query)) throw new ArgumentException("Invalid speed history query.");
         return await history.QueryAsync(query, token);
     }
     public async Task<SpeedRunDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        await AuthorizeAsync(token); return await history.GetAsync(id, token);
+        await AuthorizeAsync(await authentication.GetCurrentStateAsync(), token);
+        return await history.GetAsync(id, token);
     }
-    private async Task AuthorizeAsync(CancellationToken token)
+    private async Task AuthorizeAsync(AuthenticationState state, CancellationToken token)
     {
-        AuthenticationState? state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null) throw new UnauthorizedAccessException();
     }
 }

@@ -53,7 +53,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}?listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2");
+        string destination = $"/devices/{deviceId:D}?listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2";
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();

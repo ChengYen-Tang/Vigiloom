@@ -98,7 +98,6 @@ public sealed class PublicationTemplateTests(TestContext context)
         Device device = new("Router", "router.example", false, DateTimeOffset.UtcNow);
         device.SetTemplatePublication(first.Id, false, DateTimeOffset.UtcNow);
         Group group = new("Network", DateTimeOffset.UtcNow);
-        group.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
         await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
         {
             db.Devices.Add(device);
@@ -107,6 +106,28 @@ public sealed class PublicationTemplateTests(TestContext context)
             await db.SaveChangesAsync(token);
         }
         PublishedPolicies published = new(contexts);
+        Assert.IsNull(await published.DeviceAsync(device.Id, token));
+        Assert.IsEmpty((await published.DevicesAsync(null, 1, null, token)).Items);
+        await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+        {
+            Group primary = await db.Groups.SingleAsync(g => g.Id == group.Id, token);
+            primary.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+            Group secondary = new("Secondary", DateTimeOffset.UtcNow);
+            secondary.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+            db.Groups.Add(secondary);
+            db.DeviceGroups.Add(new(secondary.Id, device.Id));
+            await db.SaveChangesAsync(token);
+            Assert.HasCount(1, (await published.DevicesAsync(null, 1, null, token)).Items);
+            secondary.SetPublication(false, null, DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync(token);
+            Assert.IsEmpty((await published.DevicesAsync(null, 1, secondary.Id, token)).Items);
+            primary.SetPublication(false, null, DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await published.DeviceAsync(device.Id, token));
+            Assert.IsEmpty((await published.DevicesAsync(null, 1, null, token)).Items);
+            primary.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync(token);
+        }
         Assert.IsNotNull(await published.DeviceAsync(device.Id, token));
         Assert.HasCount(1, (await published.DevicesAsync(null, 1, group.Id, token)).Items);
         Assert.IsNotNull(await published.GroupSummaryAsync(group.Id, token));
@@ -121,8 +142,8 @@ public sealed class PublicationTemplateTests(TestContext context)
                 await db.Database.ExecuteSqlAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {invalid} WHERE [Id] = {device.Id}", token);
                 Assert.IsNull(await published.DeviceAsync(device.Id, token));
                 Assert.IsEmpty((await published.DevicesAsync(null, 1, group.Id, token)).Items);
-                Assert.IsNull(await published.GroupSummaryAsync(group.Id, token));
-                Assert.IsEmpty((await published.GroupsAsync(null, 1, token)).Items);
+                Assert.AreEqual(0, (await published.GroupSummaryAsync(group.Id, token))?.DeviceCount);
+                Assert.AreEqual(group.Id, (await published.GroupsAsync(null, 1, token)).Items.Single().Id);
             }
             await db.Database.ExecuteSqlAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {PublicationPolicy.TemplateVersion} WHERE [Id] = {device.Id}", token);
         }
@@ -130,8 +151,8 @@ public sealed class PublicationTemplateTests(TestContext context)
         Assert.AreEqual(TemplateOperationStatus.Success, await changes.ConfirmRetireAsync(first.Id, new(retirement.Confirmation), actor, token));
         Assert.IsNull(await published.DeviceAsync(device.Id, token));
         Assert.IsEmpty((await published.DevicesAsync(null, 1, group.Id, token)).Items);
-        Assert.IsNull(await published.GroupSummaryAsync(group.Id, token));
-        Assert.IsEmpty((await published.GroupsAsync(null, 1, token)).Items);
+        Assert.AreEqual(0, (await published.GroupSummaryAsync(group.Id, token))?.DeviceCount);
+        Assert.AreEqual(group.Id, (await published.GroupsAsync(null, 1, token)).Items.Single().Id);
         Assert.AreEqual(second.Id, (await templates.GetAsync(null, true, token))?.Id);
         await using ResourcesDbContext result = await contexts.CreateDbContextAsync(token);
         Assert.AreEqual(first.Id, (await result.Devices.SingleAsync(x => x.Id == device.Id, token)).PublicTemplateId);

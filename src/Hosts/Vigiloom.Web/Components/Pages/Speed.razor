@@ -1,7 +1,7 @@
 @page "/speed-tests"
 @page "/speed"
 @page "/speed-tests/{RunId:guid}"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using Vigiloom.Contracts.SpeedTests
 @using Vigiloom.Web.Client.Components
 @inject ISpeedHistoryClient SpeedHistory
@@ -35,12 +35,15 @@
             <StatCard Title="@Download" Value="@ConsoleText.Number(recent?.DownloadMbps, "Mbps")" Detail="@measuredAt" />
             <StatCard Title="@Upload" Value="@ConsoleText.Number(recent?.UploadMbps, "Mbps")" Detail="@measuredAt" Tone="blue" />
             <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(recent?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
-            <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+            @if (CanReadDetails)
+            {
+                <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+            }
         </div>
         <section class="card">
             <div class="heading">
                 <h2>@TrendTitle</h2>
-                @if (history.LatestSuccessfulRun is { } latest)
+                @if (CanReadDetails && history.LatestSuccessfulRun is { } latest)
                 {
                     <a href="@Link(history.Page, latest.Id)">@T("查看最近一次成功測速", "查看最近一次成功测速", "View last successful test")</a>
                 }
@@ -64,7 +67,9 @@
             {
                 <div class="table run-history">
                     <table>
-                        <thead><tr><th>@T("時間", "时间", "Time")</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+                        <thead><tr><th>@T("時間", "时间", "Time")</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th>
+                            @if (CanReadDetails) { <th>@T("明細", "明细", "Details")</th> }
+                        </tr></thead>
                         <tbody>
                         @foreach (SpeedRunSummary run in history.Items)
                         {
@@ -76,7 +81,10 @@
                                 <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
                                 <td data-label="@Upload (Mbps)">@ConsoleText.Number(run.UploadMbps)</td>
                                 <td><span class="badge @ResultTone(run.State)">@ResultLabel(run.State)</span></td>
-                                <td><a class="button" id="run-@run.Id" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                                @if (CanReadDetails)
+                                {
+                                    <td><a class="button" id="run-@run.Id" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                                }
                             </tr>
                         }
                         </tbody>
@@ -129,7 +137,7 @@
                 }
             </WorkspaceDialog>
         }
-        else if (!IsDialogBackground && (Run.HasValue || RunId.HasValue))
+        else if (CanReadDetails && !IsDialogBackground && (Run.HasValue || RunId.HasValue))
         {
             <p class="card" role="status">@T("找不到這筆測速紀錄", "找不到这笔测速记录", "Speed test not found")</p>
         }
@@ -162,6 +170,7 @@
     private static string Upload => T("上傳", "上传", "Upload");
     private static string TrendTitle => T("上下傳趨勢", "上下传趋势", "Upload and download trends");
     private int Range => Hours is int hours && Ranges.Contains(hours) ? hours : 24;
+    private bool CanReadDetails => HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
 
     private static bool HasMeasurement(SpeedRunSummary run) =>
         run.State is SpeedTestState.Success or SpeedTestState.Partial &&
@@ -183,7 +192,7 @@
         DateTimeOffset until = Clock.GetUtcNow();
         Task<SpeedHistoryPage> history = SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
         details = null;
-        if (!IsDialogBackground && (Run ?? RunId) is Guid id)
+        if (CanReadDetails && !IsDialogBackground && (Run ?? RunId) is Guid id)
         {
             Task<SpeedRunDetails?> selection = SpeedHistory.GetAsync(id, token);
             await Task.WhenAll(history, selection);

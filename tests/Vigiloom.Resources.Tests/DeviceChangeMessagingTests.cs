@@ -266,7 +266,16 @@ public sealed class DeviceChangeMessagingTests
                     }
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
-                        PublishedDevicePolicy? publicDevice = await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DeviceAsync(id, token);
+                        PublishedPolicies policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
+                        Assert.IsNull(await policies.DeviceAsync(id, token));
+                        await using (ResourcesDbContext db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+                        {
+                            Group listing = await db.Groups.SingleAsync(g => g.Id == groupId, token);
+                            listing.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+                            db.DeviceGroups.Add(new(groupId, id));
+                            await db.SaveChangesAsync(token);
+                        }
+                        PublishedDevicePolicy? publicDevice = await policies.DeviceAsync(id, token);
                         Assert.AreEqual("Host", publicDevice?.Name);
                         Assert.AreEqual("host.example", publicDevice?.Target);
                         Assert.IsTrue(publicDevice?.Enabled);
@@ -404,8 +413,8 @@ public sealed class DeviceChangeMessagingTests
                     {
                         PublishedPolicies policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
                         Assert.IsNull(await policies.ServiceAsync(applicationService.Id, token));
-                        Assert.IsEmpty((await policies.GroupsAsync("Revised", 1, token)).Items);
-                        Assert.IsNull(await policies.GroupSummaryAsync(publicGroup.Id, token));
+                        Assert.AreEqual(publicGroup.Id, (await policies.GroupsAsync("Revised", 1, token)).Items.Single().Id);
+                        Assert.AreEqual(0, (await policies.GroupSummaryAsync(publicGroup.Id, token))?.ServiceCount);
                     }
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {

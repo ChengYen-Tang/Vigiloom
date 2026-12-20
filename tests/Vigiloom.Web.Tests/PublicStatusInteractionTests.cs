@@ -71,17 +71,25 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.Locator("main .group-filter > summary").ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "External group" }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/?group={status.GroupId:D}").ToString());
+            await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
+            await Assertions.Expect(page.Locator(".split .overview-trend")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator(".overview-resources")).ToBeVisibleAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "群組趨勢" }).ClickAsync();
-            await Assertions.Expect(page.Locator(".published-trends")).ToBeVisibleAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/workspace/trends?group={status.GroupId:D}").ToString());
+            await Assertions.Expect(page.Locator(".trend-summary")).ToBeVisibleAsync();
             Assert.AreEqual(TimeSpan.FromHours(24), status.RequestedRange);
             await page.Locator(".history-filter > summary").ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "過去 1 小時" }).ClickAsync();
             await Assertions.Expect(page.Locator(".history-filter > summary")).ToHaveTextAsync("過去 1 小時");
+            await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
             Assert.AreEqual(TimeSpan.FromHours(1), status.RequestedRange);
             await page.GetByRole(AriaRole.Link, new() { Name = "回到總覽" }).ClickAsync();
             await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
             await Assertions.Expect(page.Locator(".history-filter > summary")).ToHaveTextAsync("過去 1 小時");
             await page.GetByRole(AriaRole.Link, new() { Name = "設備可達", Exact = true }).ClickAsync();
+            ILocator dialog = page.GetByRole(AriaRole.Dialog);
+            await Assertions.Expect(dialog).ToContainTextAsync("Public network");
+            await dialog.GetByRole(AriaRole.Link, new() { Name = "查看完整清單" }).ClickAsync();
             await page.SetViewportSizeAsync(390, 844);
             ILocator filters = page.Locator(".distribution-key");
             await filters.GetByRole(AriaRole.Link, new() { Name = "離線" }).ClickAsync();
@@ -90,6 +98,15 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await filters.GetByRole(AriaRole.Link, new() { Name = "全部" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Public network" })).ToBeVisibleAsync();
             await CheckMobileLayoutAsync("devices");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Public network", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.Locator("main.host-workspace h1")).ToHaveTextAsync("Public network");
+            await Assertions.Expect(page.Locator("main.host-workspace")).ToContainTextAsync("12 ms");
+            await Assertions.Expect(page.Locator("main.host-workspace")).Not.ToContainTextAsync("主要目標");
+            await Assertions.Expect(page.Locator("main.host-workspace")).Not.ToContainTextAsync("編輯設備");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史" }).ClickAsync();
+            await Assertions.Expect(page.Locator("main.host-workspace .time-series-chart")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("input[name=from]")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("select[name=target], dialog[open]")).ToHaveCountAsync(0);
             await page.GotoAsync(new Uri(address, $"/services?group={status.GroupId:D}").ToString());
             await filters.GetByRole(AriaRole.Link, new() { Name = "異常或警告 2" }).ClickAsync();
             await Assertions.Expect(page.Locator(".directory-table tbody tr")).ToHaveCountAsync(2);
@@ -119,6 +136,9 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await AssertRevocationAsync();
             await page.GotoAsync(new Uri(address, "/status/devices").ToString());
             await Assertions.Expect(page.GetByText("Public network", new() { Exact = true })).ToHaveCountAsync(0);
+            await page.GotoAsync(new Uri(address, $"/devices/{status.DeviceId:D}?tab=agent&edit=true").ToString());
+            await Assertions.Expect(page.Locator("main.host-workspace h1")).ToHaveTextAsync("找不到設備");
+            await Assertions.Expect(page.Locator("main.host-workspace")).Not.ToContainTextAsync("Public network");
         }
         finally { revoke.TrySetResult(); }
 

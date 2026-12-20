@@ -46,7 +46,7 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{id:D}/ping-history");
+        await page.GotoAsync(new Uri(web.ClientOptions.BaseAddress, $"/account/login?ReturnUrl=/devices/{id:D}/ping-history").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();

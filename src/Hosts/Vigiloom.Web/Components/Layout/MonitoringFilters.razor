@@ -5,24 +5,17 @@
 @inject IServiceProvider Services
 @inject ILogger<MonitoringFilters> Logger
 
-@if (groups.Count == 0 && Group is null)
-{
-    <span class="group-scope">@AllGroups</span>
-}
-else
-{
-    <small class="group-label">@T("群組", "群组", "Group")</small>
-    <details class="navigation-select group-filter">
-        <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? (Group is null ? AllGroups : T("所選群組", "所选群组", "Selected group")))</summary>
-        <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
-            <a href="@WithGroup(null)" aria-current="@(Group == null ? "true" : null)">@AllGroups</a>
-            @foreach ((Guid id, string name) in groups)
-            {
-                <a href="@WithGroup(id)" aria-current="@(Group == id ? "true" : null)" @key="id">@name</a>
-            }
-        </nav>
-    </details>
-}
+<small class="group-label">@T("群組", "群组", "Group")</small>
+<details class="navigation-select group-filter">
+    <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? (Group is null ? AllGroups : T("所選群組", "所选群组", "Selected group")))</summary>
+    <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
+        <a href="@WithGroup(null)" aria-current="@(Group == null ? "true" : null)">@AllGroups</a>
+        @foreach ((Guid id, string name) in groups)
+        {
+            <a href="@WithGroup(id)" aria-current="@(Group == id ? "true" : null)" @key="id">@name</a>
+        }
+    </nav>
+</details>
 @if (Hours is int hours)
 {
     <details class="navigation-select history-filter">

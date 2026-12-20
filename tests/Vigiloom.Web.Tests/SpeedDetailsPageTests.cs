@@ -74,6 +74,15 @@ public sealed class SpeedDetailsPageTests(TestContext context)
                     services.AddSingleton<ISpeedHistoryClient>(new History(populated, missing, partialRun));
                 });
             });
+            using HttpClient guest = PingTestSite.Client(web);
+            using HttpResponseMessage visible = await guest.GetAsync($"/speed-tests?run={populated:D}", token);
+            Assert.AreEqual(HttpStatusCode.OK, visible.StatusCode);
+            AngleSharp.Html.Dom.IHtmlDocument preview = await new HtmlParser().ParseDocumentAsync(await visible.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual(4, preview.QuerySelectorAll(".run-history tbody td").Length);
+            Assert.Contains("240", preview.QuerySelector(".run-history")!.TextContent);
+            Assert.Contains("115", preview.QuerySelector(".run-history")!.TextContent);
+            Assert.IsNull(preview.QuerySelector("[aria-labelledby='speed-run'], a[href*='settings/speed'], .run-history a"));
+            Assert.DoesNotContain("25.033", preview.Body!.TextContent);
             using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             reader.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");

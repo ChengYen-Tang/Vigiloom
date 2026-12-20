@@ -36,9 +36,9 @@
         }
         <div class="cards overview-cards">
             <StatCard Title="@T("設備可達", "设备可达", "Reachable devices")" Value="@Ratio(state.Ping)" Tone="@HealthTone(state.Ping)"
-                      Detail="@DeviceCoverage(state.Ping)" OpensDialog="canRead" Href="@ResourceLink("devices", state.Ping)" />
+                      Detail="@DeviceCoverage(state.Ping)" OpensDialog="true" Href="@Panel("devices", state.Ping)" />
             <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@Ratio(state.Services)" Tone="@HealthTone(state.Services)"
-                      Detail="@(canRead ? ServiceCoverage(state.Services) : null)" OpensDialog="canRead" Href="@ResourceLink("services", state.Services)" />
+                      Detail="@ServiceCoverage(state.Services)" OpensDialog="true" Href="@Panel("services", state.Services)" />
             @if (canRead)
             {
                 <StatCard Title="@T("Agent 心跳正常", "Agent 心跳正常", "Agents online")" Value="@Ratio(state.Agents)" Tone="@HealthTone(state.Agents)"
@@ -46,54 +46,51 @@
                 <StatCard Title="@T("安全事件", "安全事件", "Security events")" Value="@securityCount" Tone="@(securityCount == "0" ? "good" : "blue")" Detail="@(securityCount == "0" ? T("目前沒有安全事件", "目前没有安全事件", "No security events") : RangeLabel)" Href="@Panel("security")" />
             }
         </div>
-        @if (canRead)
-        {
-            <div class="split">
-                <AlertTrend Group="Group" Hours="Duration" />
-                <section class="card">
-                    <div class="heading">
-                        <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
-                        <a class="button overview-all-events" href="@Panel("events")">@T("全部事件", "全部事件", "All events")</a>
-                    </div>
-                    @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
-                    <ul class="list">
-                        @foreach (Change change in changes)
-                        {
-                            <li class="heading" @key="change">
-                                <div>
-                                    @if (change.Path is not null) { <a href="@change.Path">@change.Item.Name</a> }
-                                    else { <strong>@change.Item.Name</strong> }
-                                    <br /><small>@ChangeDetail(change.Item)</small>
-                                </div>
-                                <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">@change.Source · @Labels[change.Item.State]</span>
-                            </li>
-                        }
-                    </ul>
-                </section>
-            </div>
-            <section class="card overview-resources">
-                <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
-                <div class="actions">
-                    <a href="@Link("/devices")">@T("設備", "设备", "Devices") <strong>@Total(state.Ping)</strong></a>
-                    <a href="@Link("/services")">@T("應用服務", "应用服务", "Applications") <strong>@Total(state.Services)</strong></a>
-                    <a href="@Panel("agents")">@T("主機", "主机", "Hosts") <strong>@Total(state.Agents)</strong></a>
+        <div class="split">
+            <AlertTrend Group="Group" Hours="Duration" PublicServices="@(canRead ? null : publishedServices)" />
+            <section class="card">
+                <div class="heading">
+                    <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
+                    @if (canRead) { <a class="button overview-all-events" href="@Panel("events")">@T("全部事件", "全部事件", "All events")</a> }
                 </div>
+                @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
+                <ul class="list">
+                    @foreach (Change change in changes)
+                    {
+                        <li class="heading" @key="change">
+                            <div>
+                                @if (change.Path is not null) { <a href="@change.Path">@change.Item.Name</a> }
+                                else { <strong>@change.Item.Name</strong> }
+                                <br /><small>@ChangeDetail(change.Item)</small>
+                            </div>
+                            <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">@change.Source · @Labels[change.Item.State]</span>
+                        </li>
+                    }
+                </ul>
             </section>
-        }
-        else
+        </div>
+        <section class="card overview-resources">
+            <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
+            <div class="actions">
+                <a href="@Link("/devices")">@T("設備", "设备", "Devices") <strong>@Total(state.Ping)</strong></a>
+                <a href="@Link("/services")">@T("應用服務", "应用服务", "Applications") <strong>@Total(state.Services)</strong></a>
+                @if (canRead) { <a href="@Panel("agents")">@T("主機", "主机", "Hosts") <strong>@Total(state.Agents)</strong></a> }
+            </div>
+            @if (!canRead && state.Ping.Total == 0 && state.Services.Total == 0)
+            {
+                <p class="muted">@T("目前沒有可見的監控對象", "目前没有可见的监控对象", "No visible resources")</p>
+            }
+        </section>
+        @if (!IsDialogBackground && !showHistory)
         {
-            <PublishedResources Devices="publishedDevices" Services="publishedServices" Group="Group" Hours="Duration" />
-        }
-        @if (canRead && !IsDialogBackground)
-        {
-            @if (Detail is "events" or "security")
+            @if (canRead && Detail is "events" or "security")
             {
                 <RelatedEvents Title="@(Detail == "events" ? T("群組事件", "群组事件", "Group events") : T("安全事件", "安全事件", "Security events"))"
                     Scope="@GroupName" Path="@(Panel(Detail)!)" Close="@Link("/")" Group="Group" Hours="Duration" Security="@(Detail == "security")" />
             }
-            else if (Detail is "services" or "devices" or "agents")
+            else if (Detail is "services" or "devices" || canRead && Detail == "agents")
             {
-                <GroupDetails Kind="@Detail" Section="@(Detail == "services" ? state.Services : Detail == "agents" ? state.Agents : state.Ping)"
+                <GroupDetails Kind="@Detail" CanReadPrivate="canRead" Section="@(Detail == "services" ? state.Services : Detail == "agents" ? state.Agents : state.Ping)"
                     Scope="@GroupName" Close="@Link("/")" Group="Group" />
             }
         }
@@ -104,8 +101,7 @@
         <p class="card" role="alert">@T("暫時無法取得監控總覽", "暂时无法获取监控总览", "The monitoring overview is temporarily unavailable")</p>
     }
 </main>
-@if (!canRead && History is Guid id && (Kind == "device" && publishedDevices.Any(item => item.Id == id && item.HasPublicHistory) ||
-    Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory)))
+@if (showHistory && History is Guid id)
 {
     string close = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["history"] = null, ["kind"] = null, ["days"] = null });
     <PublicHistoryDialog Id="id" Device="@(Kind == "device")" Days="Days" CloseUri="@close" />
@@ -122,6 +118,7 @@
     private WorkspaceOverview? overview;
     private string? groupName;
     private bool canRead;
+    private bool showHistory;
     private bool failed;
     private PublicService[] publishedServices = [];
     private PublicDevice[] publishedDevices = [];
@@ -145,6 +142,7 @@
         DateTimeOffset from = now.AddHours(-Duration);
         groupName = null;
         overview = null;
+        showHistory = false;
         changes = [];
         publishedDevices = [];
         publishedServices = [];
@@ -153,6 +151,12 @@
         {
             if (canRead)
             {
+                if (History is Guid requested && Kind is "device" or "service")
+                {
+                    IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
+                    showHistory = Kind == "device" ? (await published.DeviceAsync(requested, token))?.HasPublicHistory == true
+                        : (await published.ServiceAsync(requested, token))?.HasPublicHistory == true;
+                }
                 Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
                 Task<Vigiloom.Contracts.Groups.GroupDetails?> selected = Detail is not null && Group is Guid group
@@ -180,10 +184,20 @@
                 await Task.WhenAll(devices, services);
                 publishedDevices = await devices;
                 publishedServices = await services;
+                showHistory = History is Guid id && (Kind == "device" && publishedDevices.Any(item => item.Id == id && item.HasPublicHistory) ||
+                    Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory));
+                if (Detail is "devices" or "services" && Group is Guid groupId)
+                    groupName = (await published.GroupAsync(groupId, token))?.Name;
                 PublicStatusSummary summary = PublicStatusSummary.From(publishedDevices, publishedServices);
-                WorkspaceSection ping = new(summary.Devices, summary.OfflineDevices, [])
+                WorkspaceSection ping = new(summary.Devices, summary.Devices - summary.ReachableDevices.GetValueOrDefault(),
+                    Detail == "devices" ? publishedDevices.Take(10).Select(item => new WorkspaceItem(item.Id, item.Name, "Ping",
+                        item.State switch { "Operational" => "可達", "Unavailable" => "離線", _ => "尚無量測資料" }, item.ObservedAt,
+                        PublicStatusSummary.IsOffline(item) ? 0 : PublicStatusSummary.IsReachable(item) ? 2 : 1)).ToArray() : [])
                     { Affected = summary.OfflineDevices, Healthy = summary.ReachableDevices };
-                WorkspaceSection applications = new(summary.Services, summary.Services - summary.HealthyServices.GetValueOrDefault(), [])
+                WorkspaceSection applications = new(summary.Services, summary.Services - summary.HealthyServices.GetValueOrDefault(),
+                    Detail == "services" ? publishedServices.Take(10).Select(item => new WorkspaceItem(item.Id, item.Name, "",
+                        item.State switch { "Healthy" => "正常", "Degraded" => "降級", "Unhealthy" => "異常", _ => "尚無量測資料" }, null,
+                        PublicStatusSummary.IsAffected(item) ? 0 : PublicStatusSummary.IsHealthy(item) ? 2 : 1)).ToArray() : [])
                     { Affected = summary.AffectedServices, Healthy = summary.HealthyServices };
                 overview = new(ping, new(0, 0, []), applications, [], false, now);
                 changes = publishedServices.Where(PublicStatusSummary.IsAffected).Select(item => new Change(
@@ -218,14 +232,10 @@
     }
 
     [SupplyParameterFromQuery] private string? Detail { get; set; }
-    private string? ResourceLink(string kind, WorkspaceSection section) =>
-        !canRead && section is { Total: > 0, Unavailable: false } ? Link($"/{kind}") : Panel(kind, section);
-
-    private string? Panel(string kind, WorkspaceSection? section = null) => !canRead || section is { Total: 0 } or { Unavailable: true }
+    private string? Panel(string kind, WorkspaceSection? section = null) => !canRead && kind is not ("devices" or "services") || section is { Total: 0 } or { Unavailable: true }
         ? null : QueryHelpers.AddQueryString(Link("/"), "detail", kind);
     private static string Total(WorkspaceSection section) => section.Unavailable ? "—" : section.Total.ToString();
-    private string? DeviceCoverage(WorkspaceSection section) => !canRead ? null
-        : section.Unavailable ? "—" : section.Total == 0 ? T("群組內沒有 Ping 設備", "组内没有 Ping 设备", "No Ping devices in this group")
+    private static string DeviceCoverage(WorkspaceSection section) => section.Unavailable ? "—" : section.Total == 0 ? T("群組內沒有 Ping 設備", "组内没有 Ping 设备", "No Ping devices in this group")
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });

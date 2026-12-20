@@ -2,8 +2,7 @@
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Publishing
 @using Vigiloom.Web.ServiceDetails
-@inject PublicObservationClient Observation
-@inject ServiceQueries Queries
+@inject IServiceProvider Services
 @inject ILogger<GroupDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.Workspace.WorkspaceText> Labels
 
@@ -37,20 +36,26 @@
             }
         </div>
         <div class="table record-table"><table>
-            <thead><tr><th>@Title · @Section.Total</th><th>@T("狀態", "状态", "Status")</th><th>@(Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC")</th></tr></thead>
+            <thead><tr><th>@Title · @Section.Total</th><th>@T("狀態", "状态", "Status")</th>@if (ShowColumn) { <th>@ColumnTitle</th> }</tr></thead>
             <tbody>
                 @foreach (WorkspaceItem item in Section.Items)
                 {
                     <tr @key="item.Id">
-                        <td><a href="@(Kind == "services" ? QueryHelpers.AddQueryString(Base, "service", item.Id.ToString("D")) : ResourceLink(item))">@item.Name ›</a></td>
+                        <td>
+                            @if (Kind == "services" && !CanReadPrivate) { @item.Name }
+                            else { <a href="@(Kind == "services" ? QueryHelpers.AddQueryString(Base, "service", item.Id.ToString("D")) : ResourceLink(item))">@item.Name ›</a> }
+                        </td>
                         <td data-label="@T("狀態", "状态", "Status")" class="@(item.Priority switch { 0 => "bad", 2 => "good", _ => "warn" })">@Labels[item.State]</td>
-                        <td data-label="@(Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC")">@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
-                            : summaries.GetValueOrDefault(item.Id) is { ActiveInstances: > 0, HealthyInstances: int healthy } s ? $"{healthy} / {s.ActiveInstances}" : "—")</td>
+                        @if (ShowColumn)
+                        {
+                            <td data-label="@ColumnTitle">@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
+                                : summaries.GetValueOrDefault(item.Id) is { ActiveInstances: > 0, HealthyInstances: int healthy } s ? $"{healthy} / {s.ActiveInstances}" : "—")</td>
+                        }
                     </tr>
                 }
             </tbody>
         </table></div>
-        @if (Section.Items.Count < Section.Total)
+        @if (Section.Items.Count < Section.Total || !CanReadPrivate)
         {
             <a href="@QueryHelpers.AddQueryString(Kind == "services" ? "/services" : "/devices", "group", Group?.ToString("D") ?? "")">@T("查看完整清單", "查看完整清单", "Full inventory") ›</a>
         }
@@ -62,6 +67,9 @@
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
     [Parameter, EditorRequired] public string Scope { get; set; } = "";
     [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [Parameter] public bool CanReadPrivate { get; set; }
+    private bool ShowColumn => Kind != "services" || CanReadPrivate;
+    private string ColumnTitle => Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC";
     [Parameter] public Guid? Group { get; set; }
     [SupplyParameterFromQuery] private Guid? Service { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -81,13 +89,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Kind != "services" || Section.Items.Count == 0) return;
+        selected = null;
+        instances = null;
+        if (!CanReadPrivate || Kind != "services" || Section.Items.Count == 0) return;
         CancellationToken token = HttpContext.RequestAborted;
         selected = Section.Items.FirstOrDefault(item => item.Id == Service);
         try
         {
-            summaries = await Observation.ApplicationSummaryAsync(Section.Items.Select(item => item.Id).ToArray(), token);
-            if (selected is not null) instances = await Queries.InstancesAsync(selected.Id, 1, token);
+            summaries = await Services.GetRequiredService<PublicObservationClient>().ApplicationSummaryAsync(Section.Items.Select(item => item.Id).ToArray(), token);
+            if (selected is not null) instances = await Services.GetRequiredService<ServiceQueries>().InstancesAsync(selected.Id, 1, token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {

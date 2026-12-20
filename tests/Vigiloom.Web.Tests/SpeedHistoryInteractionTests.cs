@@ -36,9 +36,14 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
+        await Assertions.Expect(page.Locator(".run-history tbody tr")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".run-history tbody a")).ToHaveCountAsync(0);
+        await AssertSpeedChartAsync(page, canReadDetails: false);
+        await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator(".run-history tbody a")).ToHaveCountAsync(2);
         ILocator rows = page.Locator("main table tbody tr");
         await Assertions.Expect(rows).ToHaveCountAsync(2);
         await AssertSpeedChartAsync(page);
@@ -57,11 +62,12 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await Assertions.Expect(fallback.Locator("tbody tr")).ToHaveCountAsync(4);
     }, context.CancellationToken);
 
-    private static async Task AssertSpeedChartAsync(IPage page)
+    private static async Task AssertSpeedChartAsync(IPage page, bool canReadDetails = true)
     {
         await Assertions.Expect(page.Locator("main table")).ToHaveCountAsync(1);
         ILocator table = page.GetByRole(AriaRole.Table);
-        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "時間", "下載 (Mbps)", "上傳 (Mbps)", "結果", "明細" });
+        string[] headers = ["時間", "下載 (Mbps)", "上傳 (Mbps)", "結果"];
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(canReadDetails ? [.. headers, "明細"] : headers);
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").First).ToContainTextAsync("UTC");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");

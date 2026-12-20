@@ -1,6 +1,6 @@
 // Re-read the current authorized view. Never apply remote values to an edited form.
 await workspaceStarted;
-let stream, timer, busy, edited, refreshUrl;
+let stream, timer, busy, edited, refreshUrl, refreshRequest;
 let lastRead = Date.now();
 let pending = false;
 let urgent = false;
@@ -41,7 +41,11 @@ function refresh() {
         form.dataset.refreshLock = "";
         form.inert = true;
     }
-    Blazor.navigateTo(refreshUrl, { replaceHistoryEntry: true });
+    // Enhanced navigation can set the destination itself as Referer even on a user click.
+    const url = new URL(refreshUrl);
+    url.search += (url.search ? "&" : "?") + "_live=1";
+    refreshRequest = url.href;
+    Blazor.navigateTo(refreshRequest, { replaceHistoryEntry: true });
 }
 
 function disconnect() {
@@ -91,8 +95,9 @@ Blazor.addEventListener("enhancednavigationend", () => {
         form.inert = false;
         delete form.dataset.refreshLock;
     }
+    if (location.href === refreshRequest) history.replaceState(history.state, "", refreshUrl);
     if (location.href !== refreshUrl) edited = null;
-    refreshUrl = null;
+    refreshUrl = refreshRequest = null;
     lastRead = Date.now();
     connect();
     if (pending) schedule(urgent);

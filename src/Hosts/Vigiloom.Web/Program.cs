@@ -429,6 +429,7 @@ if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 // Shared monitoring pages can contain account-specific or revocable publication data.
 app.Use(async (HttpContext context, RequestDelegate next) =>
 {
+    Vigiloom.Web.Components.Layout.StreamingPanel.IdentifyRefresh(context);
     if (context.Request.Path == "/" || context.Request.Path == "/workspace" ||
         context.Request.Path.StartsWithSegments("/devices") || context.Request.Path.StartsWithSegments("/services") ||
         context.Request.Path.StartsWithSegments("/status"))
