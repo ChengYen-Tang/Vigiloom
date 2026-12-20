@@ -1,6 +1,6 @@
 # Configure the Collector and verify telemetry
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/telemetry.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/telemetry.md)
 
 First [create a source and register the application](application.md). This example continues with the Orders API.
 

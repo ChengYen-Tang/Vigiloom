@@ -17,7 +17,7 @@ public sealed class AccountValidationMessagesTests
 {
     [TestMethod]
     [DataRow("en", "The username is already in use.")]
-    [DataRow("zh-Hant", "帳號已存在。")]
+    [DataRow("zh-TW", "帳號已存在。")]
     [DataRow("zh-Hans", "账号已存在。")]
     public void LocalizesIdentityErrorsAfterTransport(string culture, string expected)
     {

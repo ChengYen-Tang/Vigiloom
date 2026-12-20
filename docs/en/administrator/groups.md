@@ -1,6 +1,6 @@
 # Create a group and manage members
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/groups.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/groups.md)
 
 To monitor a switch, file server, and Orders API at the same site, start by creating a group called **Taipei office**.
 

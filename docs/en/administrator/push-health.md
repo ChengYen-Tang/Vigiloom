@@ -1,6 +1,6 @@
 # Configure application health reports
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/push-health.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/push-health.md)
 
 This step only applies to [applications](application.md) using push health checks. For **Application push**, configure a trusted reporter to submit actual check results at the interval shown in **Edit health checks → Interval (s)**.
 

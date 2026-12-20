@@ -1,6 +1,6 @@
 # Change collection settings and update the Agent
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/agent-settings.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent-settings.md)
 
 In **Devices & hosts**, find the target host and select **View**.
 

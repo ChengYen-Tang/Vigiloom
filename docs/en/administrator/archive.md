@@ -1,6 +1,6 @@
 # Archive, restore, or permanently delete a device
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/archive.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/archive.md)
 
 Archive a device if you might need its history later. **Permanently deleting a device also deletes its monitoring history.** Platform audit records remain available.
 

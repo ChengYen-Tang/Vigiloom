@@ -1,6 +1,6 @@
 # Create the first administrator
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/setup.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/setup.md)
 
 Have your deployment's setup key ready. The username and password you choose here are the credentials you will use to sign in to Vigiloom.
 

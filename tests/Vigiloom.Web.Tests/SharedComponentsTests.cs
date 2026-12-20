@@ -38,7 +38,7 @@ public sealed class SharedComponentsTests
 
     [TestMethod]
     [DataRow("en", "No data")]
-    [DataRow("zh-Hant", "無資料")]
+    [DataRow("zh-TW", "無資料")]
     [DataRow("zh-Hans", "无数据")]
     public void PingLabelUsesSelectedCulture(string culture, string expected)
     {
@@ -66,7 +66,7 @@ public sealed class SharedComponentsTests
 
     [TestMethod]
     [DataRow("en", "View data as a table", "No data")]
-    [DataRow("zh-Hant", "以表格查看資料", "無資料")]
+    [DataRow("zh-TW", "以表格查看資料", "無資料")]
     [DataRow("zh-Hans", "以表格查看数据", "无数据")]
     public async Task TimeSeriesShowsBothDirectionsAndPreservesMissingSamples(string culture, string tableLabel, string missingLabel)
     {

@@ -1,6 +1,6 @@
 # Install an Agent on a host
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/agent.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent.md)
 
 Open **Devices & hosts → Install Agent**. The installer registers the host with Vigiloom. You can skip creating a Ping device and entering a device ID.
 

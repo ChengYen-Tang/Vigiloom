@@ -1,6 +1,6 @@
 # Sign in and read the overview
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/overview.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/overview.md)
 
 Ask IT for your Vigiloom URL. If the first administrator account hasn't been created yet, complete [initial setup](../installation/setup.md). Open the console, select **Sign in** at the top of the page, and use an **Administrator** account. To match the screenshots, select **English** from the language menu.
 

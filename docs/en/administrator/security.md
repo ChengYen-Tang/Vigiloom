@@ -1,6 +1,6 @@
 # Check vulnerabilities and fixes
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/security.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/security.md)
 
 1. On the host's **Inventory** tab, check **Latest successful inventory**. Confirm that it includes the operating system, installed software, and updates.
 2. Open **Integrity & security → Vulnerabilities and fixes**. For a listed vulnerability, choose **Details** to compare the package, installed version, and fixed version. If you see **Pending security updates**, check the data source and timestamp.

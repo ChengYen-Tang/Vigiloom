@@ -1,6 +1,6 @@
 # Download the Compose files and create .env
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/docker.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/docker.md)
 
 ## Download the configuration for your release
 

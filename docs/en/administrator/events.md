@@ -1,6 +1,6 @@
 # Investigate incidents on the event timeline
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/events.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/events.md)
 
 1. In **Overview**, select the affected group. Check whether the problem involves device reachability, Agent heartbeats, or application health.
 2. Open **Events** and compare incidents from the same period. For a device, check Ping trends and host logs in **Devices & hosts**. For an application, compare health, error rate, and latency in **Applications**.

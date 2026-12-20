@@ -1,6 +1,6 @@
 # Set up LINE notifications
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/notifications.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/notifications.md)
 
 1. Open **Platform settings → Alerts and LINE notifications**. Enter the **Channel access token** and **Channel secret**, set **Aggregation seconds**, check **Enable LINE notifications**, and save.
 2. In your LINE channel settings, set the webhook URL to the externally reachable HTTPS Gateway URL followed by `/api/v1/line/webhook`. Make sure the bot has joined the intended LINE group.

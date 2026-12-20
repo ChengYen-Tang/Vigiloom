@@ -1,6 +1,6 @@
 # Vigiloom documentation
 
-[Project home](../../README.en.md) · [繁體中文](../zh-Hant/README.md)
+[Project home](../../README.en.md) · [繁體中文](../zh-tw/README.md)
 
 ## [Installation and deployment](installation/README.md)
 

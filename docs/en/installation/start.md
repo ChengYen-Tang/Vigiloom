@@ -1,6 +1,6 @@
 # Start containers and check service health
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/start.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/start.md)
 
 After [creating the .env file](docker.md#credentials), stay in the directory containing `compose.yaml` and check the image tags.
 

@@ -36,7 +36,7 @@ public sealed class BaselinePanelTests
     [TestMethod]
     [DataRow("en", "Security configuration baseline", "Password file permissions")]
     [DataRow("zh-Hans", "安全设置基准", "密码文件权限")]
-    [DataRow("zh-Hant", "安全設定基準", "密碼檔案權限")]
+    [DataRow("zh-TW", "安全設定基準", "密碼檔案權限")]
     public async Task ShowsLocalizedPrivateEvidence(string culture, string title, string checkTitle)
     {
         CultureInfo previous = CultureInfo.CurrentUICulture;

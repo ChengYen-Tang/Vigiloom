@@ -1,6 +1,6 @@
 # Prepare infrastructure and initialize the databases
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/databases.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/databases.md)
 
 ## Prepare infrastructure and databases
 

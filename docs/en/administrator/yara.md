@@ -1,6 +1,6 @@
 # Check files with YARA
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/yara.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/yara.md)
 
 In **Devices & hosts**, find the target host and select **View**.
 

@@ -1,6 +1,6 @@
 # Manage API and OTLP credentials
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/credentials.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/credentials.md)
 
 ## Allow another system to call the API
 

@@ -1,6 +1,6 @@
 # Add an application
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/application.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/application.md)
 
 This example uses an Orders API. A health check tells you whether the application is available. OpenTelemetry helps you investigate slow requests and errors. Configure and verify both separately.
 

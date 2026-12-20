@@ -1,6 +1,6 @@
 # Configure and start the services
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/services.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/services.md)
 
 Set the following variables in each process's environment. Use `x-platform-env` and each service's `environment` section in the [release configuration](https://github.com/ChengYen-Tang/Vigiloom/blob/server-v0.1.0-preview.3/compose.yaml) as a reference. Standalone executables do not automatically load Compose's `.env` file.
 

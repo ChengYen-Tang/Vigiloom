@@ -1,6 +1,6 @@
 # Add a Ping device
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/ping.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/ping.md)
 
 1. Open **Devices & hosts → Add Ping device**.
 2. Enter a **Device name** and **Primary target**. Use an IP address or domain name reachable from the Network service. Replace the example address `192.0.2.10` with the real target.

@@ -47,7 +47,7 @@ body::before {
     }
     body::before { display: none; }
 }
-html:lang(zh-Hant) body { font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+html:lang(zh-TW) body { font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
 html:lang(zh-Hans) body { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
 html:lang(zh) { line-break: strict; }
 .loading-panel {

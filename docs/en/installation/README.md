@@ -1,6 +1,6 @@
 # Installation and deployment
 
-[Documentation](../README.md) · [繁體中文](../../zh-Hant/installation/README.md)
+[Documentation](../README.md) · [繁體中文](../../zh-tw/installation/README.md)
 
 This guide walks you through a fresh installation of Server `0.1.0-preview.3`. For another release, change the Git tag, image tags, and file names together. Both methods use prebuilt services and require no .NET SDK. If you already have an account, see the [administrator guide](../administrator/README.md).
 

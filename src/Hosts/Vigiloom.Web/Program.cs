@@ -467,15 +467,18 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") && !cont
     !(context.Request.Path.StartsWithSegments("/settings/intelligence") && context.Request.Path.Value?.EndsWith("/offline-import", StringComparison.OrdinalIgnoreCase) == true), web =>
     web.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 app.UseRouting();
+const string defaultCulture = "zh-TW";
+string[] supportedCultures = ["en", defaultCulture, "zh-Hans"];
 app.UseRequestLocalization(new RequestLocalizationOptions()
-    .SetDefaultCulture("zh-Hant")
-    .AddSupportedCultures("en", "zh-Hant", "zh-Hans")
-    .AddSupportedUICultures("en", "zh-Hant", "zh-Hans"));
+    .SetDefaultCulture(defaultCulture)
+    .AddSupportedCultures(supportedCultures)
+    .AddSupportedUICultures(supportedCultures));
 app.MapGet("/culture/set", (string? culture, string? returnUrl, HttpContext context) =>
 {
-    if (culture is not ("en" or "zh-Hant" or "zh-Hans")) return Results.BadRequest();
+    string? selected = Array.Find(supportedCultures, name => name.Equals(culture, StringComparison.OrdinalIgnoreCase));
+    if (selected is null) return Results.BadRequest();
     context.Response.Cookies.Append(CookieRequestCultureProvider.DefaultCookieName,
-        CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(culture)),
+        CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(selected)),
         new CookieOptions { IsEssential = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, MaxAge = TimeSpan.FromDays(365) });
     string destination = returnUrl is { Length: > 0 } && returnUrl[0] == '/' &&
         (returnUrl.Length == 1 || returnUrl[1] is not ('/' or '\\')) ? returnUrl : "/";

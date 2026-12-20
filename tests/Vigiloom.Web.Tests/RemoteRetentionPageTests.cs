@@ -101,7 +101,7 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
             Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             foreach ((string language, string heading) in new (string, string)[]
-                { ("en", "Stability"), ("zh-Hans", "稳定性条件"), ("zh-Hant", "穩定性條件") })
+                { ("en", "Stability"), ("zh-Hans", "稳定性条件"), ("zh-TW", "穩定性條件") })
             {
                 using HttpResponseMessage culture = await admin.GetAsync($"/culture/set?culture={language}&returnUrl={path}", token);
                 using HttpResponseMessage localized = await admin.GetAsync(path, token);

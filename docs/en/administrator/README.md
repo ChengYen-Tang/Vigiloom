@@ -1,6 +1,6 @@
 # Administrator guide
 
-[Documentation](../README.md) · [繁體中文](../../zh-Hant/administrator/README.md)
+[Documentation](../README.md) · [繁體中文](../../zh-tw/administrator/README.md)
 
 If the platform has no administrator yet, [complete initial setup](../installation/setup.md).
 

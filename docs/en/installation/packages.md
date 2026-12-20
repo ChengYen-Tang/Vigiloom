@@ -1,6 +1,6 @@
 # Download and verify Windows or Linux service packages
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-Hant/installation/packages.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/packages.md)
 
 Open **Assets** on the [Server release page](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3). Use all ten packages for the same release and operating system, along with their `.sha256` files. Extract each service into its own directory and keep its dependencies together. The `vigiloom-deployment-…` archive contains deployment examples. Each service executable ships in its own archive.
 
