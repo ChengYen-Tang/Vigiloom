@@ -63,10 +63,35 @@ public sealed class FindingModelSqlTests(TestContext context)
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             db.ChangeTracker.Clear();
             string[] migrations = db.Database.GetMigrations().ToArray();
+            int compression = Array.FindIndex(migrations, id => id.EndsWith("_CompressEvaluationHistory", StringComparison.Ordinal));
+            Assert.IsGreaterThan(0, compression);
+            IMigrator migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(migrations[compression - 1], token);
+            await VerifyEvidenceAsync("NONE");
+            await migrator.MigrateAsync(null, token);
+            await VerifyEvidenceAsync("PAGE");
+
             int index = Array.FindIndex(migrations, x => x.EndsWith("_VulnerabilityAssessment", StringComparison.Ordinal));
             Assert.IsGreaterThan(0, index);
-            await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(migrations[index - 1], token));
+            await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(migrations[index - 1], token));
             Assert.AreEqual(1, await db.VulnerabilityEvaluations.CountAsync(token));
+
+            async Task VerifyEvidenceAsync(string expected)
+            {
+                string[] modes = await db.Database.SqlQueryRaw<string>("""
+                    SELECT data_compression_desc FROM sys.partitions
+                    WHERE object_id = OBJECT_ID(N'security.VulnerabilityEvaluations') AND index_id > 0
+                    """).ToArrayAsync(token);
+                Assert.IsNotEmpty(modes);
+                Assert.IsTrue(modes.All(mode => mode == expected));
+                VulnerabilityEvaluation saved = await db.VulnerabilityEvaluations.AsNoTracking().SingleAsync(token);
+                Assert.AreEqual(evaluation.RowId, saved.RowId);
+                Assert.AreEqual(evaluation.RunId, saved.RunId);
+                Assert.AreEqual(evaluation.FindingId, saved.FindingId);
+                Assert.AreEqual(evaluation.SourcePackage, saved.SourcePackage);
+                Assert.AreEqual(evaluation.SourceVersion, saved.SourceVersion);
+                Assert.AreEqual(evaluation.EvaluatedAt, saved.EvaluatedAt);
+            }
         }, context.CancellationToken);
 
     private static IntelligenceRevision NewRevision(Guid sourceId, byte value) => new()

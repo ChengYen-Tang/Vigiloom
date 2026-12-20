@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent.Integrity;
+using Vigiloom.Contracts.Agent.Security;
+using Vigiloom.Security.Application.Detection;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Security.Application.Integrity;
 using Vigiloom.Security.Domain.Integrity;
@@ -234,6 +236,57 @@ public sealed class IntegrityStageTests
             Assert.AreEqual(1, await db.IntegrityChanges.CountAsync(token));
             Assert.IsEmpty((await query.GetAsync(device, owner.AgentId, token)).Scopes);
             Assert.HasCount(1, (await new IntegrityChangeQuery(new Factory(options)).GetAsync(device, now.AddMinutes(-1), now.AddMinutes(1), created.Scope.Id, null, token)).Items);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
+    public Task YaraBinding_ScansOnlyChangedFilesAndSnapshotsTheRuleSet() =>
+        Fixtures.ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            Guid device = Guid.CreateVersion7(), actor = Guid.CreateVersion7();
+            IntegrityOwner owner = new(Guid.CreateVersion7(), device, 1);
+            Factory factory = new(options);
+            IntegrityConfiguration config = new(factory, new Devices(device), TimeProvider.System);
+            IntegrityScopeInput input = new(IntegrityScopeKind.Directory, "/srv/app", true, [], 60, 100, 1024, 102400, 4);
+            IntegrityScopeView created = (await config.CreateAsync(device, input, actor, token)).Scope!;
+            YaraLibrary library = new(factory);
+            const string original = "rule Demo { condition: false }";
+            Assert.IsTrue(await library.SaveAsync(new("Test", original, null, actor), token));
+            YaraRule rule = Assert.ContainsSingle(await library.ListAsync(token));
+            Assert.IsFalse(YaraLibrary.ValidRules("include \"other.yar\""));
+            Assert.IsTrue(await library.AssignScopeAsync(device, new(created.Scope.Id, created.Version, rule.Id, actor), token));
+            Assert.IsFalse(await library.DeleteAsync(rule.Id, rule.Version, token));
+            IntegrityStageWriter writer = new();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntegrityItem File(string name, char hash) => new(IntegrityKey.Create(IntegrityItemKind.File, [name]), IntegrityItemKind.File, new string(hash, 64));
+            async Task<IntegrityStageResult> Stage(long generation, params IntegrityItem[] items)
+            {
+                (int bytes, byte[] digest) = IntegrityDigest.MeasureChunk(items);
+                IntegrityChunk chunk = new(6, Guid.CreateVersion7(), now, created.Scope.Id, 1, Guid.CreateVersion7(), generation, now,
+                    IntegrityScanOutcome.Complete, false, null, 0, 1, items.Length, bytes, IntegrityDigest.Combine([digest]), items);
+                await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+                IntegrityStageResult result = await writer.StageAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), owner, chunk, now, token);
+                await tx.CommitAsync(token);
+                return result;
+            }
+            Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(1, File("a", 'a'), File("b", 'b'), File("c", 'c')));
+            Assert.IsFalse(await db.YaraScans.AnyAsync(token));
+            Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(2, File("a", 'a'), File("b", 'd'), File("d", 'd')));
+            Assert.AreEqual(IntegrityStageResult.Expired, await Stage(2, File("a", 'a')));
+            Assert.IsTrue(await library.SaveAsync(new("Test", "rule New { condition: true }", null, actor, rule.Id, rule.Version), token));
+            YaraScans scans = new(factory, TimeProvider.System);
+            YaraScanJob job = Assert.ContainsSingle(await scans.ListAsync(device, token));
+            Assert.AreEqual(original, job.Request.Rules);
+            Assert.AreEqual("/srv/app", job.Request.FilePath);
+            Assert.IsTrue(job.Request.Directory);
+            Assert.AreSequenceEqual(new[] { "f/+b", "f/+d" }, job.Request.ChangedKeys!);
+            YaraScope binding = Assert.ContainsSingle(await library.ScopesAsync(device, token));
+            Assert.IsTrue(await library.AssignScopeAsync(device, new(binding.Id, binding.Version, null, actor), token));
+            Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(3, File("e", 'a')));
+            Assert.AreEqual(1, await db.YaraScans.CountAsync(token));
+            Assert.IsTrue(await library.DeleteAsync(rule.Id, (await library.GetAsync(rule.Id, token))!.Version, token));
         }, TestContext.CancellationToken);
 
     private sealed class Factory(DbContextOptions<SecurityAnalysisDbContext> options) : IDbContextFactory<SecurityAnalysisDbContext>

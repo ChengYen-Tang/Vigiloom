@@ -25,7 +25,7 @@ public sealed class PublicStatusStreamTests(TestContext context)
             if (Interlocked.Increment(ref reads) > 2) return new(HttpStatusCode.NotFound);
             object policy = kind switch
             {
-                PublicationResourceKind.Device => new PublishedDevicePolicy(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null),
+                PublicationResourceKind.Device => new PublishedDevicePolicy(id, "Public device", "private.example", true, null, "v1"),
                 PublicationResourceKind.Service => new PublishedServicePolicy(id, "Public service", PublicationPolicy.BaselineVersion, now, "v1"),
                 _ => new PublishedGroupSummary(id, "Public group", 1, 0, "v1")
             };

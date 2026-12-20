@@ -110,6 +110,7 @@ public sealed class PackageCatalogTests
                 Assert.IsNotNull(target);
                 source.Offline = true;
                 AgentVersionAssignmentView? view = await assignments.GetAsync(agent.Id, token);
+                Assert.AreEqual(target.UpdateId, view?.UpdateId);
                 Assert.AreEqual("1.0.0", view?.ReportedVersion);
                 Assert.AreEqual("1.2.3", view?.PackageVersion);
                 Assert.IsNotNull(await access.ReadManifestAsync(agent.Id, target.ManifestSha256 + ".json", token));

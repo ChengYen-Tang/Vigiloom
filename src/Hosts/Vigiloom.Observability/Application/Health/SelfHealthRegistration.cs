@@ -14,9 +14,20 @@ internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabil
     {
         if (string.IsNullOrWhiteSpace(report.InstanceId) || report.InstanceId.Length > 256) return null;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        Guid? knownServiceId = await db.Services.AsNoTracking().Where(x => x.SourceId == source.SourceId &&
-            x.ServiceKey == report.ServiceName && x.Environment == report.Environment && x.ServiceNamespace == "")
-            .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(token);
+        byte[] instanceKey = ServiceInstanceResolver.EncodeInstanceId(report.InstanceId)!;
+        IQueryable<Guid> approved = db.Services.Where(x => x.SourceId == source.SourceId && x.ServiceKey == report.ServiceName &&
+            x.Environment == report.Environment && x.ServiceNamespaceBytes == Array.Empty<byte>() &&
+            x.RevokedAt == null && x.ArchivedAt == null).Select(x => x.Id);
+        // CommitPushAsync revalidates the source, service, instance and target under lock.
+        // Only first admission needs the separate registration transaction.
+        TargetLookup? known = await (from instance in db.Instances
+                                     join registered in db.HealthTargets on instance.Id equals registered.InstanceId
+                                     where approved.Contains(instance.ServiceId) && instance.SourceScopeId == source.SourceId &&
+                                           instance.ExternalInstanceIdBytes == instanceKey && instance.RetiredAt == null
+                                     orderby registered.RowId
+                                     select new TargetLookup(registered.Id, registered.Mode)).FirstOrDefaultAsync(token);
+        if (known is not null) return known.Mode == HealthCollectionMode.Push ? (known.Id, null) : null;
+        Guid? knownServiceId = await approved.Select(id => (Guid?)id).SingleOrDefaultAsync(token);
         if (knownServiceId is null) return null;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         // Follow instance retirement's lock order: source/service first, then the instance admission lock.
@@ -45,4 +56,6 @@ internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabil
         await transaction.CommitAsync(token);
         return (target.Id, now);
     }
+
+    private sealed record TargetLookup(Guid Id, HealthCollectionMode Mode);
 }

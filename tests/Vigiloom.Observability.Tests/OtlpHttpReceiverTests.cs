@@ -118,6 +118,11 @@ public sealed class OtlpHttpReceiverTests
             Assert.AreEqual(503, context.Response.StatusCode);
             Assert.AreEqual("1", context.Response.Headers.RetryAfter.ToString());
 
+            // The limiter can complete the canceled wait before its callback releases the queue slot.
+            using CancellationTokenSource released = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+            released.CancelAfter(TimeSpan.FromSeconds(5));
+            while (concurrency.QueuedRequests != 0)
+                await Task.Delay(1, released.Token);
             DefaultHttpContext next = Context(Guid.CreateVersion7());
             queued = OtlpTransportGuard.ProcessAsync(next, _ => Task.CompletedTask, concurrency, TimeSpan.FromSeconds(30));
             Assert.IsFalse(queued.IsCompleted);

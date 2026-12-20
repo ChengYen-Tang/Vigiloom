@@ -9,6 +9,7 @@ using Microsoft.Data.SqlClient;
 using System.Data;
 using System.Text.Json;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Contracts.Network;
@@ -42,6 +43,71 @@ public sealed class PingSqlTests
         await ReusableNetworkDatabase.DisposeAsync();
         SqlTestDatabase.CompleteRun();
     }
+
+    [TestMethod]
+    public Task FollowAdapterAcrossAddressChangesAndRestoreManualTargets() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        Device device = new("desktop", "nat.example.org", true, clock.Now);
+        RegisteredAgent agent = new() { Id = Guid.CreateVersion7(), DeviceId = device.Id, CreatedAt = clock.Now, Verifier = new byte[32] };
+        await using (ResourcesDbContext db = resources.CreateDbContext())
+        {
+            db.Devices.Add(device);
+            db.Agents.Add(agent);
+            await db.SaveChangesAsync(token);
+        }
+        DeviceManagement management = new(resources, clock);
+        NetworkInventory inventory = new(resources, clock);
+        Task Report(long generation, params string[] addresses) => inventory.ApplyAsync(
+            new(device.Id, agent.Id, 0, generation), new(generation,
+                [new("eth0", "LAN", "00:11:22:33:44:55", addresses), new("eth1", "WAN", null, ["192.0.2.1"])]), token);
+        await Report(1, "192.0.2.20", "192.0.2.21", "127.0.0.1", "169.254.1.1", "2001:db8::1", "fe80::1%4");
+        DeviceDetails original = (await management.GetAsync(device.Id, token))!;
+        Assert.HasCount(2, original.Adapters);
+        Assert.AreEqual(device.Address, original.Address);
+        Guid actor = Guid.CreateVersion7();
+        DeviceInput input = new(device.Name, device.Address, ["other.example.org"], true, Version: original.Version, Follow: new(["eth0"]));
+        DeviceResult saved = await management.UpdateAsync(device.Id, input, actor, token);
+        Assert.AreEqual(DeviceResultStatus.Success, saved.Status);
+        Assert.AreEqual("192.0.2.20", saved.Device!.Address);
+        Assert.AreEqual("192.0.2.21", Assert.ContainsSingle(saved.Device.AdditionalTargets));
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        DateTimeOffset start = PingRollupWriter.WindowStart(clock.Now);
+        async Task MeasureAsync(string address, double latency)
+        {
+            await store.ReconcileAsync(policy, token);
+            await DueAsync(network, token);
+            PingLease lease = (await store.ClaimAsync(policy, token)).Single(item => item.Target == address);
+            Assert.IsTrue(await store.CommitAsync(lease, policy, new(PingOutcome.Success, address, latency), clock.Now, "central", token));
+        }
+        await MeasureAsync("192.0.2.20", 4);
+        await Report(3, "192.0.2.30");
+        await Report(2, "192.0.2.29");
+        await MeasureAsync("192.0.2.30", 8);
+        PingHistoryPage history = await new PingHistoryReader(network).QueryAsync(
+            new(device.Id, start, start.AddMinutes(5), null, "central", AdapterId: "eth0"), token);
+        Assert.AreEqual(2L, history.Total);
+        Assert.AreEqual(6d, Assert.ContainsSingle(history.Buckets).AverageMilliseconds);
+        Assert.AreSequenceEqual(new[] { "192.0.2.30", "192.0.2.20" }, history.Items.Select(row => row.Target));
+        await Report(4, "2001:db8::1", "fe80::1");
+        DeviceDetails waiting = (await management.GetAsync(device.Id, token))!;
+        Assert.AreEqual("", waiting.Address);
+        Assert.IsTrue(waiting.Enabled);
+        await store.RefreshDeviceAsync(device.Id, Convert.FromBase64String(waiting.Version), policy, token);
+        await using (NetworkDbContext db = network.CreateDbContext())
+            Assert.IsFalse(await db.PingTargets.AnyAsync(row => row.Enabled && row.DeviceId == device.Id, token));
+        DeviceResult ipv6 = await management.UpdateAsync(device.Id, input with { Version = waiting.Version, Follow = new(["eth0"], true) }, actor, token);
+        Assert.AreEqual("2001:db8::1", ipv6.Device!.Address);
+        DeviceResult manual = await management.UpdateAsync(device.Id, input with { Version = ipv6.Device.Version, Follow = new([]) }, actor, token);
+        Assert.AreEqual(DeviceResultStatus.Success, manual.Status);
+        await Report(5, "192.0.2.45");
+        DeviceDetails restored = (await management.GetAsync(device.Id, token))!;
+        Assert.AreEqual(device.Address, restored.Address);
+        Assert.AreEqual("other.example.org", Assert.ContainsSingle(restored.AdditionalTargets));
+    });
 
     [TestMethod]
     public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
@@ -719,7 +785,7 @@ public sealed class PingSqlTests
         await store.ReconcileAsync(policy, token); await DueAsync(network, token);
         CountingProbe probe = new();
         PingRunner runner = new(settings, store, probe, clock);
-        await runner.RunOnceAsync(token);
+        Assert.AreEqual("current", await runner.RunOnceAsync(token, "current", refreshCatalog: false));
         Assert.AreEqual(3, probe.Calls);
         await runner.RunOnceAsync(token);
         Assert.AreEqual(3, probe.Calls, "A subsequent scan must not resend work before its due time.");
@@ -733,7 +799,7 @@ public sealed class PingSqlTests
             current.Archive(clock.Now); await resource.SaveChangesAsync(token);
         }
         await DueAsync(network, token);
-        await runner.RunOnceAsync(token);
+        Assert.AreEqual("current", await runner.RunOnceAsync(token, "current", refreshCatalog: false));
         Assert.AreEqual(5, probe.Calls, "Archiving one device must stop only its own target.");
     });
 

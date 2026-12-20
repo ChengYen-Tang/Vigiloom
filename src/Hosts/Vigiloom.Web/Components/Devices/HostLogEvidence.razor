@@ -1,7 +1,7 @@
 @page "/devices/{Id:guid}/host-logs/{AgentId:guid}/{MessageId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 <PageTitle>@Title - Vigiloom</PageTitle>
-<HostDialog Id="Id" Tab="logs" Title="@Title">
+<HostDialog Id="Id" Tab="logs" Title="@Title" CloseUrl="@Back">
     <h2>@Title</h2>
     <LogEvidenceContent Id="Id" AgentId="AgentId" MessageId="MessageId" />
 </HostDialog>
@@ -10,5 +10,7 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid AgentId { get; set; }
     [Parameter] public Guid MessageId { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private string? Back => HostDialog.Timeline(HttpContext.Request.Query);
     private static string Title => T("主機日誌", "主机日志", "Host log");
 }

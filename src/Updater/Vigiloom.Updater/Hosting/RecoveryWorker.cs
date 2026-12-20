@@ -123,6 +123,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
 
                 using CancellationTokenSource pollStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 Task polling = PollAsync(credentialStore, central, options.Server, options.DeviceId, HandleAsync, logger, pollStop.Token);
+                Task inventory = ServeWindowsInventoryAsync(options, pollStop.Token);
                 try
                 {
                     await RunListenerAsync(listener, HandleAsync, (_, _) => Task.FromResult(true), logger, stoppingToken);
@@ -130,7 +131,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 finally
                 {
                     await pollStop.CancelAsync();
-                    await polling;
+                    await Task.WhenAll(polling, inventory);
                 }
                 if (!stoppingToken.IsCancellationRequested) lifetime.StopApplication();
             }
@@ -140,6 +141,17 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 logger.LogError("Updater listener stopped: {ErrorType}.", error.GetType().Name);
                 lifetime.StopApplication();
             }
+        }
+    }
+
+    private async Task ServeWindowsInventoryAsync(Settings settings, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try { await WindowsInventoryListener.RunAsync(new SecurityIdentifier(settings.AgentSid!), token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            logger.LogWarning(error, "Windows Update inventory is unavailable. Agent updates remain active.");
         }
     }
 

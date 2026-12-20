@@ -8,7 +8,7 @@ public static class DpkgReader
 {
     [SupportedOSPlatform("linux")]
     public static Task<InventoryReadResult<InstalledSoftware>> ReadAsync(CancellationToken token) =>
-        PackageCommand.ReadAsync("/usr/bin/dpkg-query",
+        PackageCommand.ReadAsync<InstalledSoftware>("/usr/bin/dpkg-query",
             ["-W", "-f=${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${Architecture}\t${Maintainer}\t${source:Package}\t${source:Version}\n"], Parse, token);
 
     internal static (PackageCommand.LineStatus Status, InstalledSoftware? Item) Parse(string line)

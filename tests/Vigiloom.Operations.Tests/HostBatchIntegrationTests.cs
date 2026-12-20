@@ -315,7 +315,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     await session.WriteAsync(new IdentityState { AgentId = identity.AgentId, Server = server.AbsoluteUri, MachineSecret = machineSecret }, token);
                 InventoryCycle cycle = new(new InventoryStatusClient(client, TimeProvider.System), TimeProvider.System);
                 Task<InventoryReadResult<InventoryEntry>> Collect(InventorySource source, CancellationToken cancellation) =>
-                    Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [new("network-1", "Adapter", ResourceType: "interface")]));
+                    Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [
+                        new("interface:eth0", "Adapter", ResourceType: "interface", MacAddress: "00:11:22:33:44:55"),
+                        new("address:eth0|192.0.2.4", "192.0.2.4", ResourceType: "address", ParentKey: "interface:eth0", Address: "192.0.2.4")
+                    ]));
                 Assert.AreEqual(InventoryCycleKind.Queued, (await cycle.RunAsync(vault, server, InventorySource.HostNetwork, Collect, token)).Kind);
                 DurableBatchQueue pending = new(vault, identity.AgentId);
                 Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, server, token)).Status);
@@ -818,10 +821,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using (StringContent duplicate = new("{\"version\":1,\"version\":1,\"queue\":null}", System.Text.Encoding.UTF8, "application/json"))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", duplicate, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, rejected.StatusCode);
-            using (ByteArrayContent oversized = new(new byte[8193]))
+            using (ByteArrayContent oversized = new(new byte[AgentHeartbeatReport.MaximumBytes + 1]))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", oversized, token))
                 Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
-            using (UnknownLengthContent oversized = new(8193))
+            using (UnknownLengthContent oversized = new(AgentHeartbeatReport.MaximumBytes + 1))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", oversized, token))
                 Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
             using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 1, null), token))
@@ -890,10 +893,13 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token));
             AgentQueueSnapshot queue = new(0, 0, 0, capacity.Capacity.PayloadBytes, capacity.Capacity.BatchCount);
             AgentQueueCapacityReport capacityReport = new(capacity, DateTimeOffset.UtcNow, null);
-            using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 2, queue, CapacityConfiguration: capacityReport, LogStatus: new(logRevision, false, []), InventoryConfiguration: new(null, null, null), IntegrityConfiguration: new(null, null, null, null), BaselineConfiguration: new(null, null, DateTimeOffset.UtcNow, null), Runtime: new("1.2.3", "win-x64")), token))
+            AgentLogSourceObservation[] observations = Enumerable.Range(0, 256).Select(_ =>
+                new AgentLogSourceObservation(Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceState.End, DateTimeOffset.UtcNow, 0)).ToArray();
+            using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 2, queue, CapacityConfiguration: capacityReport, LogStatus: new(logRevision, false, observations), InventoryConfiguration: new(null, null, null), IntegrityConfiguration: new(null, null, null, null), BaselineConfiguration: new(null, null, DateTimeOffset.UtcNow, null), Runtime: new("1.2.3", "win-x64")), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, heartbeat.StatusCode);
             HostLogStatusView? logStatus = await client.GetFromJsonAsync<HostLogStatusView>($"/internal/v1/devices/{identity.DeviceId:D}/agent-log-status", token);
             Assert.AreEqual(logRevision, logStatus!.Report.Revision);
+            Assert.AreSequenceEqual(observations, logStatus.Report.Sources);
             SecurityObservation? securityStatus = await client.GetFromJsonAsync<SecurityObservation>($"/internal/v1/devices/{identity.DeviceId:D}/agent-security-observation", token);
             Assert.AreEqual(identity.AgentId, securityStatus!.Agent!.Id);
             Assert.AreEqual(epoch, securityStatus.Agent.InventoryConfigurationEpoch);
@@ -913,6 +919,19 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             AgentMetricPoint metric = new(Guid.CreateVersion7(), nowUtc, AgentMetricKind.CpuTotalPercent, "cpu", null, 25);
             AgentMetricBatch metricBatch = new(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), nowUtc, [metric]);
             byte[] metricPayload = AgentMetricBatchCodec.Serialize(metricBatch);
+            foreach (int extra in new[] { 0, 1 })
+            {
+                // Invalid JSON at the exact limit reaches validation. One byte over must be rejected while decoding.
+                using MemoryStream wire = new();
+                using (GZipStream gzip = new(wire, CompressionLevel.Fastest, leaveOpen: true))
+                    await gzip.WriteAsync(new byte[AgentBatchCodec.MaximumBytes + extra], token);
+                using HttpRequestMessage boundary = new(HttpMethod.Post, "/api/v1/agent/batches") { Content = new ByteArrayContent(wire.ToArray()) };
+                boundary.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                boundary.Content.Headers.ContentEncoding.Add("gzip");
+                boundary.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
+                using HttpResponseMessage response = await client.SendAsync(boundary, token);
+                Assert.AreEqual(extra == 0 ? HttpStatusCode.BadRequest : HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            }
             using (MemoryStream compressed = new())
             {
                 using (GZipStream gzip = new(compressed, CompressionMode.Compress, leaveOpen: true)) await gzip.WriteAsync(metricPayload, token);
@@ -1317,7 +1336,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             }).Build())
             {
                 await channel.StartAsync(token);
-                AgentHeartbeatReport channelReport = new(1, epoch, 3, queue, Runtime: new("2.0.0", "win-x64"));
+                AgentHeartbeatReport channelReport = new(1, epoch, 3, queue,
+                    LogStatus: new(logRevision, false, observations), Runtime: new("2.0.0", "win-x64"));
                 Assert.AreEqual(204, await channel.InvokeAsync<int>("Heartbeat", "valid", channelReport, token));
                 await using HostMonitoringDbContext channelDb = new(hostOptions);
                 Assert.AreEqual(3L, (await channelDb.AgentStatuses.SingleAsync(token)).QueueReportSequence);

@@ -1,4 +1,7 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Resources;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Security.Application.Inventory;
@@ -75,16 +78,30 @@ public sealed class InventoryStageWriterTests
             await connection.OpenAsync(token);
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 0);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk([]);
-            foreach (InventorySource source in new[] { InventorySource.HostNetwork, InventorySource.HostVolumes })
+            foreach (InventorySource source in new[] { InventorySource.HostNetwork, InventorySource.HostVolumes, InventorySource.HostNetwork })
             {
-                InventoryChunk chunk = new(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 1, source,
-                    now, InventoryOutcome.Complete, 0, 1, 0, measured.Bytes, InventoryDigest.Combine([measured.Digest]), []);
+                bool partial = source == InventorySource.HostNetwork && await db.InventorySources.AnyAsync(token);
+                InventoryEntry[] entries = source != InventorySource.HostNetwork || partial ? [] :
+                    [new("interface:eth0", "LAN", ResourceType: "interface", MacAddress: "00:11:22:33:44:55"),
+                     new("address:eth0|192.0.2.5", "192.0.2.5", ResourceType: "address", ParentKey: "interface:eth0", Address: "192.0.2.5")];
+                (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(entries);
+                InventoryChunk chunk = new(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), partial ? 2 : 1, source,
+                    now, partial ? InventoryOutcome.Partial : InventoryOutcome.Complete, 0, 1, entries.Length,
+                    measured.Bytes, InventoryDigest.Combine([measured.Digest]), entries);
                 await using System.Data.Common.DbTransaction transaction = await connection.BeginTransactionAsync(token);
                 Assert.AreEqual(InventoryStageResult.Accepted, await new InventoryStageWriter().StageAsync(connection, transaction, owner, chunk, now, token));
                 await transaction.CommitAsync(token);
             }
             Assert.AreEqual(2, await db.InventorySources.CountAsync(token));
+            InventoryQuery query = new(new PooledDbContextFactory<SecurityAnalysisDbContext>(options));
+            NetworkInventorySnapshot? current = await query.GetNetworkAsync(owner.DeviceId, owner.AgentId, 0, token);
+            Assert.IsNotNull(current);
+            Assert.AreEqual(1L, current.Generation);
+            NetworkAdapterInfo adapter = Assert.ContainsSingle(current.Adapters);
+            Assert.AreEqual("eth0", adapter.Id);
+            Assert.AreEqual("00:11:22:33:44:55", adapter.MacAddress);
+            Assert.AreEqual("192.0.2.5", Assert.ContainsSingle(adapter.Addresses));
+            Assert.IsNull(await query.GetNetworkAsync(owner.DeviceId, owner.AgentId, 1, token));
         }, TestContext.CancellationToken);
 
     [TestMethod]

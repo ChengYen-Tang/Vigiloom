@@ -27,6 +27,10 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
         InventoryCollector collector = new(clock);
         InventoryCycle cycle = new(statusClient, clock);
+        int networkRevision = 0;
+        int queuedRevision = 0;
+        void AddressChanged(object? sender, EventArgs args) => Interlocked.Increment(ref networkRevision);
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += AddressChanged;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -59,9 +63,15 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                         AgentMetricSettings? metricPolicy = owner is null ? null : settings.ForOwner(owner);
                         InventorySource? source = inventoryPolicy is not null && metricPolicy is not null
                             ? schedule.Next(inventoryPolicy.ScanIntervalSeconds, metricPolicy.ProcessIntervalSeconds) : null;
+                        int revision = Volatile.Read(ref networkRevision);
+                        if (source is null && inventoryPolicy is not null && metricPolicy is not null && revision != queuedRevision)
+                            source = InventorySource.HostNetwork;
                         if (owner is not null && inventoryPolicy is not null && source is { } selectedSource)
                         {
                             InventoryCycleResult result = await cycle.RunAsync(vault, uri, selectedSource, CollectAsync, stoppingToken, owner, ContinueUnderBudget);
+                            // Reconciling an earlier pending batch must not consume a new address-change notification.
+                            if (result.Source == InventorySource.HostNetwork && result.Kind is InventoryCycleKind.Queued or InventoryCycleKind.QueuedFailure or InventoryCycleKind.TooLarge)
+                                queuedRevision = revision;
                             if (result.Kind is InventoryCycleKind.QueuedFailure or InventoryCycleKind.TooLarge or InventoryCycleKind.Rejected)
                                 unavailable.Add(result.Source);
                             if (result.Kind == InventoryCycleKind.QueuedFailure)
@@ -86,7 +96,8 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                                     unavailable.Add(source);
                                     failures?.Record(owner, AgentModule.Inventory);
                                 }
-                                else if (result.Status == InventoryReadStatus.Complete)
+                                else if (result.Status == InventoryReadStatus.Complete ||
+                                    source == InventorySource.WindowsUpdate && result.Status == InventoryReadStatus.Partial && result.Items.Count > 0)
                                 {
                                     if (unavailable.Recovered(source)) failures?.ReportSuccess(owner, AgentModule.Inventory);
                                 }
@@ -140,7 +151,11 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }
         }
-        finally { if (ownership is not null) await ownership.DisposeAsync(); }
+        finally
+        {
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= AddressChanged;
+            if (ownership is not null) await ownership.DisposeAsync();
+        }
     }
 
     private static InventorySource[] Sources() => OperatingSystem.IsWindows()

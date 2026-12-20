@@ -9,6 +9,15 @@ namespace Vigiloom.Web.Tests;
 public sealed class YaraScanAccessTests
 {
     [TestMethod]
+    public void PublicSyncOnlyReadsStandaloneRulesFromGitHub()
+    {
+        Assert.IsTrue(YaraScanAccess.PublicRule("https://raw.githubusercontent.com/org/project/main/test.yar"));
+        Assert.IsFalse(YaraScanAccess.PublicRule("https://raw.githubusercontent.com@localhost/org/project/main/test.yar"));
+        Assert.IsFalse(YaraScanAccess.PublicRule("http://raw.githubusercontent.com/org/project/main/test.yara"));
+        Assert.IsFalse(YaraScanAccess.PublicRule("https://raw.githubusercontent.com/org/project/main/test.yara?token=private"));
+    }
+
+    [TestMethod]
     public async Task RemoteBadRequestPreservesInputErrorForAllOperations()
     {
         using HttpClient http = new(new BadRequestHandler()) { BaseAddress = new Uri("http://security/") };

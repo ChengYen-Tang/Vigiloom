@@ -7,31 +7,63 @@
 
 @if (Members is { } members)
 {
+    <form method="get" class="filters">
+        @foreach (string key in new[] { "edit", "members", "page", "settingsSearch" })
+        {
+            @if (Query[key].FirstOrDefault() is string value) { <input type="hidden" name="@key" value="@value" /> }
+        }
+        <label>@T("搜尋成員", "搜索成员", "Find members")
+            <input name="memberSearch" type="search" value="@Search" placeholder="@(Services ? T("服務名稱或環境", "服务名称或环境", "Name or environment") : T("設備名稱或位址", "设备名称或地址", "Name or address"))" />
+        </label>
+        <label>@T("成員狀態", "成员状态", "Membership")
+            <select name="membership">
+                <option value="">@T("全部", "全部", "All")</option>
+                <option value="in" selected="@(Included == true)">@T("已加入", "已加入", "Members")</option>
+                <option value="out" selected="@(Included == false)">@T("未加入", "未加入", "Non-members")</option>
+            </select>
+        </label>
+        <button class="button" type="submit">@T("篩選", "筛选", "Filter")</button>
+        @if (Included.HasValue || Search is not null) { <a href="@Link(1, clear: true)">@T("清除", "清除", "Clear")</a> }
+    </form>
     <form method="post" @formname="group-members" @onsubmit="SaveAsync" class="form-grid">
         <AntiforgeryToken />
         <input type="hidden" name="version" value="@Group.Version" />
-        <nav class="tabs" aria-label="@T("成員", "成员", "Members")">
-            <a href="@Link(false, 1)" aria-current="@(!Services ? "page" : null)">@T("設備成員", "设备成员", "Device members")</a>
-            <a href="@Link(true, 1)" aria-current="@(Services ? "page" : null)">@T("應用服務成員", "应用服务成员", "Application members")</a>
-        </nav>
-        @if (error is not null) { <p class="bad" role="alert">@error</p> }
-        <fieldset>
-            <legend>@(Services ? T("應用服務成員", "应用服务成员", "Application members") : T("設備成員", "设备成员", "Device members"))</legend>
+        @if (error is not null)
+        {
+            <div class="actions"><span class="bad" role="alert">@error</span>
+                <a class="button" data-reset-group href="@Link(MemberPage)">@T("重新載入", "重新加载", "Reload")</a>
+            </div>
+        }
+        <div class="heading">
+            <span>@T("符合條件", "符合条件", "Matches") · @members.Total</span>
+            @if (members.Total > members.PageSize || MemberPage > 1)
+            {
+                <nav class="actions" aria-label="@T("成員分頁", "成员分页", "Member pages")">
+                    @if (MemberPage > 1) { <a class="button" href="@Link(MemberPage - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    <span>@MemberPage</span>
+                    @if ((long)MemberPage * members.PageSize < members.Total) { <a class="button" href="@Link(MemberPage + 1)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
+        </div>
+        <div class="group-members">
             @foreach (Member item in members.Items)
             {
                 <input type="hidden" name="visibleMember" value="@item.Id" />
                 @if (item.Selected) { <input type="hidden" name="previousMember" value="@item.Id" /> }
-                <label class="check" @key="item.Id"><input type="checkbox" name="selected" value="@item.Id" checked="@(submitted?.Contains(item.Id) ?? item.Selected)" />@item.Name</label>
+                <label class="check" @key="item.Id">
+                    <input type="checkbox" disabled="@(error is not null)" name="selected" value="@item.Id" checked="@(submitted?.Contains(item.Id) ?? item.Selected)" />
+                    <span>@item.Name<small class="record-meta">@item.Detail</small></span>
+                </label>
             }
-            @if (members.Items.Count == 0) { <small>@T("沒有可編輯的成員", "没有可编辑的成员", "No editable members")</small> }
-        </fieldset>
-        <div class="heading">
-            <nav class="actions" aria-label="@T("成員分頁", "成员分页", "Member pages")">
-                @if (MemberPage > 1) { <a class="button" href="@Link(Services, MemberPage - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)MemberPage * members.PageSize < members.Total) { <a class="button" href="@Link(Services, MemberPage + 1)">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
-            @if (members.Items.Count > 0) { <button class="button" type="submit">@T("儲存成員", "保存成员", "Save members")</button> }
         </div>
+        @if (members.Items.Count == 0) { <small>@T("沒有符合條件的成員", "没有符合条件的成员", "No matching members")</small> }
+        else if (error is null)
+        {
+            <div class="actions">
+                <button class="button primary" type="submit">@T("儲存成員", "保存成员", "Save members")</button>
+                <button class="button" type="reset">@T("還原修改", "还原修改", "Reset changes")</button>
+            </div>
+        }
     </form>
 }
 
@@ -40,8 +72,12 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private (IReadOnlyList<Member> Items, int Total, int PageSize)? Members;
     private HashSet<Guid>? submitted;
+    private static string Reload => T("無法儲存成員，請重新載入後再試。", "无法保存成员，请重新加载后重试。", "Could not save members. Reload and try again.");
     private string? error;
-    private bool Services => HttpContext.Request.Query["members"].ToString() == "services";
+    [Parameter] public bool Services { get; set; }
+    private IQueryCollection Query => HttpContext.Request.Query;
+    private string? Search => string.IsNullOrWhiteSpace(Query["memberSearch"]) ? null : Query["memberSearch"].ToString().Trim();
+    private bool? Included => Query["membership"].ToString() switch { "in" => true, "out" => false, _ => null };
     private int MemberPage => int.TryParse(HttpContext.Request.Query["memberPage"], out int page) ? Math.Clamp(page, 1, 10000) : 1;
 
     protected override async Task OnParametersSetAsync()
@@ -50,13 +86,13 @@
         CancellationToken token = HttpContext.RequestAborted;
         if (Services)
         {
-            GroupServicePage page = await Applications.ListAsync(Group.Id, false, null, null, MemberPage, token);
-            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.IsMember)).ToArray(), page.Total, page.PageSize);
+            GroupServicePage page = await Applications.ListAsync(Group.Id, false, Included, Search, MemberPage, token);
+            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.Environment, item.IsMember)).ToArray(), page.Total, page.PageSize);
         }
         else
         {
-            GroupDevicePage page = await Devices.ListDevicesAsync(Group.Id, false, null, null, MemberPage, token);
-            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.IsMember)).ToArray(), page.Total, page.PageSize);
+            GroupDevicePage page = await Devices.ListDevicesAsync(Group.Id, false, Included, Search, MemberPage, token);
+            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.Address, item.IsMember)).ToArray(), page.Total, page.PageSize);
         }
     }
 
@@ -66,16 +102,32 @@
             !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
         CancellationToken token = HttpContext.RequestAborted;
         IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        string submittedVersion = values["version"].ToString();
         HashSet<Guid> visible = ParseIds(values["visibleMember"]);
         HashSet<Guid> previous = ParseIds(values["previousMember"]);
         submitted = ParseIds(values["selected"]);
-        if (visible.Count > members.PageSize || !submitted.IsSubsetOf(visible) || !previous.IsSubsetOf(visible)) return;
-        GroupMembershipChange command = new(values["version"], submitted.Except(previous).ToArray(), previous.Except(submitted).ToArray());
+        if (visible.Count > members.PageSize || !submitted.IsSubsetOf(visible) || !previous.IsSubsetOf(visible) ||
+            submittedVersion != Group.Version)
+        {
+            error = Reload;
+            return;
+        }
+        if (previous.SetEquals(submitted))
+        {
+            Navigation.NavigateTo(Link(MemberPage), forceLoad: true);
+            return;
+        }
+        GroupMembershipChange command = new(submittedVersion, submitted.Except(previous).ToArray(), previous.Except(submitted).ToArray());
         GroupResult result = Services
             ? await Applications.ChangeAsync(Group.Id, command, actor, token)
             : await Devices.ChangeMembersAsync(Group.Id, command, actor, token);
-        if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo(Link(Services, MemberPage), forceLoad: true);
-        else error = T("無法儲存成員，請重新載入後再試。", "无法保存成员，请重新加载后重试。", "Could not save members. Reload and try again.");
+        if (result.Status == GroupResultStatus.Success)
+        {
+            int total = members.Total + (Included is null ? 0 : Included.Value ? submitted.Count - previous.Count : previous.Count - submitted.Count);
+            int last = Math.Max(1, (total - 1) / members.PageSize + 1);
+            Navigation.NavigateTo(Link(Math.Min(MemberPage, last)), forceLoad: true);
+        }
+        else error = Reload;
     }
 
     private static HashSet<Guid> ParseIds(Microsoft.Extensions.Primitives.StringValues values)
@@ -86,11 +138,14 @@
         return ids;
     }
 
-    private string Link(bool services, int page) => QueryHelpers.AddQueryString(new Uri(Navigation.Uri).AbsolutePath, new Dictionary<string, string?>
+    private string Link(int page, bool clear = false) => QueryHelpers.AddQueryString(new Uri(Navigation.Uri).AbsolutePath, new Dictionary<string, string?>
     {
-        ["edit"] = "true", ["members"] = services ? "services" : null,
+        ["settingsSearch"] = Query["settingsSearch"].FirstOrDefault(),
+        ["page"] = Query["page"].FirstOrDefault(),
+        ["edit"] = "true", ["members"] = Services ? "services" : "devices",
+        ["memberSearch"] = clear ? null : Search, ["membership"] = clear ? null : Query["membership"].FirstOrDefault(),
         ["memberPage"] = page > 1 ? page.ToString() : null
     });
 
-    private sealed record Member(Guid Id, string Name, bool Selected);
+    private sealed record Member(Guid Id, string Name, string Detail, bool Selected);
 }

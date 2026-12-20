@@ -1,6 +1,6 @@
 namespace Vigiloom.Contracts.Agent;
 
-public enum HostLogConfigurationStatus { Success, NotFound, Conflict, LimitReached }
+public enum HostLogConfigurationStatus { Success, NotFound, Conflict }
 
 public sealed record HostLogConfigurationResult(HostLogConfigurationStatus Status, HostLogSourceView? Source = null);
 

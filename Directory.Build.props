@@ -1,6 +1,9 @@
 <Project>
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks Condition="'$(MSBuildProjectName)' == 'Vigiloom.Contracts' Or
+                                 '$(MSBuildProjectName)' == 'Vigiloom.BuildingBlocks' Or
+                                 '$(MSBuildProjectName)' == 'Vigiloom.UpdateSecurity'">net11.0;net10.0</TargetFrameworks>
+    <TargetFramework Condition="'$(TargetFramework)' == '' And '$(TargetFrameworks)' == ''">net11.0</TargetFramework>
     <LangVersion>15.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

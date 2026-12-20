@@ -11,28 +11,31 @@
 @inject IHostLogMonitoring LogMonitoring
 @inject IHostMonitoringClient Monitoring
 
+@if (loading) { <LoadingPanel /> return; }
+
 <div class="cards">
-    <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@(assignment?.ReportedVersion ?? "—")"
+    <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@CpuEdition.Version(assignment?.ReportedVersion, assignment?.ReportedRuntimeIdentifier)"
               Detail="@At(assignment?.ReportedAt)" />
-    <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@(assignment?.PackageVersion ?? "—")"
-              Tone="@(Latest is { } result ? ResultTone(result.Result) : "")"
-              Detail="@(Latest is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? At(assignment.AssignedAt) : null)" />
-    <StatCard Title="@T("設定套用", "设置应用", "Settings applied")" Value="@SettingsLabel"
+    <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@CpuEdition.Version(assignment?.PackageVersion, assignment?.RuntimeIdentifier)"
+              Tone="@(CurrentResult is { } result ? ResultTone(result.Result) : "")"
+              Detail="@(CurrentResult is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? T("等待回報", "等待上报", "Awaiting report") : null)" />
+    <StatCard Title="@T("設定套用", "设置应用", "Settings status")" Value="@SettingsLabel" Tone="@SettingsTone"
               Detail="@(settingsStatus?.AppliedAt is { } applied ? $"{T("上次套用", "上次应用", "Last applied")} {At(applied)}" : null)" />
 </div>
 <section class="card">
     <div class="heading">
         <h2>@T("採集能力", "采集能力", "Collection capabilities")</h2>
+        <small title="@CpuEdition.Requirements">@CpuEdition.Support(assignment?.CpuFeatures)</small>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
             <a class="button" href="@DeviceLink("/agent-settings")">@T("編輯採集設定", "编辑采集设置", "Edit collection settings")</a>
         </AuthorizeView>
     </div>
-    <div class="table"><table>
+    <div class="table record-table"><table>
         <thead><tr><th>@T("模組", "模块", "Module")</th><th>@T("最新狀態", "最新状态", "Latest state")</th><th>@T("最近回報", "最近上报", "Last reported") (UTC)</th></tr></thead>
         <tbody>
             @foreach (Capability item in capabilities)
             {
-                <tr @key="item.Module"><td>@item.Module</td><td><span class="badge @item.Tone">@item.State</span></td><td>@ConsoleText.Time(item.At, "HH:mm")</td></tr>
+                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported") (UTC)">@ConsoleText.Time(item.At)</td></tr>
             }
         </tbody>
     </table></div>
@@ -43,20 +46,20 @@
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
             <div class="actions">
                 <a class="button" href="@PackageLibrary">@T("套件庫", "软件包库", "Package library")</a>
-                <a class="button" href="@DeviceLink("/agent-version")">@T("指定版本", "指定版本", "Assign version")</a>
-                <a class="button primary" href="@DeviceLink("/agent-version", rollback: true)">@T("手動回滾", "手动回滚", "Roll back manually")</a>
+                <a class="button primary" aria-haspopup="dialog" href="@DeviceLink("/agent-version")">@T("指定版本", "指定版本", "Assign version")</a>
+                <a class="button" aria-haspopup="dialog" href="@DeviceLink("/agent-version", rollback: true)">@T("手動回滾", "手动回滚", "Roll back manually")</a>
             </div>
         </AuthorizeView>
     </div>
     @if (History.Count > 0)
     {
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("目標版本", "目标版本", "Target version")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (AgentUpdateResultView item in History)
                 {
-                    <tr @key="item.UpdateId"><td>@At(item.OccurredAt)</td><td>@T("更新", "更新", "Update")</td><td>@item.PackageVersion</td>
-                        <td><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
+                    <tr @key="item.UpdateId"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@CpuEdition.Version(item.PackageVersion, item.RuntimeIdentifier)</td>
+                        <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {
                             <details><summary>@T("查看原因", "查看原因", "View reason")</summary><small>@FailureLabel(failure)</small></details>
@@ -77,11 +80,17 @@
     private AgentSettingsStatus? settingsStatus;
     private AgentSettingsView? deviceSettings;
     private Capability[] capabilities = [];
-    private AgentUpdateResultView? Latest => assignment?.LatestResult;
+    private AgentUpdateResultView? CurrentResult => assignment is { PackageId: not null, UpdateId: Guid id }
+        ? History.FirstOrDefault(item => item.UpdateId == id) : null;
     private IReadOnlyList<AgentUpdateResultView> History => assignment?.RecentResults is { Count: > 0 } items
-        ? items : Latest is { } latest ? [latest] : [];
-    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null).Url();
+        ? items : assignment?.LatestResult is { } latest ? [latest] : [];
+    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null)
+    {
+        Inventory = InventoryContext.Read(HttpContext.Request.Query),
+        FromHost = true
+    }.Url();
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
@@ -92,6 +101,7 @@
         Task<AgentSettingsView?> settings = HttpContext.User.IsInRole(WorkspaceAccess.Administrator)
             ? Settings.GetAsync(Id, token) : Task.FromResult<AgentSettingsView?>(null);
         await Task.WhenAll(version, apply, logs, integrity, settings);
+        loading = false;
         assignment = await version;
         settingsStatus = await apply;
         deviceSettings = await settings;
@@ -140,6 +150,14 @@
         return exists && agentId is Guid agent ? await Versions.GetAsync(agent, token) : null;
     }
 
+    private string SettingsTone => settingsStatus?.State switch
+    {
+        AgentSettingsApplyState.Applied => "good",
+        AgentSettingsApplyState.Failed => "bad",
+        AgentSettingsApplyState.Offline or AgentSettingsApplyState.ClockUncertain or AgentSettingsApplyState.ReportStale => "warn",
+        _ => "neutral"
+    };
+
     private string SettingsLabel
     {
         get
@@ -156,6 +174,12 @@
             {
                 AgentSettingsApplyState.Failed => T("套用失敗", "应用失败", "Failed to apply"),
                 AgentSettingsApplyState.Offline => T("Agent 離線", "Agent 离线", "Agent offline"),
+                AgentSettingsApplyState.Disabled => T("已停用", "已停用", "Disabled"),
+                AgentSettingsApplyState.NotRegistered => T("尚未註冊", "尚未注册", "Not registered"),
+                AgentSettingsApplyState.WaitingForHeartbeat => T("等待心跳", "等待心跳", "Awaiting heartbeat"),
+                AgentSettingsApplyState.WaitingForReport => T("等待回報", "等待上报", "Awaiting report"),
+                AgentSettingsApplyState.ClockUncertain => T("時間未確認", "时间未确认", "Clock uncertain"),
+                AgentSettingsApplyState.ReportStale => T("回報已過期", "上报已过期", "Report outdated"),
                 _ => T("等待套用", "等待应用", "Waiting to apply")
             };
         }
@@ -166,9 +190,10 @@
         : at is null || !known ? new(module, T("目前未知", "目前未知", "Unknown"), "neutral", at)
         : new(module, T("已回報", "已上报", "Reported"), "good", at);
 
-    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time, "HH:mm")} UTC" : null;
-    private string DeviceLink(string suffix, bool rollback = false) => QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null });
+    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time)} UTC" : null;
+    private string DeviceLink(string suffix, bool rollback = false) =>
+        InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+            new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null }));
     private static string ResultTone(AgentUpdateResultKind kind) => kind switch
     {
         AgentUpdateResultKind.Succeeded or AgentUpdateResultKind.RolledBack => "good",

@@ -1,0 +1,65 @@
+@using Microsoft.JSInterop
+@using Vigiloom.Contracts.Publishing
+@implements IAsyncDisposable
+@inject IPublicStatusClient Status
+@inject IJSRuntime JavaScript
+@inject NavigationManager Navigation
+
+<span hidden data-runtime="@RendererInfo.Name"></span>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public bool Device { get; set; }
+    [Parameter, EditorRequired] public string CloseUri { get; set; } = "/";
+    private readonly CancellationTokenSource lifetime = new();
+    private DotNetObjectReference<PublicVisibilityWatch>? reference;
+    private IJSObjectReference? module;
+    private IJSObjectReference? stream;
+    private bool started;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (started) return;
+        started = true;
+        try
+        {
+            CancellationToken token = lifetime.Token;
+            module = await JavaScript.InvokeAsync<IJSObjectReference>("import", token, "./Components/PublicStatus/PublicVisibilityWatch.razor.js");
+            reference = DotNetObjectReference.Create(this);
+            stream = await module.InvokeAsync<IJSObjectReference>("watch", token, reference, Device ? "devices" : "services", Id.ToString("D"));
+        }
+        catch (JSDisconnectedException) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
+
+    [JSInvokable]
+    public Task RevalidateAsync() => InvokeAsync(async () =>
+    {
+        if (lifetime.IsCancellationRequested) return;
+        bool published;
+        try
+        {
+            CancellationToken token = lifetime.Token;
+            published = Device ? await Status.DeviceAsync(Id, token) is not null : (await Status.ServiceAsync(Id, token))?.HasPublicHistory == true;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+        catch (HttpRequestException) { published = false; }
+        if (!published) Navigation.NavigateTo(CloseUri, forceLoad: true);
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        try
+        {
+            if (stream is not null)
+            {
+                await stream.InvokeVoidAsync("stop");
+                await stream.DisposeAsync();
+            }
+            if (module is not null) await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        finally { reference?.Dispose(); lifetime.Dispose(); }
+    }
+}

@@ -3,11 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Vigiloom.Contracts.Publishing;
 
-/// <summary>The explicit, fixed safety policy available before configurable templates are installed.</summary>
+/// <summary>Publication rules for resources visible without signing in.</summary>
 public static partial class PublicationPolicy
 {
     public const string BaselineVersion = "baseline-v1";
-    public const string TemplateVersion = "template-v1";
     public const string ServiceHistoryVersion = "service-history-v1";
     public const string ServiceHistoryDetailsVersion = "service-history-v2";
     public const int MaximumNameLength = 256;
@@ -51,10 +50,10 @@ public static partial class PublicationPolicy
 }
 
 /// <summary>Explicit administrative publication change with an optimistic concurrency token.</summary>
-public sealed record PublicationChange(bool Public, string? PolicyVersion, string? Version, Guid? TemplateId = null, string? TemplateVersion = null);
+public sealed record PublicationChange(bool Public, string? PolicyVersion, string? Version);
 
 /// <summary>Current non-secret publication configuration for an administrator.</summary>
-public sealed record PublicationSettings(Guid Id, bool Public, string? PolicyVersion, string Version, Guid? TemplateId = null, string? TemplateVersion = null, bool? HistoryReady = null);
+public sealed record PublicationSettings(Guid Id, bool Public, string? PolicyVersion, string Version, bool? HistoryReady = null);
 
 /// <summary>Preview data for an administrator; it contains no internal addresses.</summary>
 public sealed record PublicationPreview(string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt = null);
@@ -67,16 +66,6 @@ public interface IPublicationClient
     Task<PublicationSettings?> GetAsync(string kind, Guid id, CancellationToken token);
     Task<PublicationPreview?> PreviewAsync(string kind, Guid id, CancellationToken token);
     Task<PublicDeviceHistory?> PublishedDeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token);
-    Task<PublicationTemplatePage> TemplatesAsync(int page, CancellationToken token);
-    Task<PublicationTemplateItem?> TemplateAsync(Guid id, CancellationToken token);
-    Task<PublicationTemplateItem?> DefaultTemplateAsync(CancellationToken token);
-    Task<TemplateOperationResult<PublicationImpact>> TemplateImpactAsync(Guid id, int page, CancellationToken token);
-    Task<TemplateOperationResult<PublicationTemplateItem>> CreateTemplateAsync(CreatePublicationTemplate input, CancellationToken token);
-    Task<TemplateOperationResult<PublicationTemplateItem>> SetDefaultTemplateAsync(Guid id, SetDefaultPublicationTemplate input, CancellationToken token);
-    Task<TemplateOperationResult<PublicationTemplateUpdatePreview>> PreviewTemplateUpdateAsync(Guid id, PublicationTemplateUpdate input, CancellationToken token);
-    Task<TemplateOperationResult<PublicationTemplateItem>> ConfirmTemplateUpdateAsync(Guid id, ConfirmPublicationTemplateUpdate input, CancellationToken token);
-    Task<TemplateOperationResult<PublicationTemplateRetirementPreview>> PreviewTemplateRetirementAsync(Guid id, PublicationTemplateRetirement input, CancellationToken token);
-    Task<TemplateOperationResult<bool>> ConfirmTemplateRetirementAsync(Guid id, ConfirmPublicationTemplateRetirement input, CancellationToken token);
     Task<PublicationSaveResult> SaveAsync(string kind, Guid id, PublicationChange change, CancellationToken token);
 }
 

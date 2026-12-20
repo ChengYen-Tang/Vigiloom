@@ -54,7 +54,7 @@ internal static class InventoryChanges
         left.DistributionVersion == right.DistributionVersion && left.BootedAt == right.BootedAt && left.AgentVersion == right.AgentVersion &&
         left.TotalMemoryBytes == right.TotalMemoryBytes && left.ResourceType == right.ResourceType &&
         left.ParentKey == right.ParentKey && left.Address == right.Address &&
-        left.CapacityBytes == right.CapacityBytes && left.HardwareType == right.HardwareType &&
+        left.CapacityBytes == right.CapacityBytes && left.HardwareType == right.HardwareType && left.MacAddress == right.MacAddress &&
         left.ParentProcessId == right.ParentProcessId &&
         left.RunAs == right.RunAs && left.ExecutablePath == right.ExecutablePath && left.CommandLine == right.CommandLine &&
         left.ServiceStatus == right.ServiceStatus && left.StartupMode == right.StartupMode && left.Protocol == right.Protocol &&

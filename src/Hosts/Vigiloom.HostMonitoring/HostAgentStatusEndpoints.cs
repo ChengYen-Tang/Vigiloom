@@ -11,6 +11,14 @@ namespace Vigiloom.HostMonitoring;
 
 internal static class HostAgentStatusEndpoints
 {
+    private static async Task<DeviceAgentOverview[]> BindingsAsync(HttpClient resources, Guid[] ids, CancellationToken token)
+    {
+        using HttpResponseMessage response = await resources.PostAsJsonAsync("internal/v1/devices/agent-overview", ids, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DeviceAgentOverview[]>(cancellationToken: token)
+            ?? throw new InvalidOperationException("Resources returned an empty Agent overview.");
+    }
+
     public static void MapHostAgentStatusEndpoints(this WebApplication app)
     {
         app.MapGet("/internal/v1/devices/{id:guid}/agent-status", ReadAsync);
@@ -29,13 +37,15 @@ internal static class HostAgentStatusEndpoints
             HostLogStatusView? status = await monitoring.GetLogStatusAsync(overview.Device, overview.Registration, token);
             return status is null ? Results.NotFound() : Results.Ok(status);
         });
+        app.MapGet("/internal/v1/agent-connections/recent", async (IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
+        {
+            using HttpClient resources = clients.CreateClient("resources");
+            return Results.Ok(await monitoring.GetRecentAsync(ids => BindingsAsync(resources, ids, token), token));
+        });
         app.MapPost("/internal/v1/agent-connections", async (Guid[] ids, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
         {
-            using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/devices/agent-overview", ids, token);
-            response.EnsureSuccessStatusCode();
-            DeviceAgentOverview[] devices = await response.Content.ReadFromJsonAsync<DeviceAgentOverview[]>(cancellationToken: token)
-                ?? throw new InvalidOperationException("Resources returned an empty Agent overview.");
-            return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
+            using HttpClient resources = clients.CreateClient("resources");
+            return Results.Ok(await monitoring.GetConnectionsAsync(await BindingsAsync(resources, ids, token), token));
         });
         app.MapPost("/internal/v1/agent-connections/snapshot", async (DeviceAgentOverview[] devices, HostAgentMonitoring monitoring, CancellationToken token) =>
         {

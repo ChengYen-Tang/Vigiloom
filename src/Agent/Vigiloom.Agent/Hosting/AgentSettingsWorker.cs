@@ -13,6 +13,27 @@ namespace Vigiloom.Agent.Hosting;
 internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueueCapacityClient capacityClient, AgentMetricSettingsClient metricClient, AgentLogSettingsClient logClient, AgentInventorySettingsClient inventoryClient, AgentIntegritySettingsClient integrityClient, AgentBaselineSettingsClient baselineClient, AgentSettingsRuntime runtime, AgentQueueCapacityRuntime capacity, AgentMetricSettingsRuntime metrics, AgentLogSettingsRuntime logs, InventorySettingsRuntime inventory, AgentIntegritySettingsRuntime integrity, AgentBaselineSettingsRuntime baseline, IConfiguration configuration,
     TimeProvider clock, ILogger<AgentSettingsWorker> logger, AgentHeartbeatConnection connection, AgentWorkNotifications notifications) : BackgroundService
 {
+    private Guid catalogOwner;
+    private DateTimeOffset nextCatalog;
+
+    private async Task SyncChannelsAsync(IdentityVault vault, Uri uri, Guid agentId, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows() || (catalogOwner == agentId && clock.GetUtcNow() < nextCatalog)) return;
+        catalogOwner = agentId;
+        nextCatalog = clock.GetUtcNow().AddMinutes(5);
+        try
+        {
+            string[] channels = System.Diagnostics.Eventing.Reader.EventLogSession.GlobalSession.GetLogNames()
+                .Where(WindowsLogCatalog.ValidChannel).Take(WindowsLogCatalog.Limit).ToArray();
+            await logClient.PublishChannelsAsync(vault, uri, agentId, new(channels), token);
+            nextCatalog = clock.GetUtcNow().AddHours(1);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            logger.LogWarning("Windows log catalog unavailable: {ErrorType}.", error.GetType().Name);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -181,7 +202,11 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                         AgentLogSettingsSyncResult logResult = await logClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (logResult.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) logs.Bind(null);
-                        else if (logResult.Settings is not null) logs.Publish(owner, logResult.Settings);
+                        else if (logResult.Settings is not null)
+                        {
+                            logs.Publish(owner, logResult.Settings);
+                            if (owner is not null) await SyncChannelsAsync(vault, uri, owner.AgentId, stoppingToken);
+                        }
                         else
                         {
                             AgentConfigurationFailure? failure = logResult.Status switch

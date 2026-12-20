@@ -38,8 +38,9 @@ internal static class AdvisoryContentRetention
     {
         IQueryable<AdvisoryImportEntry>? entries = ReclaimableEntries(db, cutoff, previous);
         return db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
-            ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
-            !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId && !entries.Any(reclaimable => reclaimable.RowId == entry.RowId)));
+            (import.Phase == 4 || (import.Phase == 5 && import.StartedAt < cutoff))) &&
+            !db.AdvisoryImportEntries.Any(entry => entry.ImportId == page.ImportId && entry.PageRowId == page.RowId &&
+                !entries.Any(reclaimable => reclaimable.RowId == entry.RowId)));
     }
 
     public static async Task<long> CountAsync(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] previous, CancellationToken token)

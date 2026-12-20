@@ -7,10 +7,10 @@ namespace Vigiloom.Web.Workspace;
 internal sealed class ServerWorkspaceOverviewClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
     WorkspaceOverviewReader overview) : IWorkspaceOverviewClient
 {
-    public async Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null)
+    public async Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null, bool includeGroups = true)
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, cancellationToken) is null) return null;
-        return await overview.ReadAsync(cancellationToken, groupId);
+        return await overview.ReadAsync(cancellationToken, groupId, includeGroups);
     }
 }

@@ -13,6 +13,17 @@ public sealed class MsrcWindowsProductTests
         WindowsRevision: 3000, WindowsInstallationType: installation);
 
     [TestMethod]
+    public void ProductName_RecognizesWindows11Enterprise26H2OnlyWithMatchingClientEvidence()
+    {
+        InventoryEntry client = Host("Client") with { WindowsBuild = 26300, WindowsRelease = "26H2", WindowsEdition = "Enterprise" };
+        Assert.AreEqual("Windows 11 Version 26H2 for x64-based Systems", MsrcWindowsProduct.ProductName(client));
+        Assert.IsNull(MsrcWindowsProduct.ProductName(client with { WindowsInstallationType = "Server" }));
+        Assert.IsNull(MsrcWindowsProduct.ProductName(client with { WindowsBuild = 26100 }));
+        Assert.IsNull(MsrcWindowsProduct.ProductName(client with { WindowsRelease = "25H2" }));
+        Assert.IsNull(MsrcWindowsProduct.ProductName(client with { Architecture = "Arm64" }));
+    }
+
+    [TestMethod]
     public void ProductName_RequiresExactSupportedReleaseAndInstallationType()
     {
         Assert.AreEqual("Windows Server 2022 (Server Core installation)", MsrcWindowsProduct.ProductName(Host()));

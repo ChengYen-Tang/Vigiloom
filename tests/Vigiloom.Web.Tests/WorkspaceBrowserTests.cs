@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Vigiloom.Contracts.Network;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,6 +27,46 @@ namespace Vigiloom.Web.Tests;
 public sealed class WorkspaceBrowserTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task SettingsChange_UpdatesIdleSessionButPreservesDraft() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using BrowserFactory factory = new(database.ConnectionString, "test-only-bootstrap-secret", identityAddress: identity.Address, liveSettings: true);
+            factory.UseKestrel(0);
+            factory.StartServer();
+            string origin = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            const string interval = "input[name='Input.IntervalSeconds']";
+            const string version = "input[name='Input.Version']";
+            async Task<IPage> OpenAsync()
+            {
+                IPage page = await browser.NewPageAsync();
+                await page.GotoAsync(origin + "/account/login?ReturnUrl=%2Fsettings%2Fping");
+                await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+                await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+                await page.RunAndWaitForResponseAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync(),
+                    response => response.Url.EndsWith("/workspace/changes", StringComparison.Ordinal) && response.Ok, new() { Timeout = 12000 });
+                await Assertions.Expect(page.Locator(interval)).ToHaveValueAsync("30");
+                return page;
+            }
+            IPage idle = await OpenAsync();
+            IPage draft = await OpenAsync();
+            IPage writer = await OpenAsync();
+            await draft.Locator(interval).FillAsync("45");
+            await writer.Locator(interval).FillAsync("60");
+            await writer.Locator("form:has(input[name='Input.IntervalSeconds']) button[type=submit]").ClickAsync();
+            await Assertions.Expect(idle.Locator(interval)).ToHaveValueAsync("60", new() { Timeout = 10000 });
+            await Assertions.Expect(idle.Locator(version)).ToHaveValueAsync("v2");
+            await Assertions.Expect(idle).ToHaveURLAsync(origin + "/settings/ping");
+            await Assertions.Expect(draft.Locator("dialog[open] .live-notice")).ToBeVisibleAsync();
+            await Assertions.Expect(draft.Locator(interval)).ToHaveValueAsync("45");
+            await Assertions.Expect(draft.Locator(version)).ToHaveValueAsync("v1");
+            await draft.Locator("dialog[open] .live-notice a").ClickAsync();
+            await Assertions.Expect(draft.Locator(interval)).ToHaveValueAsync("60");
+        }, TestContext.CancellationToken);
 
     [TestMethod]
     public Task AccountActions_OpenOverTheCurrentWorkspaceAndPreserveFilters() =>
@@ -76,6 +118,32 @@ public sealed class WorkspaceBrowserTests
             await dialog.Locator("[data-dialog-close]").PressAsync("Escape");
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1", new() { Timeout = 20000 });
             await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
+
+            await page.Locator(".rail a[href='/settings']").ClickAsync();
+            await page.SetViewportSizeAsync(390, 844);
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "設定名稱" }).FillAsync("角色");
+            await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
+            ILocator matches = page.Locator(".settings-sections a");
+            await Assertions.Expect(matches).ToHaveCountAsync(1);
+            await matches.ClickAsync();
+            ILocator users = page.GetByRole(AriaRole.Dialog, new() { Name = "使用者與角色" });
+            await Assertions.Expect(users).ToBeVisibleAsync();
+            await Assertions.Expect(users.Locator(".user-table")).ToContainTextAsync("admin");
+            Assert.IsTrue(await users.Locator(".workspace-dialog-body").EvaluateAsync<bool>("body => body.scrollWidth <= body.clientWidth"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "users-mobile.png") });
+            await users.GetByRole(AriaRole.Link, new() { Name = "新增帳號" }).ClickAsync();
+            await Assertions.Expect(users.Locator("#account-editor")).ToBeVisibleAsync();
+            await Assertions.Expect(users.Locator(".user-table, .overlay")).ToHaveCountAsync(0);
+            await Assertions.Expect(users.GetByRole(AriaRole.Link, new() { Name = "關閉", Exact = true })).ToHaveCountAsync(1);
+            Assert.IsTrue(await users.Locator(".workspace-dialog-body").EvaluateAsync<bool>("body => body.scrollWidth <= body.clientWidth"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "account-editor-mobile.png") });
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(users.Locator(".user-table")).ToBeVisibleAsync();
+            await users.Locator(".workspace-dialog-close").ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveValueAsync("角色");
+            await Assertions.Expect(matches).ToBeFocusedAsync();
         }, TestContext.CancellationToken);
 
     [TestMethod]
@@ -207,19 +275,21 @@ public sealed class WorkspaceBrowserTests
         }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task ServerCircuit_RejectsAnExpiredCookieWithoutAStampChange() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task ServerCircuit_ChecksTheBrowserTicketWhenTheOriginalLifetimeEnds(bool renew) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
             TimeSpan cookieLifetime = TimeSpan.FromSeconds(15);
-            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address, renew);
             factory.UseKestrel(0);
             factory.StartServer();
             CookieAuthenticationOptions cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
                 .Get(IdentityConstants.ApplicationScheme);
             Assert.AreEqual(cookieLifetime, cookie.ExpireTimeSpan);
-            Assert.IsFalse(cookie.SlidingExpiration);
+            Assert.AreEqual(renew, cookie.SlidingExpiration);
             await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
@@ -238,8 +308,26 @@ public sealed class WorkspaceBrowserTests
             DateTimeOffset latestCookieExpiration = DateTimeOffset.UtcNow + cookieLifetime;
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
+            if (renew)
+            {
+                // Another tab makes an authenticated HTTP request while the original circuit stays open.
+                await Task.Delay(cookieLifetime / 2 + TimeSpan.FromSeconds(1), token);
+                await using IAPIResponse response = await context.APIRequest.GetAsync(baseAddress + "/api/v1/workspace/identity");
+                Assert.AreEqual(200, response.Status);
+            }
             TimeSpan remaining = latestCookieExpiration - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
+            if (renew)
+            {
+                await OpenAccountMenuAsync(page);
+                IResponse check = await page.RunAndWaitForResponseAsync(
+                    () => page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(),
+                    baseAddress + "/api/v1/workspace/session");
+                Assert.AreEqual(200, check.Status);
+                await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" })).ToBeEnabledAsync();
+                Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
+                return;
+            }
             await ConfirmExpiredAsync(page);
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
         }, TestContext.CancellationToken);
@@ -313,7 +401,7 @@ public sealed class WorkspaceBrowserTests
         Assert.AreEqual(System.Text.Json.JsonValueKind.Null, data[1][1].ValueKind);
     }
 
-    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null, string? identityAddress = null) : WebApplicationFactory<Program>
+    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null, string? identityAddress = null, bool sliding = false, bool liveSettings = false) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -334,11 +422,14 @@ public sealed class WorkspaceBrowserTests
                 ["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "Warning"
             }));
             builder.ConfigureServices(services => services.AddTransient<IStartupFilter, ChartHarnessStartupFilter>());
+            if (liveSettings)
+                builder.ConfigureTestServices(services => services.AddSingleton<IPingSettings>(new TestPingSettings()));
             if (cookieLifetime is { } lifetime)
                 builder.ConfigureServices(services => services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
                 {
                     options.ExpireTimeSpan = lifetime;
-                    options.SlidingExpiration = false;
+                    options.SlidingExpiration = sliding;
+                    if (sliding) return;
                     Func<CookieValidatePrincipalContext, Task> validate = options.Events.OnValidatePrincipal;
                     options.Events.OnValidatePrincipal = async context =>
                     {

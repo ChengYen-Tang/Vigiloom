@@ -53,6 +53,7 @@ internal sealed class MicrosoftCatalogRelations(IHttpClientFactory clients)
 
     internal static (string CatalogProduct, string TitleProduct)? Scope(string product)
     {
+        if (product == MsrcWindowsProduct.Windows11Version26H2) return ("Windows 11", "Windows 11, version 26H2");
         const string core = " (Server Core installation)";
         if (product.EndsWith(core, StringComparison.Ordinal)) product = product[..^core.Length];
         return product switch

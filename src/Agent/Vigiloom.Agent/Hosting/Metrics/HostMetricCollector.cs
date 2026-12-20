@@ -10,6 +10,7 @@ using LinuxDiskReader = Vigiloom.Agent.Platforms.Linux.Metrics.DiskReader;
 using LinuxDiskCounters = Vigiloom.Agent.Platforms.Linux.Metrics.DiskCounters;
 using LinuxVolumeReader = Vigiloom.Agent.Platforms.Linux.Metrics.VolumeReader;
 using WindowsMemoryReader = Vigiloom.Agent.Platforms.Windows.Metrics.MemoryReader;
+using WindowsProcessSampler = Vigiloom.Agent.Platforms.Windows.Metrics.WindowsProcessSampler;
 using WindowsPageFileReader = Vigiloom.Agent.Platforms.Windows.Metrics.PageFileReader;
 using WindowsCpuReader = Vigiloom.Agent.Platforms.Windows.Metrics.CpuReader;
 using WindowsCpuTicks = Vigiloom.Agent.Platforms.Windows.Metrics.CpuTicks;
@@ -32,7 +33,7 @@ internal interface IHostMetricCollector : IDisposable
 internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricCollector
 {
     private readonly NetworkSampler network = new(clock);
-    private readonly ProcessSampler processes = new(clock);
+    private readonly ProcessRateTracker processes = new(clock);
     private IReadOnlyDictionary<string, LinuxCpuTicks>? previousCpu;
     private long previousCpuTimestamp;
     private WindowsCpuTicks? previousWindowsCpu;
@@ -290,7 +291,10 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
     {
         try
         {
-            ProcessSample? sample = processes.Sample(maximumInterval, token, collectionBudget);
+            TimeSpan budget = collectionBudget ?? TimeSpan.FromSeconds(2);
+            ProcessSample sample = OperatingSystem.IsWindows()
+                ? WindowsProcessSampler.Sample(clock, processes, maximumInterval, token, budget)
+                : ProcessSampler.Sample(clock, processes, maximumInterval, token, budget);
             if (sample.BudgetExhausted) unavailable.Add("process_budget");
             if (sample.Truncated || sample.UnavailableProcesses > 0 || sample.Processes.Count == 0 && !sample.BudgetExhausted) unavailable.Add("process");
             DateTimeOffset observedAt = clock.GetUtcNow();

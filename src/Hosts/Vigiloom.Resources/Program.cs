@@ -48,7 +48,14 @@ builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies()
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 EventTopology eventTopology = VigiloomEventTopology.Create(builder.Configuration);
 builder.Services.AddVigiloomEvents(eventTopology);
-builder.Services.AddVigiloomEventReceiver<InstanceDeploymentCleanup>(
+builder.Services.AddScoped<InstanceDeploymentCleanup>();
+builder.Services.AddScoped<NetworkInventory>();
+builder.Services.AddHttpClient("network-inventory", client =>
+{
+    client.BaseAddress = new Uri((builder.Configuration["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(15);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddVigiloomEventReceiver<ResourceEvents>(
     VigiloomEventTopology.For(eventTopology, builder.Configuration, VigiloomEventTopology.Resources));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
@@ -101,8 +108,6 @@ builder.Services.AddHttpClient<IHostAgentVersion, HostAgentVersion>().ConfigureP
 builder.Services.AddScoped<AgentAssignments>();
 builder.Services.AddScoped<AgentPackageAccess>();
 builder.Services.AddScoped<AgentRegistration>();
-builder.Services.AddScoped<PublicTemplates>();
-builder.Services.AddScoped<TemplateChanges>();
 builder.Services.AddScoped<PublishedPolicies>();
 builder.Services.AddScoped<PublicationSettingsManager>();
 builder.Services.AddHttpClient<GitHubAgentReleases>(client =>
@@ -127,6 +132,7 @@ builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
 
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
@@ -140,6 +146,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.MapWorkHistoryEndpoints();
 app.MapPost("/internal/v1/devices/audit", async (OperationAuditQuery query, DeviceAuditFeed feed, CancellationToken token) =>
     AuditFeedLimits.Valid(query) ? Results.Ok(await feed.QueryAsync(query, token)) : Results.BadRequest());
@@ -150,6 +157,8 @@ internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, Cre
     links.CreateAsync(id, command, token));
 internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/end", (Guid id, Guid linkId, EndDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.EndAsync(id, linkId, command, token));
+internalApi.MapPost("/resource-names", ResourceNameReader.ReadAsync);
+internalApi.MapPost("/resource-names/monitoring", ResourceNameReader.ReadMonitoringAsync);
 internalApi.MapPingCatalog();
 internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
 {
@@ -215,7 +224,7 @@ app.MapDeviceManagement();
 app.MapGroupManagement();
 app.MapAgentEnrollment();
 app.MapAgentManagement();
-app.MapPublicTemplateManagement();
+app.MapPublicationManagement();
 app.Run();
 
 public partial class Program;

@@ -9,32 +9,16 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <a class="button primary" href="/account/manage?create=true">@T("新增帳號", "新增账号", "Add account")</a>
-    </div>
-    <section class="card">
-        <div class="table"><table>
-            <thead><tr><th>@T("帳號", "账号", "Account")</th><th>@T("角色", "角色", "Role")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-            <tbody>@foreach (AccountSummary account in result?.Accounts ?? [])
-            {
-                <tr @key="account.Id"><td>@account.UserName</td><td>@string.Join(", ", account.Roles)</td>
-                    <td><a class="button" href="@($"/account/manage/{account.Id:D}")">@T("管理", "管理", "Manage")</a></td></tr>
-            }</tbody>
-        </table></div>
-        @if (result is { } data)
-        {
-            <nav class="actions" aria-label="Pagination">
-                @if (data.Page > 1) { <a class="button" href="@($"/account/manage?page={data.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)data.Page * data.PageSize < data.TotalCount) { <a class="button" href="@($"/account/manage?page={data.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
-        }
-    </section>
-    @if (Input is not null)
+<SettingsDialog Title="@Title" Size="@(Editing ? null : "wide")" CloseUrl="@(Editing ? Back : null)">
+    @if (Input is null && result is null)
     {
-        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="account-editor">
-            <div class="heading"><h2 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName)</h2>
-                <a class="button" href="/account/manage" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
+        <h1>@Title</h1>
+        <LoadingPanel />
+    }
+    else if (Input is not null)
+    {
+        <h1 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName ?? Title)</h1>
+        <section class="card settings-editor" aria-labelledby="account-editor">
             @if (message is not null) { <p role="status">@message</p> }
             @if (code is not null)
             {
@@ -57,11 +41,37 @@
                     </form>
                 }
             }
-        </section></div>
+        </section>
+    }
+    else
+    {
+        <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+            <a class="button primary" href="@SettingsDialog.Link("/account/manage?create=true", SettingsSearch, Page)">@T("新增帳號", "新增账号", "Add account")</a>
+        </div>
+        <section class="card">
+            <div class="table user-table"><table>
+                <thead><tr><th>@T("帳號", "账号", "Account")</th><th>@T("角色", "角色", "Role")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                <tbody>@foreach (AccountSummary account in result?.Accounts ?? [])
+                {
+                    <tr @key="account.Id"><td>@account.UserName</td><td>@string.Join(", ", account.Roles)</td>
+                        <td><a class="button" href="@SettingsDialog.Link($"/account/manage/{account.Id:D}", SettingsSearch, Page)">@T("管理", "管理", "Manage")</a></td></tr>
+                }</tbody>
+            </table></div>
+            @if (result is { } data)
+            {
+                <nav class="actions" aria-label="Pagination">
+                    @if (data.Page > 1) { <a class="button" href="@SettingsDialog.Link("/account/manage", SettingsSearch, data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if ((long)data.Page * data.PageSize < data.TotalCount) { <a class="button" href="@SettingsDialog.Link("/account/manage", SettingsSearch, data.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
+        </section>
     }
 </SettingsDialog>
 
 @code {
+    private bool Editing => Input is not null;
+    private string Back => SettingsDialog.Link("/account/manage", SettingsSearch, Page);
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private bool Create { get; set; }
@@ -77,10 +87,14 @@
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
         CancellationToken token = HttpContext.RequestAborted;
-        result = await Accounts.ListAsync(HttpContext.User, Math.Clamp(Page ?? 1, 1, 10000), token);
         current = Id is Guid id ? await Accounts.GetAsync(HttpContext.User, id, token) : null;
-        if (Create || current is not null)
-            Input ??= new() { UserName = current?.UserName ?? "", Role = current?.Roles.FirstOrDefault() ?? WorkspaceAccess.ReadOnly };
+        if (!Create && current is null)
+        {
+            Input = null;
+            result = await Accounts.ListAsync(HttpContext.User, Math.Clamp(Page ?? 1, 1, 10000), token);
+            return;
+        }
+        Input ??= new() { UserName = current?.UserName ?? "", Role = current?.Roles.FirstOrDefault() ?? WorkspaceAccess.ReadOnly };
     }
 
     private async Task SaveAsync()
@@ -105,7 +119,7 @@
             AccountOperationResult result = await Accounts.RenameAsync(HttpContext.User, current.Id, Input.UserName, token);
             if (result.Status != AccountOperationStatus.Success) { Describe(result); return; }
         }
-        Navigation.NavigateTo("/account/manage", forceLoad: true);
+        Navigation.NavigateTo(Back, forceLoad: true);
     }
 
     private async Task ResetAsync()

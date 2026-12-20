@@ -81,6 +81,10 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             const string path = "/settings/ping/retention?settingsSearch=Ping";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using HttpResponseMessage page = await admin.GetAsync(path, token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            Assert.IsNotNull(document.QuerySelector("dialog a[data-dialog-close][href='/settings?search=Ping']"));
+            Assert.IsNotNull(document.QuerySelector("dialog .tabs a[href='/settings/ping?settingsSearch=Ping']"));
+            Assert.IsNotNull(document.QuerySelector("dialog .tabs a[aria-current='page'][href='/settings/ping/retention?settingsSearch=Ping']"));
             Dictionary<string, string> fields = await FormFieldsAsync(page, "preview-retention", token);
             fields["Input.RawDays"] = "20"; fields["Input.RollupDays"] = "300";
             using HttpResponseMessage preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
@@ -98,7 +102,7 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            Settings settings = new();
+            TestPingSettings settings = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -107,6 +111,22 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             });
             using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
+            foreach ((string search, string target) in new (string, string)[]
+            {
+                ("Agent 心跳", "/settings/agents?section=transport"),
+                ("Trace", "/settings/trace-quota"),
+                ("應用穩定性", "/settings/stability"),
+                ("觀測 健康歷史", "/settings/telemetry-retention"),
+                ("OTLP", "/account/api-credentials?otlp=true"),
+                ("Ping 保存", "/settings/ping/retention"),
+                ("封存", "/devices/archived")
+            })
+            {
+                string directory = await admin.GetStringAsync("/settings?search=" + Uri.EscapeDataString(search), token);
+                AngleSharp.Html.Dom.IHtmlDocument results = await new HtmlParser().ParseDocumentAsync(directory, token);
+                string href = results.QuerySelectorAll(".settings-sections a").Single().GetAttribute("href")!;
+                Assert.AreEqual(target + (target.Contains('?') ? "&" : "?") + "settingsSearch=" + Uri.EscapeDataString(search), href);
+            }
             const string path = "/settings/ping?settingsSearch=Ping";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
@@ -141,18 +161,6 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
 
-    private sealed class Settings : IPingSettings
-    {
-        public int Writes { get; private set; }
-        public Task<PingSettingsSnapshot> GetAsync(CancellationToken token) => Task.FromResult(new PingSettingsSnapshot(30, 2, 3, 2, 64, Writes == 0 ? "v1" : "v2"));
-        public Task<PingSettingsSnapshot?> UpdateAsync(PingSettingsInput input, Guid actor, CancellationToken token)
-        {
-            Assert.AreNotEqual(Guid.Empty, actor);
-            if (input.Version != "v1" || Writes != 0) return Task.FromResult<PingSettingsSnapshot?>(null);
-            Writes++;
-            return Task.FromResult<PingSettingsSnapshot?>(new(input.IntervalSeconds, input.TimeoutSeconds, input.FailureThreshold, input.SuccessThreshold, input.MaxConcurrency, "v2"));
-        }
-    }
     private sealed class Retention : IPingRetentionSettings
     {
         public bool Updated { get; private set; }

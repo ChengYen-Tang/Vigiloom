@@ -1,6 +1,6 @@
 namespace Vigiloom.Network.Application.SpeedTests;
 
-internal readonly record struct SpeedPhaseResult(long Bytes, long Milliseconds, int Failures, bool TimedOut, bool Stable = false)
+internal readonly record struct SpeedPhaseResult(long Bytes, long Milliseconds, int Failures, bool TimedOut, bool Stable = false, string? FirstFailure = null)
 {
     internal bool HasEnoughData(int targetMilliseconds) => Stable || Milliseconds >= targetMilliseconds;
 }

@@ -7,12 +7,12 @@
 
 <small class="group-label">@T("群組", "群组", "Group")</small>
 <details class="navigation-select group-filter">
-    <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? AllGroups)</summary>
+    <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? (Group is null ? AllGroups : T("所選群組", "所选群组", "Selected group")))</summary>
     <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
-        <a href="@WithGroup(null)">@AllGroups</a>
+        <a href="@WithGroup(null)" aria-current="@(Group == null ? "true" : null)">@AllGroups</a>
         @foreach ((Guid id, string name) in groups)
         {
-            <a href="@WithGroup(id)" @key="id">@name</a>
+            <a href="@WithGroup(id)" aria-current="@(Group == id ? "true" : null)" @key="id">@name</a>
         }
     </nav>
 </details>
@@ -21,8 +21,8 @@
     <details class="navigation-select history-filter">
         <summary>@HourLabel(hours)</summary>
         <nav aria-label="@T("時間範圍", "时间范围", "Time range")">
-            <a href="@ChangeHours(1)">@HourLabel(1)</a>
-            <a href="@ChangeHours(24)">@HourLabel(24)</a>
+            <a href="@ChangeHours(1)" aria-current="@(hours == 1 ? "true" : null)">@HourLabel(1)</a>
+            <a href="@ChangeHours(24)" aria-current="@(hours == 24 ? "true" : null)">@HourLabel(24)</a>
         </nav>
     </details>
 }
@@ -33,22 +33,31 @@
     [Parameter] public int? Hours { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private readonly List<(Guid Id, string Name)> groups = [];
-    private static string AllGroups => T("全部群組", "全部群组", "All groups");
+    private bool CanRead => HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+    private string AllGroups => ConsoleText.GroupScope(CanRead);
 
-    protected override async Task OnParametersSetAsync()
+    protected override async Task OnInitializedAsync()
     {
-        groups.Clear();
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
-            if (HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly))
+            if (CanRead)
             {
                 IGroupManagement directory = Services.GetRequiredService<IGroupManagement>();
-                for (int page = 1; ; page++)
+                try
                 {
-                    GroupPage rows = await directory.ListAsync(null, page, token);
-                    groups.AddRange(rows.Items.Select(item => (item.Id, item.Name)));
-                    if (rows.Items.Count == 0 || groups.Count >= rows.Total) break;
+                    DeviceGroupOption[] options = await directory.GetDeviceGroupOptionsAsync(null, token);
+                    groups.AddRange(options.Select(item => (item.Id, item.Name)));
+                }
+                catch (Exception exception) when (!token.IsCancellationRequested)
+                {
+                    Logger.LogWarning(exception, "Could not load group options, falling back to the paged directory.");
+                    for (int page = 1; ; page++)
+                    {
+                        GroupPage rows = await directory.ListAsync(null, page, token);
+                        groups.AddRange(rows.Items.Select(item => (item.Id, item.Name)));
+                        if (rows.Items.Count == 0 || groups.Count >= rows.Total) break;
+                    }
                 }
             }
             else
@@ -69,7 +78,7 @@
     }
 
     private string WithGroup(Guid? selected) => QueryHelpers.AddQueryString(Path,
-        new Dictionary<string, string?> { ["group"] = selected?.ToString("D"), ["hours"] = Hours == 1 ? "1" : null });
+        new Dictionary<string, string?> { ["group"] = selected?.ToString("D"), ["hours"] = (Hours == 1 || (Hours is null && HttpContext.Request.Query["hours"] == "1")) ? "1" : null });
     private string ChangeHours(int hours) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         { ["hours"] = hours, ["history"] = null, ["kind"] = null, ["days"] = null });
     private static string HourLabel(int hours) => T($"過去 {hours} 小時", $"过去 {hours} 小时", $"Last {hours} {(hours == 1 ? "hour" : "hours")}");

@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Vigiloom.Contracts.Agent.Security;
 
-/// <summary>An administrator-requested scan of one file on one Agent.</summary>
-public sealed record YaraScanRequest(string FilePath, string Rules, long MaximumBytes, int TimeoutSeconds);
+/// <summary>A file, directory, or batch of changed files under a monitored root.</summary>
+public sealed record YaraScanRequest(string FilePath, string Rules, long MaximumBytes, int TimeoutSeconds,
+    bool Directory = false, string[]? ChangedKeys = null, string? RuleName = null);
 
 public sealed record YaraScanJob(Guid Id, Guid AgentId, Guid DeviceId, Guid RequestedBy, YaraScanRequest Request,
     DateTimeOffset RequestedAt, YaraScanReport? Result, DateTimeOffset? StartedAt = null);

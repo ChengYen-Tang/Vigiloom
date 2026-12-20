@@ -26,19 +26,21 @@ public sealed class RemotePublicationBoundaryTests(TestContext context)
     }
 
     [TestMethod]
-    public async Task TemplateChangesForwardActorToResources()
+    public async Task PublicationChangesForwardActorToResources()
     {
         Guid actor = Guid.CreateVersion7();
+        Guid id = Guid.CreateVersion7();
+        PublicationChange change = new(true, PublicationPolicy.BaselineVersion, "version");
         using HttpClient client = new(new Handler(request =>
         {
-            Assert.AreEqual("/internal/v1/publication-management/templates", request.RequestUri!.AbsolutePath);
-            PublicationManagementRequest<CreatePublicationTemplate>? body = request.Content!.ReadFromJsonAsync<PublicationManagementRequest<CreatePublicationTemplate>>(cancellationToken: context.CancellationToken).GetAwaiter().GetResult();
+            Assert.AreEqual($"/internal/v1/publication-management/devices/{id:D}", request.RequestUri!.AbsolutePath);
+            PublicationManagementRequest<PublicationChange>? body = request.Content!.ReadFromJsonAsync<PublicationManagementRequest<PublicationChange>>(cancellationToken: context.CancellationToken).GetAwaiter().GetResult();
             Assert.AreEqual(actor, body!.ActorId);
-            Assert.AreEqual("Public", body.Input.Name);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TemplateOperationResult<PublicationTemplateItem>(TemplateOperationStatus.Success)) };
+            Assert.AreEqual(change, body.Input);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PublicationSaveResult(PublicationSaveStatus.Updated)) };
         })) { BaseAddress = new Uri("http://resources/") };
         RemotePublicationManagement remote = new(client);
-        Assert.AreEqual(TemplateOperationStatus.Success, (await remote.CreateAsync(new("Public", true, true), actor, context.CancellationToken)).Status);
+        Assert.AreEqual(PublicationSaveStatus.Updated, (await remote.SaveAsync("devices", id, change, actor, context.CancellationToken)).Status);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler

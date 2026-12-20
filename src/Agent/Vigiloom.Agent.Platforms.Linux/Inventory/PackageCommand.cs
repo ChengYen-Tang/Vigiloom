@@ -12,8 +12,8 @@ internal static class PackageCommand
     private const int MaximumTextLength = 2048;
 
     [SupportedOSPlatform("linux")]
-    public static async Task<InventoryReadResult<InstalledSoftware>> ReadAsync(string command, IReadOnlyList<string> arguments,
-        Func<string, (LineStatus Status, InstalledSoftware? Item)> parse, CancellationToken token)
+    public static async Task<InventoryReadResult<T>> ReadAsync<T>(string command, IReadOnlyList<string> arguments,
+        Func<string, (LineStatus Status, T? Item)> parse, CancellationToken token) where T : class
     {
         ProcessStartInfo? start = new(command)
         {
@@ -32,7 +32,7 @@ internal static class PackageCommand
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMinutes(2));
             errorDrain = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
-            List<InstalledSoftware> items = new();
+            List<T> items = new();
             (bool partial, bool exceeded) = await ReadRowsAsync(process.StandardOutput, items, parse, deadline.Token);
             if (exceeded) StopIfRunning(process);
             await process.WaitForExitAsync(deadline.Token);
@@ -81,8 +81,8 @@ internal static class PackageCommand
         catch (InvalidOperationException) when (process.HasExited) { }
     }
 
-    internal static async Task<(bool Partial, bool Exceeded)> ReadRowsAsync(TextReader reader, List<InstalledSoftware> items,
-        Func<string, (LineStatus Status, InstalledSoftware? Item)> parse, CancellationToken token)
+    internal static async Task<(bool Partial, bool Exceeded)> ReadRowsAsync<T>(TextReader reader, List<T> items,
+        Func<string, (LineStatus Status, T? Item)> parse, CancellationToken token) where T : class
     {
         const int maximumLine = 7 * MaximumTextLength + 8;
         const int maximumOutput = 32 * 1024 * 1024;
@@ -98,13 +98,12 @@ internal static class PackageCommand
             if (oversized) partial = true;
             else
             {
-                (LineStatus status, InstalledSoftware? item) = parse(line.ToString());
+                (LineStatus status, T? item) = parse(line.ToString());
                 if (status == LineStatus.Invalid) partial = true;
                 else if (status == LineStatus.Installed && item is not null)
                 {
-                    int size = item.SourceKey.Length + item.Name.Length + (item.Version?.Length ?? 0) +
-                        (item.Supplier?.Length ?? 0) + (item.Architecture?.Length ?? 0) +
-                        (item.SourcePackageName?.Length ?? 0) + (item.SourcePackageVersion?.Length ?? 0);
+                    // Package keys can duplicate the name, architecture and version in the retained item.
+                    int size = item is InstalledSoftware package ? line.Length + package.SourceKey.Length : line.Length;
                     if (items.Count >= MaximumEntries || size > maximumRetainedCharacters - retained) partial = true;
                     else { items.Add(item); retained += size; }
                 }

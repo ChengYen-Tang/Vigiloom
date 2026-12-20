@@ -27,4 +27,7 @@
   <data xml:space="preserve" name="無資料">
     <value>No data</value>
   </data>
+  <data xml:space="preserve" name="圖表暫時無法顯示">
+    <value>Chart temporarily unavailable</value>
+  </data>
 </root>

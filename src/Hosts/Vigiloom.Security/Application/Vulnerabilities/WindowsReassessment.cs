@@ -53,7 +53,7 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
                     InventoryOwner? owner = await resolver.ResolveAsync(item.DeviceId, token);
                     if (owner is null || owner.AgentId != item.AgentId || owner.DeviceGeneration != item.DeviceGeneration) continue;
                     now = clock.GetUtcNow();
-                    WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, MaximumAge, token);
+                    HostInventoryEvidence? host = await HostInventory.LoadAsync(db, owner, now, MaximumAge, token);
                     if (host is null || MsrcWindowsProduct.ProductName(host.Host) is null) continue;
                     Domain.Vulnerabilities.VulnerabilityCoverage? coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == source.Id, token);
                     if (coverage is not null && coverage.AgentId == owner.AgentId && coverage.DeviceGeneration == owner.DeviceGeneration &&
@@ -63,9 +63,9 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
                         Guid? quickFix = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsQuickFix, now, token);
                         Guid? updates = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsUpdate, now, token);
                         var lastRun = await db.VulnerabilityRuns.AsNoTracking().Where(x => x.RunId == coverage.RunId)
-                            .Select(x => new { x.CatalogComplete, x.CatalogCheckedAt }).SingleOrDefaultAsync(token);
-                        bool catalogFresh = catalog is null || lastRun?.CatalogCheckedAt is { } catalogAt && catalogAt <= now &&
-                            catalogAt >= now.Subtract(lastRun.CatalogComplete == true ? TimeSpan.FromHours(23) : TimeSpan.FromMinutes(15));
+                            .Select(x => new { x.CatalogComplete, x.CatalogCheckedAt, x.CompletedAt }).SingleOrDefaultAsync(token);
+                        bool catalogFresh = catalog is null || lastRun is not null &&
+                            CanReuseCatalog(lastRun.CatalogComplete, lastRun.CatalogCheckedAt, lastRun.CompletedAt, now);
                         if (catalogFresh && inputs.TryGetValue(InventorySource.WindowsQuickFix, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? previousQuick) && inputs.TryGetValue(InventorySource.WindowsUpdate, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? previousUpdate) &&
                             previousQuick.SnapshotId == quickFix && previousUpdate.SnapshotId == updates) continue;
                     }
@@ -86,6 +86,12 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
             }
         }
     }
+
+    // Retry incomplete lookups from the last attempt, not the oldest successful cache hit.
+    internal static bool CanReuseCatalog(bool? complete, DateTimeOffset? checkedAt, DateTimeOffset completedAt, DateTimeOffset now) =>
+        complete == true
+            ? checkedAt is { } observed && observed <= now && observed >= now.AddHours(-23)
+            : completedAt <= now && completedAt > now.AddMinutes(-15);
 
     private async Task<Guid?> CurrentSnapshotIdAsync(InventoryOwner owner, InventorySource source, DateTimeOffset now, CancellationToken token)
     {

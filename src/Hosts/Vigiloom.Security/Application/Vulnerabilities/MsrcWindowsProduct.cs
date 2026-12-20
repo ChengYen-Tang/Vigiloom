@@ -5,10 +5,15 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 /// <summary>Maps only explicitly validated host identities to MSRC product labels.</summary>
 internal static class MsrcWindowsProduct
 {
+    internal const string Windows11Version26H2 = "Windows 11 Version 26H2 for x64-based Systems";
+
     internal static string? ProductName(InventoryEntry? host)
     {
-        if (host is null || host.OperatingSystemFamily != "Windows" || host.WindowsEdition is not ("ServerStandard" or "ServerDatacenter") ||
+        if (host is null || host.OperatingSystemFamily != "Windows" ||
             !string.Equals(host.Architecture, "X64", StringComparison.OrdinalIgnoreCase)) return null;
+        if (host is { WindowsInstallationType: "Client", WindowsEdition: "Enterprise", WindowsBuild: 26300, WindowsRelease: "26H2" })
+            return Windows11Version26H2;
+        if (host.WindowsEdition is not ("ServerStandard" or "ServerDatacenter")) return null;
         string? product = (host.WindowsBuild, host.WindowsRelease) switch
         {
             (14393, "1607") => "Windows Server 2016",

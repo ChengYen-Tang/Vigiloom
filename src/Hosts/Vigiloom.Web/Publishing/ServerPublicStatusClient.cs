@@ -18,21 +18,11 @@ internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDevice
         ReadStatusAsync(ct => reader.ServicesAsync(Validate(search, page), page, groupId, ct), cancellationToken);
     public Task<PublicService?> ServiceAsync(Guid id, CancellationToken cancellationToken) => ReadStatusAsync(ct => reader.ServiceAsync(id, ct), cancellationToken);
     public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
-        PublicDeviceHistoryReader.Valid(from, to) ? ReadHistoryAsync(ct => devices.ReadAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
+        PublicDeviceHistoryReader.Valid(from, to) ? admission.ReadAsync(ct => devices.ReadAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
     public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
-        PublicServiceHistoryReader.Valid(from, to) ? ReadHistoryAsync(ct => services.ReadAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
+        PublicServiceHistoryReader.Valid(from, to) ? admission.ReadAsync(ct => services.ReadAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
     public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
-        PublicServiceHistoryReader.ValidPeriods(from, to) ? ReadHistoryAsync(ct => services.ReadPeriodsAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
-
-    private async Task<T?> ReadHistoryAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken token) where T : class
-    {
-        if (!await admission.Gate.WaitAsync(0, token)) throw new InvalidOperationException("Public history is busy.");
-        using CancellationTokenSource timeout = new(admission.Timeout, admission.Clock);
-        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-        try { return await read(deadline.Token); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException("Public history timed out."); }
-        finally { admission.Gate.Release(); }
-    }
+        PublicServiceHistoryReader.ValidPeriods(from, to) ? admission.ReadAsync(ct => services.ReadPeriodsAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
 
     private async Task<T> ReadStatusAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token)
     {

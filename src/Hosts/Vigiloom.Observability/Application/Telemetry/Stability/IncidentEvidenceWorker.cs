@@ -64,8 +64,8 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
             minutes.ExceptWith(captured);
             foreach (DateTimeOffset minute in minutes.Order())
             {
-                IReadOnlyList<DiagnosticBatch> batches = await buffer.ReadMinuteAsync(service.Key, minute, token);
-                await SaveAsync(service.Key, minute, batches, token);
+                DiagnosticMinute capture = await buffer.ReadMinuteAsync(service.Key, minute, token);
+                await SaveAsync(service.Key, minute, capture, token);
             }
         }
     }
@@ -160,7 +160,7 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
         }
     }
 
-    private async Task SaveAsync(Guid serviceId, DateTimeOffset minute, IReadOnlyList<DiagnosticBatch> batches,
+    private async Task SaveAsync(Guid serviceId, DateTimeOffset minute, DiagnosticMinute capture,
         CancellationToken token)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
@@ -171,16 +171,17 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
             await db.IncidentEvidence.AnyAsync(x => x.ServiceId == serviceId && x.Minute == minute && x.Signal == 0, token))
             return;
 
+        IReadOnlyList<DiagnosticBatch> batches = capture.Batches;
         Guid[] ids = batches.Where(x => x.InstanceId.HasValue).Select(x => x.InstanceId!.Value).Distinct().ToArray();
         Guid[] existing = await db.Instances.Where(x => ids.Contains(x.Id) && x.ServiceId == serviceId)
             .Select(x => x.Id).ToArrayAsync(token);
         HashSet<Guid> instances = [.. existing];
         // One marker per captured minute coordinates replicas and represents minutes with missing evidence.
         db.IncidentEvidence.Add(new() { ServiceId = serviceId, Minute = minute,
-            Payload = [batches.Count == 0 || batches.Count >= options.BatchesPerMinute || batches.Any(x => x.Payload.Length == 0) ? (byte)1 : (byte)0] });
+            Payload = [capture.Incomplete ? (byte)1 : (byte)0] });
         foreach (DiagnosticBatch batch in batches)
         {
-            if (batch.Payload.Length == 0 || batch.InstanceId is Guid instance && !instances.Contains(instance)) continue;
+            if (batch.InstanceId is Guid instance && !instances.Contains(instance)) continue;
             (DateTimeOffset? first, DateTimeOffset? last) = batch.Signal == DiagnosticSignal.Log && batch.ReceivedAt is DateTimeOffset received
                 ? LogIngestion.TimeRange(batch.Payload, received) : (null, null);
             db.IncidentEvidence.Add(new() { ServiceId = serviceId, Minute = minute, InstanceId = batch.InstanceId,

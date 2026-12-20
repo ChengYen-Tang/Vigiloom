@@ -12,6 +12,15 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
     public Task<DeviceInventoryView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token) =>
         ReadAsync<DeviceInventoryView>(agentId is { } id ? QueryHelpers.AddQueryString(Path(deviceId), "agentId", id.ToString("D")) : Path(deviceId), token);
 
+    public Task<RuntimePage> GetRuntimeAsync(Guid deviceId, Guid agentId, InventorySource source, string? search,
+        string? state, string? protocol, int? port, int page, CancellationToken token) =>
+        ReadAsync<RuntimePage>(QueryHelpers.AddQueryString(Path(deviceId) + "runtime", new Dictionary<string, string?>
+        {
+            ["agentId"] = agentId.ToString("D"), ["source"] = source.ToString(), ["search"] = search,
+            ["state"] = state, ["protocol"] = protocol, ["port"] = port?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }), token);
+
     public Task<InventorySoftwarePage> GetSoftwareAsync(Guid deviceId, Guid agentId, InventorySource? source, string? search, int page, CancellationToken token) =>
         ReadAsync<InventorySoftwarePage>(QueryHelpers.AddQueryString(Path(deviceId) + "software", new Dictionary<string, string?>
         {

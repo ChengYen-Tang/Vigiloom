@@ -35,6 +35,7 @@ internal static class ContinuousSpeedUpload
         object gate = new();
         long assigned = 0, confirmed = 0;
         int failed = 0, active = 0;
+        string? firstFailure = null;
         List<(long Bytes, long Milliseconds)> samples = new();
 
         async Task LaneAsync(int index)
@@ -83,6 +84,8 @@ internal static class ContinuousSpeedUpload
                         }
                         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
                         {
+                            Interlocked.CompareExchange(ref firstFailure, ex is HttpRequestException { StatusCode: { } status }
+                                ? $"HTTP {(int)status}" : ex.GetType().Name, null);
                             Interlocked.Increment(ref failed);
                             break;
                         }
@@ -120,7 +123,7 @@ internal static class ContinuousSpeedUpload
         deadline.ThrowIfCancellationRequested();
         long elapsedMilliseconds = stoppedAtTarget ? targetMilliseconds : Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
         bool timedOut = phase.IsCancellationRequested && !deadline.IsCancellationRequested;
-        return new(Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut, stable);
+        return new(Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut, stable, firstFailure);
 
         void RecordSample()
         {

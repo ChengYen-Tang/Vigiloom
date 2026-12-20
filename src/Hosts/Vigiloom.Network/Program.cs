@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Telemetry;
 using Hangfire;
@@ -127,6 +128,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHostedService<SpeedSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["network"]; options.IsLightweightServer = true; });
 }
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -135,6 +137,7 @@ ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builde
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseRateLimiter();
 app.MapSpeedTestEndpoints();
 app.MapPingEndpoints();
@@ -154,6 +157,11 @@ app.MapPost("/internal/v1/ping/overview-statuses", async (PingDeviceSnapshot[] i
     .Produces<IReadOnlyDictionary<Guid, PingOverviewStatus>>().Produces(StatusCodes.Status400BadRequest);
 app.MapPost("/internal/v1/ping/history", async (PingHistoryQuery query, PingHistoryReader history, CancellationToken token) =>
     PingHistoryReader.Valid(query) ? Results.Ok(await history.QueryAsync(query, token)) : Results.BadRequest());
+app.MapPost("/internal/v1/public-ping/history", async (PingHistoryQuery query, PublicPing reader, PingHistoryReader history, CancellationToken token) =>
+{
+    if (!PingHistoryReader.Valid(query)) return Results.BadRequest();
+    return await reader.PageAsync(query, history, token) is { } page ? Results.Ok(page) : Results.NotFound();
+});
 app.MapPost("/internal/v1/speed/history", async (Vigiloom.Contracts.SpeedTests.SpeedHistoryQuery query, SpeedHistory history, CancellationToken token) =>
     SpeedHistory.Valid(query) ? Results.Ok(await history.QueryAsync(query, token)) : Results.BadRequest());
 app.MapGet("/internal/v1/speed/history/{id:guid}", async (Guid id, SpeedHistory history, CancellationToken token) =>

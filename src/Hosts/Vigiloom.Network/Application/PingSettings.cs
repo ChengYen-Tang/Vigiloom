@@ -21,13 +21,24 @@ public sealed class PingSettings(IDbContextFactory<NetworkDbContext> contexts, T
         return Map(setting ?? new PingSetting());
     }
 
-    public async Task EnsureAsync(CancellationToken token)
+    public async Task EnsureAsync(CancellationToken token) => await GetOrCreateAsync(token);
+
+    internal async Task<PingSettingsSnapshot> GetOrCreateAsync(CancellationToken token)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        if (await db.PingSettings.AnyAsync(x => x.Name == "central", token)) return;
-        db.PingSettings.Add(new PingSetting { CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() });
-        try { await db.SaveChangesAsync(token); }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { }
+        PingSetting? existing = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        if (existing is not null) return Map(existing);
+        PingSetting setting = new() { CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };
+        db.PingSettings.Add(setting);
+        try
+        {
+            await db.SaveChangesAsync(token);
+            return Map(setting);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            return Map(await db.PingSettings.AsNoTracking().SingleAsync(x => x.Name == "central", token));
+        }
     }
 
     /// <returns>The snapshot saved by this transaction, or null on a version conflict.</returns>

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Telemetry;
@@ -66,10 +67,12 @@ builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies()
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<YaraScans>();
+builder.Services.AddScoped<YaraLibrary>();
 builder.Services.AddScoped<AgentSecuritySettings>();
 builder.Services.AddScoped<IBaselineSource, BaselineSource>();
 builder.Services.AddScoped<InventoryConfiguration>();
 builder.Services.AddScoped<InventoryQuery>();
+builder.Services.AddScoped<RuntimeQuery>();
 builder.Services.AddScoped<InventoryAuditFeed>();
 builder.Services.AddScoped<InventoryChangeQuery>();
 builder.Services.AddScoped<IntegrityConfiguration>();
@@ -212,6 +215,7 @@ static IEnumerable<IOutboxHandler> SecurityPublishers(IServiceProvider provider)
 
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Security")
     ?? throw new InvalidOperationException("ConnectionStrings:Security is required.")));
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -233,6 +237,7 @@ ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builde
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseRateLimiter();
 app.MapPublicInventory();
 app.MapPublicIntelligenceEndpoints();
@@ -300,9 +305,10 @@ app.MapGet("/internal/v1/agent-settings/{deviceId:guid}/integrity", async (Guid 
     deviceId.Version == 7 ? Results.Ok(await settings.IntegrityAsync(deviceId, token)) : Results.BadRequest());
 app.MapGet("/internal/v1/agent-settings/{deviceId:guid}/baseline", async (Guid deviceId, AgentSecuritySettings settings, CancellationToken token) =>
     deviceId.Version == 7 ? Results.Ok(await settings.BaselineAsync(deviceId, token)) : Results.BadRequest());
-app.MapPost("/internal/v1/agent-inventory-status", async (RegisteredAgentIdentity identity, AgentSecuritySettings settings, CancellationToken token) =>
+app.MapPost("/internal/v1/agent-inventory-status", async (HttpResponse response, RegisteredAgentIdentity identity, AgentSecuritySettings settings, CancellationToken token) =>
 {
     if (identity.AgentId.Version != 7 || identity.DeviceId.Version != 7 || identity.DeviceGeneration < 0) return Results.BadRequest();
+    response.Headers["Vigiloom-Rpm-Updates"] = "1";
     try { return Results.Ok(await settings.InventoryStatusAsync(identity, token)); }
     catch (TimeoutException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
 });
@@ -317,9 +323,17 @@ app.MapGet("/internal/v1/inventory-settings", async (Guid? deviceId, InventoryCo
     await settings.GetAsync(deviceId, token) is { } view ? Results.Ok(view) : Results.NotFound());
 RouteGroupBuilder? inventory = app.MapGroup("/internal/v1/devices/{deviceId:guid}/inventory");
 inventory.MapGet("/", (Guid deviceId, Guid? agentId, InventoryQuery query, CancellationToken token) => query.GetAsync(deviceId, agentId, token));
+inventory.MapGet("/network", async (Guid deviceId, Guid agentId, long deviceGeneration, InventoryQuery query, CancellationToken token) =>
+    await query.GetNetworkAsync(deviceId, agentId, deviceGeneration, token) is { } snapshot ? Results.Ok(snapshot) : Results.NoContent());
 inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, InventoryQuery query, CancellationToken token) =>
 {
     try { return Results.Ok(new { Count = await query.GetPendingUpdatesAsync(deviceId, agentId, token) }); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
+inventory.MapGet("/runtime", async (Guid deviceId, Guid agentId, InventorySource source, string? search,
+    string? state, string? protocol, int? port, int page, RuntimeQuery query, CancellationToken token) =>
+{
+    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token)); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/software", async (Guid deviceId, Guid agentId, InventorySource? source, string? search, int? page, InventoryQuery query, CancellationToken token) =>

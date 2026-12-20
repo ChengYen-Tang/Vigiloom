@@ -1,4 +1,5 @@
 using System.Text;
+using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Application.Vulnerabilities;
 
 namespace Vigiloom.Security.Tests.Vulnerabilities;
@@ -6,6 +7,15 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 [TestClass]
 public sealed class MsrcCvrfReaderTests
 {
+    [TestMethod]
+    public void LargeMonthlyDocumentPolicyAppliesOnlyToMsrc()
+    {
+        const int bytes = 512 * 1024 * 1024;
+        Assert.IsTrue(IntelligencePolicyLimits.ValidForSource("msrc-cvrf", bytes, 200_000));
+        Assert.IsFalse(IntelligencePolicyLimits.ValidForSource("msrc-cvrf", bytes, 200_001));
+        Assert.IsFalse(IntelligencePolicyLimits.ValidForSource("github-reviewed", bytes, 100_001));
+    }
+
     internal const string Example = """
         {"DocumentTracking":{"Identification":{"ID":{"Value":"2025-Nov"}},"CurrentReleaseDate":"2025-11-01T00:00:00"},
          "ProductTree":{"Branch":[{"Items":[{"Name":"Windows","Items":[

@@ -7,6 +7,8 @@ public sealed class RegisteredAgent
     public long RowId { get; set; }
     public Guid DeviceId { get; set; }
     public long DeviceGeneration { get; set; }
+    public long? NetworkGeneration { get; set; }
+    public string? NetworkAdaptersJson { get; set; }
     public byte[] Verifier { get; set; } = [];
     public byte[]? PendingVerifier { get; set; }
     public DateTimeOffset? PendingUntil { get; set; }

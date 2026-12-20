@@ -37,6 +37,37 @@ public sealed class InventoryParsingTests(TestContext context)
     }
 
     [TestMethod]
+    [DataRow("fedora", "FEDORA-2026-abc security Important my-lib-1:2.0-3.fc42.x86_64 2026-03-01 01:02:03", "1:2.0-3.fc42")]
+    [DataRow("rhel", "RHSA-2026:1234 Important/Sec. my-lib-2.0-1.el9.x86_64", "2.0-1.el9")]
+    [DataRow("rocky", "RLSA-2026:1234 Important/Sec. my-lib-2.0-2.el9.x86_64", "2.0-2.el9")]
+    [DataRow("almalinux", "ALSA-2026:1234 Important/Sec. my-lib-2.0-3.el9.x86_64", "2.0-3.el9")]
+    public void DnfSecurityUpdatePreservesArchitectureAndVendorVersion(string distribution, string line, string fixedVersion)
+    {
+        (PackageCommand.LineStatus status, DnfReader.Row? row) = DnfReader.Parse(line);
+        Assert.AreEqual(PackageCommand.LineStatus.Installed, status);
+        Assert.IsNotNull(row);
+        string? prefix = RpmSecurityUpdate.Prefix(distribution);
+        Assert.IsNotNull(prefix);
+        Assert.StartsWith(prefix, row.Update.Advisory);
+        InventoryReadResult<InventoryEntry> rpm = new(InventoryReadStatus.Complete,
+            [new("one", "my-lib", "0:1.0-1", "i686"), new("two", "my-lib", "0:1.0-1", "x86_64")]);
+        InventoryReadResult<InventoryEntry> result = DnfReader.Attach(rpm, [row, row], $"{distribution}:9");
+        Assert.IsEmpty(result.Items[0].RpmUpdates!);
+        Assert.AreEqual(new RpmSecurityUpdate(line.Split(' ')[0], "Important", fixedVersion), result.Items[1].RpmUpdates!.Single());
+        DnfReader.Row external = row with { Update = row.Update with { Advisory = "FEDORA-EPEL-2026-1234" } };
+        Assert.HasCount(2, DnfReader.Attach(rpm, [row, external], $"{distribution}:9").Items[1].RpmUpdates!);
+        Assert.AreSame(rpm, DnfReader.Attach(rpm, [row with { Architecture = "aarch64" }], prefix));
+    }
+
+    [TestMethod]
+    public void DnfRejectsMalformedRowsWithoutTreatingThemAsEmpty()
+    {
+        Assert.AreEqual(PackageCommand.LineStatus.Invalid, DnfReader.Parse("RHSA-2026:1234 Important/Sec. broken").Status);
+        Assert.AreEqual(PackageCommand.LineStatus.Invalid, DnfReader.Parse("repo unavailable").Status);
+        Assert.AreEqual(PackageCommand.LineStatus.NotInstalled, DnfReader.Parse("Name Type Severity Package Issued").Status);
+    }
+
+    [TestMethod]
     public void ListenerParsingKeepsIpv6AddressAndAllOwnersAndMarksMalformedOutput()
     {
         const string output = "tcp\tLISTEN 0 128 [::1]:443 [::]:* users:((\"service with spaces\",pid=42,fd=7),(\"worker\",pid=43,fd=8))\n\n" +

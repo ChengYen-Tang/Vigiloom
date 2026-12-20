@@ -60,9 +60,11 @@ public sealed class DiagnosticsTests(TestContext context)
                 web.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);
             });
             using HttpClient client = host.CreateClient();
-            using HttpResponseMessage sent = await client.PostAsJsonAsync("/internal/v1/diagnostics/workers", new NetworkDiagnosticUpdate(bootId,
-                new(DateTimeOffset.UtcNow, null, 0, ScannerDiagnosticFailure.None), new(null, DateTimeOffset.UtcNow, 2, ScannerDiagnosticFailure.Timeout)), token);
-            sent.EnsureSuccessStatusCode();
+            NetworkDiagnosticsStore store = new(operationsFactory);
+            NetworkDiagnosticUpdate first = new(bootId, new(null, null, 0, ScannerDiagnosticFailure.None),
+                new(DateTimeOffset.UtcNow, null, 0, ScannerDiagnosticFailure.None));
+            await Task.WhenAll(store.SaveAsync(first, token), store.SaveAsync(first, token));
+            Assert.AreEqual(bootId, Assert.ContainsSingle((await store.ReadAsync(token)).Workers).BootId);
             Guid secondBoot = Guid.CreateVersion7();
             using HttpResponseMessage second = await client.PostAsJsonAsync("/internal/v1/diagnostics/workers", new NetworkDiagnosticUpdate(secondBoot,
                 new(DateTimeOffset.UtcNow, null, 0, ScannerDiagnosticFailure.None), new(null, null, 0, ScannerDiagnosticFailure.None)), token);
@@ -80,11 +82,16 @@ public sealed class DiagnosticsTests(TestContext context)
             WorkerDiagnosticsInfo? workers = await client.GetFromJsonAsync<WorkerDiagnosticsInfo>("/internal/v1/diagnostics/workers", token);
             Assert.HasCount(2, workers!.Workers);
             WorkerDiagnosticInfo actual = workers.Workers.Single(item => item.BootId == bootId);
+            Assert.AreEqual(TimeSpan.FromSeconds(120), actual.LeaseUntil - actual.ObservedAt);
+            Assert.IsNull(actual.Speed.LastSuccess);
+            Assert.IsNotNull(actual.Speed.LastFailure);
             Assert.AreEqual(2, actual.Speed.ConsecutiveFailures);
             Assert.AreEqual(ScannerDiagnosticFailure.Timeout, actual.Speed.FailureKind);
             await using (OperationsDbContext db = await operationsFactory.CreateDbContextAsync(token))
                 await db.Database.ExecuteSqlAsync($"UPDATE [operations].[NetworkDiagnostics] SET [LeaseUntil] = DATEADD(second, -1, SYSDATETIMEOFFSET()) WHERE [Id] = {secondBoot}", token);
-            Assert.AreEqual(1, await new NetworkDiagnosticsStore(operationsFactory).CleanupExpiredAsync(token));
+            await store.SaveAsync(first, token);
+            Assert.AreEqual(bootId, Assert.ContainsSingle((await store.ReadAsync(token)).Workers).BootId);
+            Assert.AreEqual(1, await store.CleanupExpiredAsync(token));
             workers = await client.GetFromJsonAsync<WorkerDiagnosticsInfo>("/internal/v1/diagnostics/workers", token);
             Assert.AreEqual(bootId, Assert.ContainsSingle(workers!.Workers).BootId);
         }, outerToken), context.CancellationToken);

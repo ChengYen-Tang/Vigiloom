@@ -46,7 +46,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
             await MsrcRevisionEligibility.HasProductIndexAsync(db, coverage.RevisionId, token) && await lookup.IsCurrentAsync(db, sourceEvidence, token);
         if (!await InventoryAgentLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), owner.AgentId, 5000, token)) current = false;
         DateTimeOffset now = clock.GetUtcNow();
-        WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, TimeSpan.FromDays(14), token);
+        HostInventoryEvidence? host = await HostInventory.LoadAsync(db, owner, now, TimeSpan.FromDays(14), token);
         WindowsPatchEvidence? quick = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsQuickFix, now, TimeSpan.FromDays(14), token);
         WindowsPatchEvidence? updates = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsUpdate, now, TimeSpan.FromDays(14), token);
         Dictionary<InventorySource, Domain.Vulnerabilities.VulnerabilityInventoryEvidence> inputs = await db.VulnerabilityInventoryEvidence.AsNoTracking().Where(x => x.RunId == run.RunId).ToDictionaryAsync(x => x.Source, token);
@@ -56,7 +56,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
         Guid? kevRevision = risk.KevRevision;
         Guid? epssRevision = risk.EpssRevision;
         var query = from finding in db.VulnerabilityFindings.AsNoTracking()
-            join evaluation in db.VulnerabilityEvaluations.AsNoTracking() on new { FindingId = finding.Id, RunId = finding.LastRunId }
+            join evaluation in db.VulnerabilityEvaluations.AsNoTracking() on new { FindingId = finding.Id, RunId = finding.LastEvidenceRunId ?? finding.LastRunId }
                 equals new { evaluation.FindingId, evaluation.RunId }
             where finding.DeviceId == owner.DeviceId && finding.SourceId == source.Id && finding.LastRunId == coverage.RunId &&
                 (state == null || finding.CurrentState == state) &&

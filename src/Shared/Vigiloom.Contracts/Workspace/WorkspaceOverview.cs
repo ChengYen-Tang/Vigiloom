@@ -20,5 +20,5 @@ public sealed record WorkspaceOverview(WorkspaceSection Ping, WorkspaceSection A
 
 public interface IWorkspaceOverviewClient
 {
-    Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null);
+    Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null, bool includeGroups = true);
 }

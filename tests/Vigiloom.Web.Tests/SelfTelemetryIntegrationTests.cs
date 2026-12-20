@@ -267,7 +267,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsNotNull(serviceLink);
                 AngleSharp.Dom.IElement? row = serviceLink.Closest("tr");
                 Assert.IsNotNull(row);
-                string status = row.QuerySelector(".badge")?.TextContent.Trim() ?? "";
+                string status = row.QuerySelector(".resource-status")?.TextContent.Trim() ?? "";
                 Assert.IsFalse(string.IsNullOrWhiteSpace(status));
                 Assert.AreNotEqual("無法讀取", status);
 
@@ -294,6 +294,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 rotated.EnsureSuccessStatusCode();
                 Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
                 AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
+                Assert.IsNull(success.QuerySelector("dialog .overlay, dialog ul.list"));
+                Assert.AreEqual("/account/api-credentials?otlp=true", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrWhiteSpace(next));
                 using HttpResponseMessage before = await PostExternalMetricsAsync(gatewayClient, issued.Secret, webToken);
@@ -573,6 +575,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             idleBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             { ["Services:Observability:Url"] = observationAddress, ["Vigiloom:SelfTelemetry:Enabled"] = "true" });
             idleBuilder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+            // The test posts health reports explicitly. Keep the metrics exporter, but avoid a competing startup report.
+            RemoveWorkers(idleBuilder.Services);
             using System.Diagnostics.Metrics.Meter meter = new("Microsoft.AspNetCore.Hosting");
             System.Diagnostics.Metrics.Histogram<double> duration = meter.CreateHistogram<double>("http.server.request.duration", "s");
             System.Diagnostics.Metrics.Counter<long> diagnostic = meter.CreateCounter<long>("vigiloom.test.diagnostic");
@@ -815,7 +819,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
+            (item.ImplementationType?.Name is "SelfHealthReporter" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
              item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true ||
              item.ImplementationFactory?.Method.Name.Contains("AddVigiloomEventReceiver", StringComparison.Ordinal) == true)).ToArray())
             services.Remove(descriptor);

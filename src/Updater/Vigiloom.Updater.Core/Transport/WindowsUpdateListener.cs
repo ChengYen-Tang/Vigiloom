@@ -30,15 +30,21 @@ public sealed class WindowsUpdateListener : ILocalUpdateListener
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
         this.pipeName = pipeName;
         this.stageCredential = stageCredential;
+        security = CreateSecurity(agentSid);
+    }
+
+    internal static PipeSecurity CreateSecurity(SecurityIdentifier agentSid)
+    {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         SecurityIdentifier owner = identity.User ?? throw new UnauthorizedAccessException("The Updater identity is unavailable.");
-        security = new PipeSecurity();
+        PipeSecurity security = new();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.SetOwner(owner);
         security.AddAccessRule(new PipeAccessRule(owner, PipeAccessRights.FullControl, AccessControlType.Allow));
         const PipeAccessRights client = PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.ReadAttributes |
             PipeAccessRights.WriteAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
         security.AddAccessRule(new PipeAccessRule(agentSid, client, AccessControlType.Allow));
+        return security;
     }
 
     public ChannelReader<UpdateHandoff> Requests => requests.Reader;

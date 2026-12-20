@@ -2,72 +2,74 @@
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Publishing
 @using Vigiloom.Web.ServiceDetails
-@inject PublicObservationClient Observation
-@inject ServiceQueries Queries
+@inject IServiceProvider Services
 @inject ILogger<GroupDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.Workspace.WorkspaceText> Labels
 
-<div class="overlay">
-    <section class="card dialog investigation-dialog" role="dialog" aria-modal="true" aria-labelledby="scope-title">
-        <div class="heading">
-            <h2 id="scope-title">@(selected?.Name ?? Title) / @Scope</h2>
-            <a class="button" href="@Close" autofocus>@T("關閉", "关闭", "Close")</a>
-        </div>
-        @if (selected is not null)
+<WorkspaceDialog TitleId="scope-title" Title="@($"{selected?.Name ?? Title} / {Scope}")" CloseUrl="@Close" Size="wide">
+    @if (selected is not null)
+    {
+        <a href="@Base">@Title</a>
+        @if (summaries.TryGetValue(selected.Id, out ApplicationListSummary? metrics))
         {
-            <a href="@Base">@Title</a>
-            @if (summaries.TryGetValue(selected.Id, out ApplicationListSummary? metrics))
-            {
-                <div class="cards">
-                    <StatCard Title="@T("錯誤率", "错误率", "Error rate")" Value="@ConsoleText.Number(metrics.ErrorRatio * 100, "%")" />
-                    <StatCard Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Value="@ConsoleText.Number(metrics.P95Milliseconds, "ms")" />
-                </div>
-            }
-            <ul class="list">
-                @foreach (ServiceInstanceDetails instance in instances?.Items ?? [])
-                {
-                    <li class="heading" @key="instance.Id">@instance.Name <span>@Vigiloom.Web.Components.Applications.ApplicationList.Label(instance.Health ?? ServiceHealthState.Unknown)</span></li>
-                }
-            </ul>
-            <a href="@ResourceLink(selected)">@T("查看服務", "查看服务", "View application") ›</a>
-        }
-        else
-        {
-            <div class="distribution-key">
-                <span class="mint">@T("正常", "正常", "Healthy") @ConsoleText.Number(Section.Healthy) / @Section.Total</span>
-                <span class="coral">@T("異常", "异常", "Affected") @ConsoleText.Number(Section.Affected)</span>
-                @if (Section.Affected is int affected && Section.Attention > affected)
-                {
-                    <span class="warn">@T("等待資料", "等待数据", "Waiting for data") @(Section.Attention - affected)</span>
-                }
+            <div class="cards">
+                <StatCard Title="@T("錯誤率", "错误率", "Error rate")" Value="@ConsoleText.Number(metrics.ErrorRatio * 100, "%")" />
+                <StatCard Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Value="@ConsoleText.Number(metrics.P95Milliseconds, "ms")" />
             </div>
-            <div class="table"><table>
-                <thead><tr><th>@Title · @Section.Total</th><th>@T("狀態", "状态", "Status")</th><th>@(Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC")</th></tr></thead>
-                <tbody>
-                    @foreach (WorkspaceItem item in Section.Items)
-                    {
-                        <tr @key="item.Id">
-                            <td><a href="@(Kind == "services" ? QueryHelpers.AddQueryString(Base, "service", item.Id.ToString("D")) : ResourceLink(item))">@item.Name ›</a></td>
-                            <td class="@(item.Priority switch { 0 => "bad", 2 => "good", _ => "warn" })">@Labels[item.State]</td>
-                            <td>@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
-                                : summaries.GetValueOrDefault(item.Id) is { ActiveInstances: > 0, HealthyInstances: int healthy } s ? $"{healthy} / {s.ActiveInstances}" : "—")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table></div>
-            @if (Section.Items.Count < Section.Total)
-            {
-                <a href="@QueryHelpers.AddQueryString(Kind == "services" ? "/services" : "/devices", "group", Group?.ToString("D") ?? "")">@T("查看完整清單", "查看完整清单", "Full inventory") ›</a>
-            }
         }
-    </section>
-</div>
+        <ul class="list">
+            @foreach (ServiceInstanceDetails instance in instances?.Items ?? [])
+            {
+                <li class="heading" @key="instance.Id">@instance.Name <span>@Vigiloom.Web.Components.Applications.ApplicationStatus.Label(instance.Health ?? ServiceHealthState.Unknown)</span></li>
+            }
+        </ul>
+        <a href="@ResourceLink(selected)">@T("查看服務", "查看服务", "View application") ›</a>
+    }
+    else
+    {
+        <div class="distribution-key">
+            <span class="mint">@T("正常", "正常", "Healthy") @ConsoleText.Number(Section.Healthy) / @Section.Total</span>
+            <span class="coral">@T("異常", "异常", "Affected") @ConsoleText.Number(Section.Affected)</span>
+            @if (Section.Affected is int affected && Section.Attention > affected)
+            {
+                <span class="warn">@T("等待資料", "等待数据", "Waiting for data") @(Section.Attention - affected)</span>
+            }
+        </div>
+        <div class="table record-table"><table>
+            <thead><tr><th>@Title · @Section.Total</th><th>@T("狀態", "状态", "Status")</th>@if (ShowColumn) { <th>@ColumnTitle</th> }</tr></thead>
+            <tbody>
+                @foreach (WorkspaceItem item in Section.Items)
+                {
+                    <tr @key="item.Id">
+                        <td>
+                            @if (Kind == "services" && !CanReadPrivate) { @item.Name }
+                            else { <a href="@(Kind == "services" ? QueryHelpers.AddQueryString(Base, "service", item.Id.ToString("D")) : ResourceLink(item))">@item.Name ›</a> }
+                        </td>
+                        <td data-label="@T("狀態", "状态", "Status")" class="@(item.Priority switch { 0 => "bad", 2 => "good", _ => "warn" })">@Labels[item.State]</td>
+                        @if (ShowColumn)
+                        {
+                            <td data-label="@ColumnTitle">@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
+                                : summaries.GetValueOrDefault(item.Id) is { ActiveInstances: > 0, HealthyInstances: int healthy } s ? $"{healthy} / {s.ActiveInstances}" : "—")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+        @if (Section.Items.Count < Section.Total || !CanReadPrivate)
+        {
+            <a href="@QueryHelpers.AddQueryString(Kind == "services" ? "/services" : "/devices", "group", Group?.ToString("D") ?? "")">@T("查看完整清單", "查看完整清单", "Full inventory") ›</a>
+        }
+    }
+</WorkspaceDialog>
 
 @code {
     [Parameter, EditorRequired] public WorkspaceSection Section { get; set; } = default!;
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
     [Parameter, EditorRequired] public string Scope { get; set; } = "";
     [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [Parameter] public bool CanReadPrivate { get; set; }
+    private bool ShowColumn => Kind != "services" || CanReadPrivate;
+    private string ColumnTitle => Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC";
     [Parameter] public Guid? Group { get; set; }
     [SupplyParameterFromQuery] private Guid? Service { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -87,13 +89,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Kind != "services" || Section.Items.Count == 0) return;
+        selected = null;
+        instances = null;
+        if (!CanReadPrivate || Kind != "services" || Section.Items.Count == 0) return;
         CancellationToken token = HttpContext.RequestAborted;
         selected = Section.Items.FirstOrDefault(item => item.Id == Service);
         try
         {
-            summaries = await Observation.ApplicationSummaryAsync(Section.Items.Select(item => item.Id).ToArray(), token);
-            if (selected is not null) instances = await Queries.InstancesAsync(selected.Id, 1, token);
+            summaries = await Services.GetRequiredService<PublicObservationClient>().ApplicationSummaryAsync(Section.Items.Select(item => item.Id).ToArray(), token);
+            if (selected is not null) instances = await Services.GetRequiredService<ServiceQueries>().InstancesAsync(selected.Id, 1, token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {

@@ -71,6 +71,12 @@ public sealed class LineSettingsPageTests(TestContext context)
             await Assertions.Expect(details).ToBeFocusedAsync();
             await Assertions.Expect(page.Locator("dialog[data-workspace-dialog]")).ToBeVisibleAsync();
 
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                await page.SetViewportSizeAsync(390, 844);
+                await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "line-settings-mobile.png") });
+            }
+
             Task<IResponse> SaveGroupAsync() => page.RunAndWaitForResponseAsync(
                 () => saveGroup.ClickAsync(), response => response.Request.Method == "GET" &&
                     new Uri(response.Url).PathAndQuery == "/settings/line?saved=true");
@@ -84,6 +90,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => new LineHandler()));
@@ -100,14 +107,25 @@ public sealed class LineSettingsPageTests(TestContext context)
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (HttpResponseMessage english = await admin.GetAsync("/settings/line", token))
+            const string contextQuery = "security=true&deliveryPage=2&line=true";
+            const string settingsPath = "/settings/line?fromNotifications=true&" + contextQuery;
+            using (HttpResponseMessage delivery = await admin.GetAsync("/notifications?" + contextQuery, token))
+            {
+                delivery.EnsureSuccessStatusCode();
+                AngleSharp.Html.Dom.IHtmlDocument view = await new HtmlParser().ParseDocumentAsync(await delivery.Content.ReadAsStringAsync(token), token);
+                Assert.IsNotNull(view.QuerySelector($"a[href='{settingsPath}']"));
+                Assert.AreEqual(3, view.QuerySelectorAll(".line-recent li").Length);
+            }
+            using (HttpResponseMessage english = await admin.GetAsync(settingsPath, token))
             {
                 english.EnsureSuccessStatusCode();
                 AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
                 Assert.Contains("LINE notifications", document.Body!.TextContent);
+                Assert.IsNotNull(document.QuerySelector($"a[href='/notifications?{contextQuery}']"));
                 Assert.Contains("Ops", document.Body.TextContent);
                 string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
-                Assert.HasCount(2, deliveries);
+                Assert.HasCount(3, deliveries);
+                Assert.Contains("LINE rejected the request", deliveries[2]);
                 Assert.Contains("Monitoring alert", deliveries[0]);
                 Assert.Contains("Delivery stopped. The retry window expired.", deliveries[0]);
                 Assert.Contains("Test notification", deliveries[1]);
@@ -136,7 +154,8 @@ public sealed class LineSettingsPageTests(TestContext context)
                 "/internal/v1/line/deliveries" => new LineDeliveryInfoSummary[]
                 {
                     new(Guid.CreateVersion7(), "Ops", "failed", "retry_expired", DateTimeOffset.UtcNow, false),
-                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true)
+                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true),
+                    new(Guid.CreateVersion7(), "Ops", "failed", "rejected", DateTimeOffset.UtcNow, false)
                 },
                 _ => throw new InvalidOperationException("Unexpected LINE request.")
             };

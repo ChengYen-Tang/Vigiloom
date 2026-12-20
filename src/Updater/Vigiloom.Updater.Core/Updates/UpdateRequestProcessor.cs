@@ -34,11 +34,11 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
         UpdateProvenance provenance = new(Guid.ParseExact(request.Credential.AsSpan(4, 36), "D"), target.PackageId, target.ManifestSha256, target.PackageVersion);
         try
         {
-            if (target.RuntimeIdentifier != runtimeIdentifier)
+            if (!AgentPlatform.CanRun(runtimeIdentifier, AgentPlatform.Detect(), target.RuntimeIdentifier))
                 throw new InvalidDataException("The assigned package targets a different platform.");
             string previous = await runtime.GetSelectedDirectoryAsync(token);
             string? currentVersion = ReadCurrentVersion(previous, existing);
-            await using AcquiredPackage package = await packages.AcquireAsync(target.ManifestSha256, target.PackageVersion, runtimeIdentifier,
+            await using AcquiredPackage package = await packages.AcquireAsync(target.ManifestSha256, target.PackageVersion, target.RuntimeIdentifier,
                 request.Credential, token);
             using CancellationTokenSource stopProgress = CancellationTokenSource.CreateLinkedTokenSource(token);
             Task progress = delivery is null ? Task.CompletedTask : ReportProgressAsync(request.Credential, stopProgress.Token);
@@ -46,7 +46,7 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
             try
             {
                 result = await transaction.ApplyAsync(server, request.Credential, target, package.Manifest, package.Archive,
-                    installationRoot, previous, runtimeIdentifier, updaterVersion, currentVersion, token, provenance);
+                    installationRoot, previous, target.RuntimeIdentifier, updaterVersion, currentVersion, token, provenance);
             }
             finally
             {

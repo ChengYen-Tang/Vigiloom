@@ -12,7 +12,7 @@ using Vigiloom.Contracts.Events;
 namespace Vigiloom.Security.Application.Integrity;
 
 /// <summary>Stages and publishes a scope scan inside the authenticated receiver's transaction.</summary>
-public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = null) : IIntegrityStageWriter
+public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = null, IYaraScanNotifier? notifier = null) : IIntegrityStageWriter
 {
     public async Task<IntegrityStageResult> StageAsync(DbConnection connection, DbTransaction transaction, IntegrityOwner owner,
         IntegrityChunk chunk, DateTimeOffset databaseNow, CancellationToken token)
@@ -92,7 +92,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
         if (scan.ReceivedChunks == scan.ChunkCount)
         {
             if (!InventoryPublicationGate.Shared.TryEnter()) return IntegrityStageResult.CapacityExceeded;
-            try { await PublishAsync(db, state!, scan, owner, policy, databaseNow, token); }
+            try { await PublishAsync(db, state!, scan, owner, setting, policy, databaseNow, token); }
             finally { InventoryPublicationGate.Shared.Exit(); }
         }
         return IntegrityStageResult.Accepted;
@@ -109,7 +109,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
     };
 
     private async Task PublishAsync(SecurityAnalysisDbContext db, IntegrityScopeState state, IntegrityScan scan,
-        IntegrityOwner owner, IntegrityScope policy, DateTimeOffset now, CancellationToken token)
+        IntegrityOwner owner, IntegrityScopeSetting setting, IntegrityScope policy, DateTimeOffset now, CancellationToken token)
     {
         StringComparer comparer = policy.Kind == IntegrityScopeKind.Registry ? IntegrityChanges.RegistryKeys : StringComparer.Ordinal;
         IntegrityChunk[]? incoming = await ReadVerifiedAsync(db, scan, owner, comparer, token);
@@ -136,6 +136,8 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
                     if (pending.Count == 128) await SaveChangesAsync();
                 }
                 if (pending.Count > 0) await SaveChangesAsync();
+                if (setting.YaraRuleId.HasValue && comparison.Changes.Count > 0)
+                    await ChangedFileScans.EnqueueAsync(db, setting, policy, owner, comparison.Changes, now, notifier, token);
                 await DeleteChunksAsync(db, old, token);
                 db.IntegrityScans.Remove(old);
 

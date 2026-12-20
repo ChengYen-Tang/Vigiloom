@@ -25,7 +25,8 @@ internal static class AgentSecuritySettingsEndpoints
             if (contract == 5)
             {
                 context.Response.Headers["Vigiloom-Inventory-Contract"] = "5";
-                context.Response.Headers["Vigiloom-Inventory-Schemas"] = "4, 5, 7, 8, 9, 10";
+                context.Response.Headers["Vigiloom-Inventory-Schemas"] = response.Headers.Contains("Vigiloom-Rpm-Updates")
+                    ? "4, 5, 7, 8, 9, 10, 14" : "4, 5, 7, 8, 9, 10";
                 bool supportsUpdate = context.Request.Headers.TryGetValue("Vigiloom-Windows-Update-Contract", out Microsoft.Extensions.Primitives.StringValues requested) && requested.Count == 1 && requested[0] == "9";
                 if (supportsUpdate) context.Response.Headers["Vigiloom-Windows-Update-Contract"] = "9";
                 else

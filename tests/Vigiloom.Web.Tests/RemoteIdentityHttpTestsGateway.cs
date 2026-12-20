@@ -319,8 +319,13 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         await File.WriteAllTextAsync(cachedInstaller + ".json", JsonSerializer.Serialize(new AgentReleaseAsset("win-x64", payload.Length, Convert.ToHexStringLower(SHA256.HashData(payload)))), token);
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices/agent-install");
                         await page.GetByRole(AriaRole.Heading, new() { Name = "安裝 Agent" }).WaitForAsync();
-                        ILocator installer = page.GetByRole(AriaRole.Link, new() { Name = "下載 1.2.3", Exact = true });
+                        ILocator installer = page.GetByRole(AriaRole.Link, new() { Name = "下載 1.2.3 · 標準版", Exact = true });
                         await Assertions.Expect(installer).ToHaveAttributeAsync("href", "/api/v1/agent-installers/1.2.3/win-x64");
+                        ILocator edition = page.GetByRole(AriaRole.Combobox, new() { Name = "CPU 相容性", Exact = true });
+                        await edition.SelectOptionAsync("compat");
+                        await Assertions.Expect(installer).ToBeHiddenAsync();
+                        await edition.SelectOptionAsync("standard");
+                        await Assertions.Expect(installer).ToBeVisibleAsync();
                         await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
                         await page.GetByRole(AriaRole.Button, new() { Name = "複製安裝指令", Exact = true }).ClickAsync();
                         await Assertions.Expect(page.Locator("[data-copy-feedback]")).ToHaveTextAsync("已複製");

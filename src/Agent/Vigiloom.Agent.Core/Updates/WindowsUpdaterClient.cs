@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Vigiloom.BuildingBlocks.Transport;
+using Vigiloom.BuildingBlocks.Windows;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Core.Updates;
@@ -26,17 +27,46 @@ public static partial class WindowsUpdaterClient
         if (!request.IsValid()) throw new ArgumentException("A valid update request is required.", nameof(request));
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        // GenericWrite also grants FILE_CREATE_PIPE_INSTANCE; request only client operations.
-        const PipeAccessRights rights = PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.ReadAttributes |
-            PipeAccessRights.WriteAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
-        await using NamedPipeClientStream pipe = new(".", pipeName, rights, PipeOptions.Asynchronous,
-            TokenImpersonationLevel.Identification, HandleInheritability.None);
+        await using NamedPipeClientStream pipe = CreateClient(pipeName);
         await pipe.ConnectAsync(timeout.Token);
         VerifyServer(pipe.SafePipeHandle);
         await BoundedJsonFrame.WriteAsync(pipe, request, timeout.Token);
-        UpdateHandoffResponse? response = await BoundedJsonFrame.ReadAsync<UpdateHandoffResponse>(pipe, timeout.Token);
+        UpdateHandoffResponse response = await BoundedJsonFrame.ReadAsync<UpdateHandoffResponse>(pipe, timeout.Token);
         if (!response.IsValid()) throw new InvalidDataException("The local Updater response is invalid.");
         return response.Status;
+    }
+
+    public static async Task<WindowsUpdateScan> ReadWindowsUpdatesAsync(CancellationToken token)
+    {
+        WindowsUpdateScan local = await WindowsUpdateReader.ReadAsync(token);
+        if (local.Status != WindowsScanStatus.PermissionDenied) return local;
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(40));
+        try
+        {
+            await using NamedPipeClientStream pipe = CreateClient(WindowsUpdateScan.PipeName);
+            await pipe.ConnectAsync(2000, timeout.Token);
+            VerifyServer(pipe.SafePipeHandle);
+            WindowsUpdateScan scan = await BoundedJsonFrame.ReadAsync<WindowsUpdateScan>(pipe, timeout.Token, WindowsUpdateScan.MaximumBytes);
+            await pipe.WriteAsync(new byte[] { 1 }, timeout.Token);
+            return scan;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return local; }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or TimeoutException or Win32Exception or System.Text.Json.JsonException or InvalidDataException)
+        {
+            // An older Updater may not have the inventory pipe.
+            token.ThrowIfCancellationRequested();
+            return local;
+        }
+    }
+
+    private static NamedPipeClientStream CreateClient(string pipeName)
+    {
+        // GenericWrite also grants FILE_CREATE_PIPE_INSTANCE; request only client operations.
+        const PipeAccessRights rights = PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.ReadAttributes |
+            PipeAccessRights.WriteAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
+        return new(".", pipeName, rights, PipeOptions.Asynchronous,
+            TokenImpersonationLevel.Identification, HandleInheritability.None);
     }
 
     private static void VerifyServer(SafePipeHandle pipe)

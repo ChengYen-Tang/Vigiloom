@@ -15,7 +15,11 @@ internal static class AgentDependencies
             string tools = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))!, "Tools");
             Directory.CreateDirectory(tools);
             ConfigureTools(tools);
-            start.FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            // LocalAccounts is only available in native PowerShell on 64-bit Windows.
+            string system = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative")
+                : Environment.SystemDirectory;
+            start.FileName = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
             foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                 Path.Combine(maintenance, "install-dependencies.ps1"), "-ToolsDirectory", tools,
                 "-Architecture", Environment.Is64BitProcess ? "x64" : "x86" })

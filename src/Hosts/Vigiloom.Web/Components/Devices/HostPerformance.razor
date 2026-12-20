@@ -7,21 +7,13 @@
 @inject NavigationManager Navigation
 @inject ILogger<HostPerformance> Logger
 
-<div class="cards">
-    <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
-    <StatCard Title="@T("記憶體使用", "内存使用", "Memory used")" Value="@ConsoleText.Number(memory, "GiB")" Detail="@MemoryDetail" />
-    <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Tone="blue" Detail="@DiskDetail" />
-    <StatCard Title="@T("最後心跳", "最后心跳", "Last heartbeat")" Value="@ConsoleText.Time(Connection?.LastHeartbeatAt, "HH:mm")" Tone="@HeartbeatTone" Detail="UTC" />
-</div>
-<section class="card analysis">
-    <div class="heading"><h2>@T("最後回報的資源使用率", "最后上报的资源使用率", "Last reported resource usage")</h2><small>@SampleAt(new[] { cpu?.OccurredAt, memoryAt, diskAt }.Max())</small></div>
-    <div class="usage">
-        <div>CPU <AnalysisBar Value="cpu?.Value" Text="@ConsoleText.Number(cpu?.Value, "%")" /></div>
-        <div>@T("記憶體", "内存", "Memory") <AnalysisBar Value="MemoryPercent" Text="@ConsoleText.Number(MemoryPercent, "%")" /></div>
-        <div>@T("磁碟", "磁盘", "Disk") <AnalysisBar Value="disk" Text="@ConsoleText.Number(disk, "%")" /></div>
+@if (loading) { <LoadingPanel /> return; }
+<section class="card host-performance">
+    <div class="host-readings">
+        <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Percent="cpu?.Value" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
+        <StatCard Title="@T("記憶體使用", "内存使用", "Memory used")" Value="@ConsoleText.Number(memory, "GiB")" Percent="MemoryPercent" Detail="@MemoryDetail" />
+        <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Percent="disk" Detail="@DiskDetail" />
     </div>
-</section>
-<section class="card">
     <div class="heading">
         <h2>@Cpu</h2>
         <div class="actions">
@@ -31,27 +23,40 @@
                     @foreach (int interval in Intervals) { <a href="@Navigation.GetUriWithQueryParameter("minutes", interval)">@RangeLabel(interval)</a> }
                 </nav>
             </details>
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@DeviceLink("/metric-threshold")">@T("調整閾值", "调整阈值", "Edit threshold")</a></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@ThresholdLink">@T("調整閾值", "调整阈值", "Edit threshold")</a></AuthorizeView>
         </div>
     </div>
-    <span class="host-chart-label">@Cpu</span>
-    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Cpu" Unit="%" Points="points" ValueColor="#f6c776" ShowSymbols="false" Height="190px" ShowDataTable="false" />
-    @if (Connection?.State == AgentConnectionState.Offline && cpu is not null)
+    @if (metricError is not null)
     {
-        <small>@T($"UTC {ConsoleText.Time(cpu.OccurredAt, "HH:mm")} 後沒有 Agent 樣本", $"UTC {ConsoleText.Time(cpu.OccurredAt, "HH:mm")} 后没有 Agent 样本", $"No Agent samples after {ConsoleText.Time(cpu.OccurredAt, "HH:mm")} UTC")</small>
+        <p role="alert" class="warn">@metricError</p>
     }
-</section>
-<section class="card">
-    <h2>@T("近期事件", "近期事件", "Recent events")</h2>
-    @if (Connection?.State == AgentConnectionState.Offline)
+    else if (points.Length == 0)
     {
-        <div class="heading">
-            <div><strong>@T("Agent 過久未回報", "Agent 过久未上报", "Agent heartbeat overdue")</strong><br />
-                <small>@ConsoleText.Time(Connection.LastHeartbeatAt, "HH:mm") UTC @if (PingReachable) { <text>· @T("Ping 仍可達", "Ping 仍可达", "Ping still reachable")</text> }</small></div>
-            <a class="button" href="@DeviceLink("", "agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a>
-        </div>
+        <p role="status">@T("此時段沒有 CPU 樣本", "此时段没有 CPU 样本", "No CPU samples in this range")</p>
     }
-    else { <small>@T("目前沒有心跳異常", "目前没有心跳异常", "No heartbeat incident reported")</small> }
+    else
+    {
+        @if (trendIncomplete)
+        {
+            <small class="warn" role="status">@T("無法取得完整趨勢，僅顯示可用樣本", "无法获取完整趋势，仅显示可用样本", "Full trend unavailable. Showing available samples only.")</small>
+        }
+        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Cpu" Unit="%" Points="points" ValueColor="#7dbbff" ShowSymbols="false" Height="230px" ShowDataTable="false" />
+    }
+    <div class="heading heartbeat-reading">
+        <small>
+            @if (Connection?.State == AgentConnectionState.Offline)
+            {
+                <strong class="warn">@T("Agent 心跳中斷", "Agent 心跳中断", "Agent heartbeat lost")</strong>
+                @if (PingReachable) { <text> · @T("Ping 仍可達", "Ping 仍可达", "Ping still reachable")</text> }
+            }
+            @if (Connection?.LastHeartbeatAt is DateTimeOffset heartbeat)
+            {
+                <span>@T("最後心跳", "最后心跳", "Last heartbeat") @ConsoleText.Time(heartbeat) UTC</span>
+            }
+            else { <span>@T("無心跳資料", "无心跳数据", "No heartbeat data")</span> }
+        </small>
+        <a href="@DeviceLink("", "agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a>
+    </div>
 </section>
 
 @code {
@@ -72,40 +77,64 @@
     private int minutes = 30;
     private HostMetricThresholdState? cpuThreshold;
     private string CpuTone => cpuThreshold == HostMetricThresholdState.Exceeded ? "warn" : "";
-    private string HeartbeatTone => Connection?.State == AgentConnectionState.Offline ? "warn" : "";
+    private string? metricError;
+    private static string MetricsUnavailable => T("暫時無法讀取主機效能", "暂时无法读取主机性能", "Host performance is temporarily unavailable");
+    private bool trendIncomplete;
     private string? MemoryDetail => capacity is not double total ? null
-        : $"{T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")} · {ConsoleText.Time(memoryAt, "HH:mm")} UTC";
+        : $"{ConsoleText.Number(MemoryPercent, "%")} · {T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")} · {SampleAt(memoryAt)}";
     private string? DiskDetail => diskAt is null ? null : $"{volume} · {SampleAt(diskAt)}";
     private TimeSeriesPoint[] points = [];
     private static string Cpu => T("CPU 使用率", "CPU 使用率", "CPU usage");
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
         memory = capacity = disk = null;
+        memoryAt = diskAt = null;
+        metricError = null;
+        trendIncomplete = false;
         volume = null;
         DateTimeOffset until = Clock.GetUtcNow();
         minutes = int.TryParse(HttpContext.Request.Query["minutes"], out int requested) && Intervals.Contains(requested) ? requested : 30;
         DateTimeOffset from = until.AddMinutes(-minutes);
         CancellationToken token = HttpContext.RequestAborted;
         HostMetricValue[]? samples;
-        try { samples = await Performance.GetPerformanceAsync(Id, from, until, token); }
-        catch (HttpRequestException exception)
+        try
+        {
+            samples = await Performance.GetPerformanceAsync(Id, from, until, token);
+            if (samples is null) metricError = MetricsUnavailable;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException or UnauthorizedAccessException)
         {
             Logger.LogWarning(exception, "Could not read host performance metrics for device {DeviceId}.", Id);
+            metricError = exception is UnauthorizedAccessException or HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized }
+                ? T("沒有權限檢視主機效能", "没有权限查看主机性能", "You cannot view host performance")
+                : MetricsUnavailable;
             samples = null;
         }
         ILookup<AgentMetricKind, HostMetricValue> byKind = (samples ?? []).ToLookup(item => item.Kind);
         IEnumerable<HostMetricValue> cpuSamples = byKind[AgentMetricKind.CpuTotalPercent];
         cpu = cpuSamples.FirstOrDefault();
         cpuThreshold = null;
+        points = [];
         if (cpu is { AgentId: { Version: 7 } } latest)
-        {
-            try { cpuThreshold = (await Host.GetMetricThresholdAsync(Id, latest.AgentId, latest.Kind, latest.Source, latest.Dimension, token))?.State; }
-            catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read CPU threshold status."); }
-        }
-        points = cpu is null ? [] : cpuSamples.Where(item => item.AgentId == cpu.AgentId && item.Source == cpu.Source && item.Dimension == cpu.Dimension)
-            .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
-        if (minutes >= 360 && cpu is { AgentId: { Version: 7 } } series)
+            await Task.WhenAll(ReadThresholdAsync(latest, token), ReadTrendAsync(latest, from, until, token));
+        if (points.Length == 0 && cpu is { } current)
+            points = cpuSamples.Where(item => item.AgentId == current.AgentId && item.Source == current.Source && item.Dimension == current.Dimension)
+                .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
+        ReadUsage(byKind);
+        loading = false;
+    }
+
+    private async Task ReadThresholdAsync(HostMetricValue latest, CancellationToken token)
+    {
+        try { cpuThreshold = (await Host.GetMetricThresholdAsync(Id, latest.AgentId, latest.Kind, latest.Source, latest.Dimension, token))?.State; }
+        catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read CPU threshold status."); }
+    }
+
+    private async Task ReadTrendAsync(HostMetricValue series, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        if (minutes >= 360)
         {
             try
             {
@@ -120,12 +149,18 @@
                     points = Enumerable.Range(0, minutes / bucketMinutes + 1).Select(index => start.AddMinutes(index * bucketMinutes))
                         .Select(at => new TimeSeriesPoint(at, averages.TryGetValue(at, out double value) ? value : null)).ToArray();
                 }
+                else trendIncomplete = true;
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
+                trendIncomplete = true;
                 Logger.LogWarning(exception, "Could not read the full CPU trend.");
             }
         }
+    }
+
+    private void ReadUsage(ILookup<AgentMetricKind, HostMetricValue> byKind)
+    {
         (HostMetricValue Total, double Used)[] ram = Usage(byKind[AgentMetricKind.MemoryTotalBytes], byKind[AgentMetricKind.MemoryAvailableBytes]);
         if (ram.FirstOrDefault() is { Total: { } total, Used: double used })
         {
@@ -142,12 +177,13 @@
         }
     }
 
-    private static string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null
-        : $"{T("最近樣本", "最近样本", "Latest sample")} · {ConsoleText.Time(timestamp, "HH:mm")} UTC";
+    private static string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null : $"{ConsoleText.Time(timestamp)} UTC";
+    private string ThresholdLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+        DeviceLink("/metric-threshold"), "minutes", minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     private static string RangeLabel(int interval) => interval == 30 ? T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes")
         : T($"過去 {interval / 60} 小時", $"过去 {interval / 60} 小时", $"Last {interval / 60} hours");
-    private string DeviceLink(string suffix, string? tab = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab });
+    private string DeviceLink(string suffix, string? tab = null) => InventoryContext.Read(HttpContext.Request.Query).Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab }));
 
     private static (HostMetricValue Total, double Used)[] Usage(IEnumerable<HostMetricValue> totals, IEnumerable<HostMetricValue> available)
     {

@@ -20,18 +20,26 @@ public sealed class NetworkDiagnosticsStore(IDbContextFactory<OperationsDbContex
             !Enum.IsDefined(input.Ping.FailureKind) || !Enum.IsDefined(input.Speed.FailureKind))
             throw new ArgumentException("Invalid scanner observation.");
         await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
-        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        NetworkDiagnostic? row = await db.NetworkDiagnostics.FromSql($"SELECT * FROM [operations].[NetworkDiagnostics] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.BootId}").SingleOrDefaultAsync(token);
-        if (row is null) { row = new NetworkDiagnostic { Id = input.BootId }; db.NetworkDiagnostics.Add(row); }
-        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        row.ObservedAt = now; row.LeaseUntil = now.AddSeconds(120);
-        row.PingSuccessAt = input.Ping.LastSuccess; row.PingFailureAt = input.Ping.LastFailure;
-        row.PingFailures = input.Ping.ConsecutiveFailures; row.PingFailureKind = (short)input.Ping.FailureKind;
-        row.SpeedSuccessAt = input.Speed.LastSuccess; row.SpeedFailureAt = input.Speed.LastFailure;
-        row.SpeedFailures = input.Speed.ConsecutiveFailures; row.SpeedFailureKind = (short)input.Speed.FailureKind;
-        await db.SaveChangesAsync(token);
-        await db.NetworkDiagnostics.Where(x => x.LeaseUntil < now).ExecuteDeleteAsync(token);
-        await tx.CommitAsync(token);
+        // Serialize first reports for the same boot. Readers filter expired leases and retention removes them.
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            MERGE [operations].[NetworkDiagnostics] WITH (HOLDLOCK) AS d
+            USING (VALUES ({input.BootId}, {input.Ping.LastSuccess}, {input.Ping.LastFailure},
+                {input.Ping.ConsecutiveFailures}, {(short)input.Ping.FailureKind}, {input.Speed.LastSuccess},
+                {input.Speed.LastFailure}, {input.Speed.ConsecutiveFailures}, {(short)input.Speed.FailureKind}))
+                AS s(Id, PingSuccessAt, PingFailureAt, PingFailures, PingFailureKind,
+                    SpeedSuccessAt, SpeedFailureAt, SpeedFailures, SpeedFailureKind)
+            ON d.Id = s.Id
+            WHEN MATCHED THEN UPDATE SET ObservedAt = @now, LeaseUntil = DATEADD(second, 120, @now),
+                PingSuccessAt = s.PingSuccessAt, PingFailureAt = s.PingFailureAt,
+                PingFailures = s.PingFailures, PingFailureKind = s.PingFailureKind,
+                SpeedSuccessAt = s.SpeedSuccessAt, SpeedFailureAt = s.SpeedFailureAt,
+                SpeedFailures = s.SpeedFailures, SpeedFailureKind = s.SpeedFailureKind
+            WHEN NOT MATCHED THEN INSERT (Id, ObservedAt, LeaseUntil, PingSuccessAt, PingFailureAt,
+                PingFailures, PingFailureKind, SpeedSuccessAt, SpeedFailureAt, SpeedFailures, SpeedFailureKind)
+            VALUES (s.Id, @now, DATEADD(second, 120, @now), s.PingSuccessAt, s.PingFailureAt,
+                s.PingFailures, s.PingFailureKind, s.SpeedSuccessAt, s.SpeedFailureAt, s.SpeedFailures, s.SpeedFailureKind);
+            """, token);
     }
 
     public async Task<WorkerDiagnosticsInfo> ReadAsync(CancellationToken token)

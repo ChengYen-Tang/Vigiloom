@@ -284,7 +284,7 @@ public sealed class AdvisoryImportTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task WithdrawnAdvisoryWithUpdatedEpssCanResumeAndReconcileWithoutChangingRawDigest() =>
+    public Task WithdrawnAdvisoryWithUpdatedEpssAndCreditsCanResumeAndReconcileWithoutChangingRawDigest() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             Factory contexts = new(new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options);
@@ -301,6 +301,7 @@ public sealed class AdvisoryImportTests(TestContext context)
                 AdvisoryPage page = Page("GHSA-abcd-1234-efgh", "2023-01-03T00:00:00Z", "2023-01-02T00:00:00Z", "same", null, withdrawn);
                 JsonNode data = JsonNode.Parse(page.RawBytes)!;
                 data[0]!["epss"] = new JsonObject { ["percentage"] = score };
+                if (score >= 2) data[0]!["credits"] = new JsonArray(new JsonObject { ["type"] = "reporter" });
                 byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
                 return page with { Records = AdvisoryPageValidator.Validate(bytes), RawBytes = bytes };
             }
@@ -329,6 +330,7 @@ public sealed class AdvisoryImportTests(TestContext context)
     [DataRow(2)]
     [DataRow(3)]
     [DataRow(4)]
+    [DataRow(5)]
     public Task Reconciliation_RequiresMatchingIndependentPass(int variant) =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
@@ -353,10 +355,17 @@ public sealed class AdvisoryImportTests(TestContext context)
                 2 => Page("GHSA-efgh-2345-ijkl", "2023-01-03T00:00:00Z", null, "original", null),
                 3 => Page("GHSA-abcd-1234-efgh", "2023-01-02T00:00:00Z", null, "changed", null),
                 4 => Page("GHSA-abcd-1234-efgh", "2023-01-03T00:00:00Z", null, "changed", null),
+                5 => original with { NextCursor = "additional" },
                 _ => original
             };
             Assert.AreEqual(AdvisoryStageResult.Stored, await store.StageAsync(source.Id, state.Id, state.Version, null, false, check, token));
             state = await ReadAsync(contexts, token);
+            if (variant == 5)
+            {
+                AdvisoryPage extra = Page("GHSA-efgh-2345-ijkl", "2023-01-04T00:00:00Z", null, "added", null, requested: "additional");
+                Assert.AreEqual(AdvisoryStageResult.Stored, await store.StageAsync(source.Id, state.Id, state.Version, "additional", false, extra, token));
+                state = await ReadAsync(contexts, token);
+            }
             Assert.AreEqual(2, state.ReconciliationPhase);
             Assert.AreEqual(AdvisoryStageResult.Stored, await store.StageAsync(source.Id, state.Id, state.Version, null, true, emptyWithdrawn, token));
             state = await ReadAsync(contexts, token);
@@ -364,12 +373,17 @@ public sealed class AdvisoryImportTests(TestContext context)
             Assert.AreEqual(3, state.Phase);
             if (variant != 0)
             {
-                Assert.AreEqual(variant == 1, await store.AcceptNewerReconciliationAsync(source.Id, state.Id, state.Version, token));
+                Assert.AreEqual(variant is 1 or 5, await store.AcceptNewerReconciliationAsync(source.Id, state.Id, state.Version, token));
                 state = await ReadAsync(contexts, token);
-                Assert.AreEqual(variant == 1 ? 3 : 4, state.ReconciliationPhase);
+                Assert.AreEqual(variant is 1 or 5 ? 3 : 4, state.ReconciliationPhase);
             }
             await using SecurityAnalysisDbContext dbCheck = contexts.CreateDbContext();
             Assert.AreEqual(0, await dbCheck.IntelligenceActivations.CountAsync(token));
+            if (variant == 5)
+            {
+                Assert.AreEqual(2, state.RecordCount);
+                Assert.AreEqual(2, await dbCheck.AdvisoryImportEntries.CountAsync(x => !x.Reconciliation, token));
+            }
             if (variant == 1)
             {
                 AdvisoryImportEntry[] entries = await dbCheck.AdvisoryImportEntries.OrderBy(x => x.Reconciliation).ToArrayAsync(token);

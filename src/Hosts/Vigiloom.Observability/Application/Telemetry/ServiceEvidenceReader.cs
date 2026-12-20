@@ -5,7 +5,6 @@ using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Otlp;
 using OtlpLog = OpenTelemetry.Proto.Logs.V1.LogRecord;
-using OtlpSpan = OpenTelemetry.Proto.Trace.V1.Span;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
@@ -16,7 +15,7 @@ public interface IApplicationLogHistory
         int page, byte[]? traceId, CancellationToken token, Guid? instanceId = null);
 }
 
-public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplicationLogHistory remoteLogs,
+public sealed class ServiceEvidenceReader(IApplicationLogHistory remoteLogs,
     IDbContextFactory<ServiceObservabilityDbContext> contexts)
 {
     private static byte[]? ParseTrace(string? traceId)
@@ -70,16 +69,10 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
         DateTimeOffset from, DateTimeOffset to, byte[]? traceId, int take, CancellationToken token, Guid? instanceId)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        // Reports may arrive after the query window. They cannot precede their event by more than five minutes.
-        DateTimeOffset firstReceipt = IncidentEvidenceWorker.FloorMinute(from < DateTimeOffset.UnixEpoch.AddMinutes(5)
-            ? DateTimeOffset.UnixEpoch : from.AddMinutes(-5));
-        IQueryable<IncidentEvidence> serviceEvidence = db.IncidentEvidence.AsNoTracking().Where(x => x.ServiceId == serviceId);
-        if (instanceId.HasValue) serviceEvidence = serviceEvidence.Where(x => x.InstanceId == instanceId || x.Signal == 0);
-        // A missing batch has no event time and may contain late data for the selected range.
-        bool incomplete = await serviceEvidence.AnyAsync(x => x.Signal == 0 && x.Minute >= firstReceipt &&
-            x.Payload == new byte[] { 1 }, token);
+        (IQueryable<IncidentEvidence> serviceEvidence, bool incomplete) =
+            await ArchiveAsync(db, serviceId, from, to, instanceId, token);
         IQueryable<IncidentEvidence> batches = serviceEvidence
-            .Where(x => x.Signal == (byte)DiagnosticSignal.Log && x.Minute >= firstReceipt &&
+            .Where(x => x.Signal == (byte)DiagnosticSignal.Log &&
                 (x.LastLogAt == null || x.LastLogAt >= from && x.FirstLogAt < to))
             .OrderByDescending(x => x.LastLogAt == null).ThenByDescending(x => x.LastLogAt).ThenByDescending(x => x.RowId);
         PriorityQueue<ServiceLogEvidence, (DateTimeOffset Time, long Batch, int Record)> newest = new();
@@ -126,17 +119,24 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
     public static (string Text, bool Truncated) FormatLogBody(byte[] payload) =>
         LogBodyFormatter.Format(OtlpLog.Parser.ParseFrom(payload).Body);
 
-    public async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token, Guid? instanceId = null, string? traceId = null)
+    public Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid serviceId, DateTimeOffset from,
+        DateTimeOffset to, int page, CancellationToken token, Guid? instanceId = null, string? traceId = null) =>
+        TraceEvidenceReader.ReadAsync(contexts, serviceId, from, to, page, ParseTrace(traceId), instanceId, token);
+
+    internal static async Task<(IQueryable<IncidentEvidence> Batches, bool Incomplete)> ArchiveAsync(
+        ServiceObservabilityDbContext db, Guid serviceId, DateTimeOffset from, DateTimeOffset to,
+        Guid? instanceId, CancellationToken token)
     {
-        byte[]? trace = ParseTrace(traceId);
-        TelemetryPage<TelemetrySpan, TelemetryContext> result = await history.TracesAsync(serviceId, from, to, page, trace, token, instanceId);
-        List<ServiceTraceEvidence> items = new(result.Items.Count);
-        foreach (TelemetrySpan? item in result.Items)
-        {
-            OtlpSpan span = OtlpSpan.Parser.ParseFrom(item.Span);
-            items.Add(new(item.StartedAt, item.EndedAt, item.ReceivedAt, item.InstanceId,
-                span.Name, span.Status?.Code.ToString() ?? "Unset", item.TraceId, item.SpanId, item.ParentSpanId));
-        }
-        return new(items, result.HasMore, result.Truncated);
+        // Late arrivals may follow the query window. Ingestion accepts up to five minutes of clock skew.
+        DateTimeOffset firstReceipt = IncidentEvidenceWorker.FloorMinute(from < DateTimeOffset.UnixEpoch.AddMinutes(5)
+            ? DateTimeOffset.UnixEpoch : from.AddMinutes(-5));
+        IQueryable<IncidentEvidence> batches = db.IncidentEvidence.AsNoTracking()
+            .Where(x => x.ServiceId == serviceId && x.Minute >= firstReceipt);
+        if (instanceId.HasValue) batches = batches.Where(x => x.InstanceId == instanceId || x.Signal == 0);
+        // A gap is known only for its receipt minute. Keep the wider range for actual late or skewed records.
+        DateTimeOffset firstMinute = IncidentEvidenceWorker.FloorMinute(from);
+        bool incomplete = await batches.AnyAsync(x => x.Signal == 0 && x.Minute >= firstMinute &&
+            x.Minute < to && x.Payload == new byte[] { 1 }, token);
+        return (batches, incomplete);
     }
 }

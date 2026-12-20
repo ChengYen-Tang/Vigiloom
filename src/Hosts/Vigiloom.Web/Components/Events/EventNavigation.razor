@@ -1,0 +1,14 @@
+@if (Count > 1)
+{
+    <nav class="actions event-navigation" aria-label="@T("本頁事件", "本页事件", "Events on this page")">
+        @if (Index > 0) { <a class="button" href="@Link(Index - 1)">@T("上一筆", "上一条", "Previous event")</a> }
+        <small>@(Index + 1) / @Count</small>
+        @if (Index + 1 < Count) { <a class="button" href="@Link(Index + 1)">@T("下一筆", "下一条", "Next event")</a> }
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public int Index { get; set; }
+    [Parameter, EditorRequired] public int Count { get; set; }
+    [Parameter, EditorRequired] public Func<int, string> Link { get; set; } = default!;
+}

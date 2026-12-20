@@ -5,15 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
     <link rel="stylesheet" href="@Assets["console.css"]" />
+    <link rel="stylesheet" href="@Assets["host-logs.css"]" />
     <ResourcePreloader />
     <ImportMap />
     <HeadOutlet />
 </head>
 <body>
+    <div class="navigation-progress" role="status" hidden>@T("載入中…", "加载中…", "Loading…")</div>
     <Routes />
     <ConnectionNotice />
     <script src="@Assets["_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
     <script src="@Assets["start.js"]"></script>
+    <script type="module" src="@Assets["live.js"]"></script>
 </body>
 </html>

@@ -154,30 +154,12 @@ public sealed class RemoteDeviceManagementTests
                 using (HttpResponseMessage denied = await reader.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
                 using (HttpResponseMessage denied = await anonymous.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
                 string? csrf = (await administrator.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/session/antiforgery", token)).GetProperty("requestToken").GetString();
-                PublicationTemplateItem template;
-                using (HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/admin/publications/templates")
-                    { Content = JsonContent.Create(new CreatePublicationTemplate("Public router template", true, false)) })
-                {
-                    request.Headers.Add("RequestVerificationToken", csrf);
-                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
-                    Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-                    template = (await response.Content.ReadFromJsonAsync<PublicationTemplateItem>(cancellationToken: token))!;
-                }
-                using (HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/admin/publications/templates/{template.Id:D}/default")
-                    { Content = JsonContent.Create(new SetDefaultPublicationTemplate(template.Version)) })
-                {
-                    request.Headers.Add("RequestVerificationToken", csrf);
-                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
-                    Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-                    template = (await response.Content.ReadFromJsonAsync<PublicationTemplateItem>(cancellationToken: token))!;
-                    Assert.IsTrue(template.IsDefault);
-                }
                 System.Text.Json.JsonElement responseBody = await administrator.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/admin/publications/devices/{id:D}", token);
                 Assert.IsFalse(responseBody.TryGetProperty("displayName", out _));
                 PublicationSettings? settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
                 Assert.IsNotNull(settings);
                 using (HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
-                    { Content = JsonContent.Create(new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version)) })
+                    { Content = JsonContent.Create(new PublicationChange(true, PublicationPolicy.BaselineVersion, settings.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
                     using HttpResponseMessage response = await administrator.SendAsync(request, token);
@@ -185,10 +167,9 @@ public sealed class RemoteDeviceManagementTests
                 }
                 settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
                 IPublicationClient serverClient = scope.ServiceProvider.GetRequiredService<IPublicationClient>();
-                Assert.AreEqual(template.Id, (await serverClient.DefaultTemplateAsync(token))?.Id);
                 Assert.AreEqual(settings!.Version, (await serverClient.GetAsync("devices", id, token))?.Version);
                 PublicationSaveResult serverSave = await serverClient.SaveAsync("devices", id,
-                    new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version), token);
+                    new PublicationChange(true, PublicationPolicy.BaselineVersion, settings.Version), token);
                 Assert.AreEqual(PublicationSaveStatus.Updated, serverSave.Status);
                 Assert.AreEqual(settings.Version, serverSave.Settings?.Version);
                 settings = serverSave.Settings;

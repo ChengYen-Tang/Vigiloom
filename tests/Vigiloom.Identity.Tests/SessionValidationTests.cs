@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Identity;
@@ -26,9 +27,18 @@ public sealed class SessionValidationTests
     public Task Validate_UsesCurrentAccountRolesAndSecurityStamp() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
+            int accountReads = 0;
             using WebApplicationFactory<IdentityHost::Program> factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
+            {
                 builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString })));
+                    new Dictionary<string, string?> { ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString }));
+                builder.ConfigureServices(services => services.ConfigureDbContext<IdentityAccessDbContext>(options =>
+                    options.LogTo((eventId, _) => eventId == RelationalEventId.CommandExecuted, data =>
+                    {
+                        if (data is CommandExecutedEventData command && command.Command.CommandText.Contains("[AspNetUsers]", StringComparison.Ordinal))
+                            Interlocked.Increment(ref accountReads);
+                    }), ServiceLifetime.Singleton));
+            });
             await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
             IdentityAccessDbContext db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
             await db.Database.MigrateAsync(token);
@@ -41,16 +51,31 @@ public sealed class SessionValidationTests
             string stamp = await users.GetSecurityStampAsync(account);
             ValidateSessionRequest request = new(account.Id, stamp);
             using HttpClient client = factory.CreateClient();
+            accountReads = 0;
             using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore ?? false);
                 ValidatedSessionResponse? session = await response.Content.ReadFromJsonAsync<ValidatedSessionResponse>(cancellationToken: token);
                 Assert.AreEqual(account.Id, session!.AccountId);
-            Assert.Contains("ReadOnly", session.Roles);
+                Assert.Contains("ReadOnly", session.Roles);
+                Assert.AreEqual(1, accountReads);
             }
+            Assert.IsTrue((await users.SetLockoutEnabledAsync(account, true)).Succeeded);
+            Assert.IsTrue((await users.SetLockoutEndDateAsync(account, DateTimeOffset.UtcNow.AddMinutes(5))).Succeeded);
+            using (HttpResponseMessage locked = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, locked.StatusCode);
+            accountReads = 0;
+            using (HttpResponseMessage cookie = await client.PostAsJsonAsync("/internal/identity/cookies/validate", request, token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, cookie.StatusCode);
+                Assert.AreEqual(1, accountReads);
+            }
+            Assert.IsTrue((await users.SetLockoutEndDateAsync(account, null)).Succeeded);
             Assert.IsTrue((await users.UpdateSecurityStampAsync(account)).Succeeded);
             using HttpResponseMessage revoked = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
+            using HttpResponseMessage revokedCookie = await client.PostAsJsonAsync("/internal/identity/cookies/validate", request, token);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, revokedCookie.StatusCode);
         }, TestContext.CancellationToken);
 }

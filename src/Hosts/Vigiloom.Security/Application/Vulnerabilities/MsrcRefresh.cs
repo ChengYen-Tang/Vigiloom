@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
@@ -48,7 +49,7 @@ public sealed class MsrcRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
         IntelligenceSource? source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'msrc-cvrf'").SingleOrDefaultAsync(token);
         if (source is null)
         {
-            source = new IntelligenceSource { Key = MsrcSnapshotStage.SourceKey, Enabled = true, MaximumBytes = 512 * 1024 * 1024, MaximumRecords = 100000 };
+            source = new IntelligenceSource { Key = MsrcSnapshotStage.SourceKey, Enabled = true, MaximumBytes = 512 * 1024 * 1024, MaximumRecords = IntelligencePolicyLimits.MsrcMaximumRecords };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
         }

@@ -34,7 +34,10 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.Property(x => x.User).HasMaxLength(256);
         host.Property(x => x.Process).HasMaxLength(256);
         host.HasIndex(x => new { x.AgentId, x.MessageId }).IsUnique();
-        host.HasIndex(x => new { x.ReceivedAt, x.RowId });
+        // Facets use log metadata only. Keep the event body out of the range scan.
+        host.HasIndex(x => new { x.ReceivedAt, x.RowId })
+            .IncludeProperties(x => new { x.SourceKind, x.Channel, x.Provider, x.SourceId, x.SourceName, x.Level, x.EventId })
+            .UseDataCompression(DataCompressionType.Page);
         host.HasIndex(x => new { x.AgentId, x.ReceivedAt, x.RowId });
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.ReceivedAt, x.RowId });
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.OccurredAt, x.RowId });

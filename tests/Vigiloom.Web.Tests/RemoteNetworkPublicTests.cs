@@ -30,8 +30,7 @@ public sealed class RemoteNetworkPublicTests(TestContext context)
         Guid id = Guid.CreateVersion7();
         bool visible = true;
         bool revokeDuringRead = false;
-        PublishedDevicePolicy policy = new(id, "Public device", "private.example", true, true, true,
-            DateTimeOffset.UtcNow.AddDays(-1), 1, DateTimeOffset.UtcNow.AddDays(-1), "version", "template");
+        PublishedDevicePolicy policy = new(id, "Public device", "private.example", true, DateTimeOffset.UtcNow.AddDays(-1), "version");
         using HttpClient resource = new(new Handler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/devices", StringComparison.Ordinal))
@@ -62,8 +61,7 @@ public sealed class RemoteNetworkPublicTests(TestContext context)
     public async Task AnonymousDeviceResponseContainsOnlyPublicFields()
     {
         Guid id = Guid.CreateVersion7();
-        PublishedDevicePolicy policy = new(id, "Public device", "10.8.7.6", true, true, true,
-            DateTimeOffset.UtcNow.AddDays(-1), 1, DateTimeOffset.UtcNow.AddDays(-1), "version", "template");
+        PublishedDevicePolicy policy = new(id, "Public device", "10.8.7.6", true, DateTimeOffset.UtcNow.AddDays(-1), "version");
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Resources:Url", "http://resources");

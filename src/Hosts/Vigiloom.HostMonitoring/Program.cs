@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
@@ -34,6 +35,7 @@ builder.Services.AddOpenApi(options =>
 builder.AddVigiloomSelfTelemetry("Vigiloom.Host");
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<HostMonitoringDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
+builder.Services.AddSingleton<AgentForwarding>();
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -128,7 +130,17 @@ builder.Services.AddHttpClient<IRecordedAgentTargetReader, RecordedAgentTargets>
     string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-ISignalRServerBuilder? signalR = builder.Services.AddSignalR();
+builder.Services.AddMemoryCache();
+if (builder.Configuration.GetConnectionString("Garnet") is { Length: > 0 } cacheAddress)
+    builder.Services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+    {
+        StackExchange.Redis.ConfigurationOptions options = StackExchange.Redis.ConfigurationOptions.Parse(cacheAddress);
+        options.AbortOnConnectFail = false;
+        return StackExchange.Redis.ConnectionMultiplexer.Connect(options);
+    });
+builder.Services.AddSingleton<LogChannelCache>();
+ISignalRServerBuilder signalR = builder.Services.AddSignalR()
+    .AddHubOptions<AgentChannel>(options => options.MaximumReceiveMessageSize = AgentHeartbeatEndpoint.HubMessageBytes);
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
 bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
@@ -154,6 +166,7 @@ if (rabbitEnabled || temporalEnabled)
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
     builder.Services.AddHostedService<WorkDispatcher>();
 }
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
@@ -163,8 +176,10 @@ app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest 
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
+app.SeparateAgentChannelDuration();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseRateLimiter();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/channel") ||
     context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||
@@ -185,7 +200,8 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/ch
     context.Request.Path.StartsWithSegments("/api/v1/agent/settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/metric-settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/log-settings"), agent => agent.UseMiddleware<AgentAccess>());
-app.MapHub<AgentChannel>("/api/v1/agent/channel");
+app.MapHub<AgentChannel>("/api/v1/agent/channel", options =>
+    options.ApplicationMaxBufferSize = AgentHeartbeatEndpoint.HubMessageBytes);
 app.MapGet("/api/v1/agent/identity", (HttpContext context) =>
 {
     RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;

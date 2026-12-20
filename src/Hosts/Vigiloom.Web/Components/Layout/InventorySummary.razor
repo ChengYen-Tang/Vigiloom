@@ -1,0 +1,53 @@
+@if (Section is { Unavailable: false, Total: > 0, Healthy: int healthy, Affected: int affected })
+{
+    int waiting = Math.Max(0, Section.Attention - affected);
+    int inactive = Math.Max(0, Section.Total - healthy - affected - waiting);
+    <section class="card directory-summary">
+        <div class="distribution-key">
+            @Choice(null, T("全部", "全部", "All"), Section.Total, "")
+            @Choice(Applications ? "Healthy" : "Reachable", Applications ? T("正常", "正常", "Healthy") : T("可達", "可达", "Reachable"), healthy, "good")
+            @Choice(Applications ? "Affected" : "Unreachable", Applications ? AffectedLabel : T("離線", "离线", "Offline"), affected, "bad")
+            @if (waiting > 0 || Filter == "Unknown")
+            {
+                @Choice("Unknown", Applications ? T("等待資料", "等待数据", "Waiting for data") : T("無資料", "无数据", "No data"), waiting, "muted")
+            }
+            @if (Applications && (inactive > 0 || Filter == "Inactive"))
+            {
+                @Choice("Inactive", InactiveLabel, inactive, "muted")
+            }
+            else if (inactive > 0)
+            {
+                <span class="muted">@InactiveLabel <strong>@inactive</strong></span>
+            }
+            @if (Agents is not null)
+            {
+                <span class="agent-count">@T("已註冊 Agent", "已注册 Agent", "Registered Agents") <strong>@(Agents.Unavailable ? "—" : Agents.Total.ToString())</strong></span>
+            }
+        </div>
+        <div class="segments" aria-hidden="true">
+            <span class="mint" style="flex:@healthy"></span>
+            <span class="coral" style="flex:@affected"></span>
+            <span style="flex:@(waiting + inactive)"></span>
+        </div>
+    </section>
+}
+else if (Section.Unavailable)
+{
+    <p class="muted" role="status">@T("暫時無法取得狀態分布", "暂时无法获取状态分布", "Status breakdown unavailable")</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceSection Section { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string?, string> Link { get; set; } = default!;
+    [Parameter] public string? Filter { get; set; }
+    [Parameter] public WorkspaceSection? Agents { get; set; }
+    [Parameter] public bool Applications { get; set; }
+    internal static string AffectedLabel => T("異常或警告", "异常或警告", "Unhealthy or degraded");
+    internal static string InactiveLabel => T("未監控", "未监控", "Inactive");
+
+    private RenderFragment Choice(string? value, string label, int count, string tone) => @<a
+        href="@Link(value)" aria-current="@(Filter == value ? "true" : null)" class="@(count == 0 ? "muted" : tone)">
+        @label <strong>@count</strong>
+        @if (value is not null && !Applications) { <small>@($"{100d * count / Section.Total:0.##}%")</small> }
+    </a>;
+}

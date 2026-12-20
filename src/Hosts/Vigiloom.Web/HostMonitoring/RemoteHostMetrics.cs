@@ -17,12 +17,12 @@ internal sealed class RemoteHostMetrics(HttpClient client, ILogger<RemoteHostMet
         // An older Host service exposes only the individual pages during a rolling update.
         HostMetricPage?[] pages = await Task.WhenAll(Read(AgentMetricKind.CpuTotalPercent), Read(AgentMetricKind.MemoryTotalBytes),
             Read(AgentMetricKind.MemoryAvailableBytes), Read(AgentMetricKind.VolumeTotalBytes), Read(AgentMetricKind.VolumeAvailableBytes));
-        return pages.SelectMany(page => page?.Items ?? []).ToArray();
+        return pages.All(page => page is null) ? null : pages.SelectMany(page => page?.Items ?? []).ToArray();
 
         async Task<HostMetricPage?> Read(AgentMetricKind kind)
         {
             try { return await GetAsync(deviceId, from, until, null, kind, token); }
-            catch (HttpRequestException exception)
+            catch (HttpRequestException exception) when (exception.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
             {
                 logger.LogWarning(exception, "Could not read host metric {MetricKind} for device {DeviceId}.", kind, deviceId);
                 return null;

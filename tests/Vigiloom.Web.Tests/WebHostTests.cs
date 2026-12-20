@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,12 +18,41 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Contracts.Publishing;
+using Vigiloom.Contracts.Workspace;
+using Vigiloom.Infrastructure.Authentication;
+using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Tests;
 
 [TestClass]
 public sealed class WebHostTests(TestContext testContext)
 {
+    [TestMethod]
+    public async Task RetainedCircuit_StopsBothSessionChecksWhenHostShutsDown()
+    {
+        await using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        await using AsyncServiceScope circuit = factory.Services.CreateAsyncScope();
+        IWorkspaceIdentityClient account = circuit.ServiceProvider.GetRequiredService<IWorkspaceIdentityClient>();
+        IdentityRevalidatingAuthenticationStateProvider provider =
+            (IdentityRevalidatingAuthenticationStateProvider)circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        ClaimsPrincipal user = new(new ClaimsIdentity([new Claim(SessionLifetime.ExpirationClaim,
+            DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture))], "test"));
+        TaskCompletionSource<AuthenticationState> snapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.SetAuthenticationState(snapshot.Task);
+        Assert.IsFalse(account.Stopping.IsCancellationRequested);
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(account.Stopping, testContext.CancellationToken);
+        Task<WorkspaceIdentity?> refresh = account.GetAsync(lifetime.Token);
+        Assert.IsFalse(refresh.IsCompleted);
+
+        // Keep the circuit alive past shutdown, as happens when a disconnected tab can reconnect.
+        await factory.DisposeAsync();
+        Assert.IsTrue(account.Stopping.IsCancellationRequested);
+        snapshot.SetResult(new AuthenticationState(user));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => refresh);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => account.GetAsync(testContext.CancellationToken));
+        Assert.IsFalse(await provider.RevalidateAsync(user, testContext.CancellationToken));
+    }
+
     [TestMethod]
     public async Task PublicStaticAssets_DoNotRevalidateAnAuthenticatedCookie()
     {
@@ -105,9 +135,11 @@ public sealed class WebHostTests(TestContext testContext)
     }
 
     [TestMethod]
-    public async Task Home_ShowsAnonymousMonitoringProjectionDuringPrerender()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Home_ShowsAnonymousMonitoringProjectionDuringPrerender(bool hasPeriods)
     {
-        EmptyPublishedDirectory published = new();
+        PublishedDirectory published = new(hasPeriods);
         using WebApplicationFactory<Program> original = CreateFactory("Development");
         using WebApplicationFactory<Program> factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -124,8 +156,24 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.Contains("監控總覽", html);
         Assert.Contains("/account/login?ReturnUrl=%2F", html);
         Assert.DoesNotContain("平台管理", html);
-        Assert.Contains("<!--Blazor:", html);
-        Assert.Contains("\"type\":\"auto\"", html);
+        Assert.Contains("navigation-select group-filter", html);
+        Assert.Contains("overview-trend", html);
+        Assert.Contains("overview-resources", html);
+        Assert.Contains("最新變化", html);
+        Assert.Contains("網路測速", html);
+        Assert.DoesNotContain("overview-all-events", html);
+        if (hasPeriods)
+        {
+            Assert.Contains("服務正常", html);
+            Assert.Contains("1 / 1", html);
+            Assert.Contains("<!--Blazor:", html);
+            Assert.Contains("\"type\":\"auto\"", html);
+        }
+        else
+        {
+            Assert.Contains("目前沒有可見的監控對象", html);
+            Assert.DoesNotContain("0 / 0", html);
+        }
         Assert.AreEqual(0, published.IndividualReads);
     }
 
@@ -353,8 +401,9 @@ public sealed class WebHostTests(TestContext testContext)
         }
     }
 
-    private sealed class EmptyPublishedDirectory : IPublicStatusClient
+    private sealed class PublishedDirectory(bool hasPeriods) : IPublicStatusClient
     {
+        private readonly Guid serviceId = Guid.CreateVersion7();
         private int calls;
         public int IndividualReads => Volatile.Read(ref calls);
         private Task<T> Unexpected<T>()
@@ -369,10 +418,13 @@ public sealed class WebHostTests(TestContext testContext)
             Task.FromResult(new PublicPage<PublicDevice>([], page, false));
         public Task<PublicDevice?> DeviceAsync(Guid id, CancellationToken token) => Unexpected<PublicDevice?>();
         public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken token) =>
-            Task.FromResult(new PublicPage<PublicService>([], page, false));
+            Task.FromResult(new PublicPage<PublicService>(hasPeriods ? [new(serviceId, "Public API", "Healthy") { HasPublicPeriods = true }] : [], page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken token) => Unexpected<PublicService?>();
         public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicDeviceHistory?>();
         public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHistory?>();
-        public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHealthPeriods?>();
+        public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+            hasPeriods && id == serviceId
+                ? Task.FromResult<PublicServiceHealthPeriods?>(new([new(from, to, "Healthy", false)], to))
+                : Unexpected<PublicServiceHealthPeriods?>();
     }
 }

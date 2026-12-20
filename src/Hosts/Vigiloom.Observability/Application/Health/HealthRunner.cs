@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Domain.Health;
 using Vigiloom.Observability.Persistence;
 
@@ -8,7 +9,7 @@ namespace Vigiloom.Observability.Application.Health;
 
 /// <summary>Runs a bounded group of centrally leased application health checks.</summary>
 public sealed class HealthRunner(IDbContextFactory<ServiceObservabilityDbContext> contexts, TimeProvider clock,
-    IEnumerable<IHealthTransitionSink>? transitionSinks = null) : IDisposable
+    IEnumerable<IHealthTransitionSink>? transitionSinks = null, ChangeSignals? changes = null) : IDisposable
 {
     private const int Concurrency = 16;
     private readonly HealthStore store = new(contexts, transitionSinks);
@@ -59,6 +60,7 @@ public sealed class HealthRunner(IDbContextFactory<ServiceObservabilityDbContext
                 };
                 if (!await store.CommitAsync(work, network, kind, observedAt, cancellationToken))
                     await store.DeferAsync(lease, 5, cancellationToken);
+                else changes?.Mark(ChangeArea.Application);
             });
     }
 

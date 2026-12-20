@@ -2,22 +2,36 @@
 {
     <div inert>
         <ErrorBoundary>
-            <ChildContent>@Background</ChildContent>
+            <ChildContent>
+                @if (StreamingPanel.CanStream(HttpContext))
+                {
+                    <StreamingPanel>@Background</StreamingPanel>
+                }
+                else { @Background }
+            </ChildContent>
             <ErrorContent><main class="page"><p>@T("暫時無法顯示背景頁面", "暂时无法显示背景页面", "The background page is temporarily unavailable")</p></main></ErrorContent>
         </ErrorBoundary>
     </div>
 }
-<dialog class="card workspace-dialog @Size" aria-label="@Title" data-workspace-dialog>
-    <a class="button workspace-dialog-close" href="@CloseUrl" data-enhance-nav="false" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
+<dialog class="card workspace-dialog @Size" aria-label="@(TitleId is null ? Title : null)" aria-labelledby="@TitleId" data-workspace-dialog>
+    <a class="button workspace-dialog-close" href="@CloseUrl" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
+    <div class="navigation-progress" role="status" hidden>@T("載入中…", "加载中…", "Loading…")</div>
     <div class="workspace-dialog-body">
+        @if (TitleId is not null)
+        {
+            <div class="heading workspace-dialog-heading"><h2 id="@TitleId">@Title</h2></div>
+        }
         @ChildContent
     </div>
+    <LiveNotice />
 </dialog>
 
 @code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public string CloseUrl { get; set; } = "/";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
     [Parameter] public RenderFragment? Background { get; set; }
+    [Parameter] public string? TitleId { get; set; }
     [Parameter] public string? Size { get; set; }
 }

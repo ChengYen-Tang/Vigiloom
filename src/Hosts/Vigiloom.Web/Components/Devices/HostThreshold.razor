@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<HostDialog Id="Id" Tab="performance" Title="@Title">
+<HostDialog Id="Id" Tab="performance" Title="@Title" CloseUrl="@Back">
     <div><small><a href="@Back">@T("主機效能", "主机性能", "Host performance")</a></small><h1>@Title</h1></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
@@ -42,7 +42,9 @@
     private HostMetricValue? sample;
     private string? message;
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    private string Back => HostDialog.Back(Id, "performance", Group);
+    private string Back => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+        HostDialog.Back(HttpContext.Request.Query, Id, "performance", Group),
+        new Dictionary<string, string?> { ["minutes"] = HttpContext.Request.Query["minutes"].FirstOrDefault() });
     private static string Title => T("CPU 效能閾值", "CPU 性能阈值", "CPU threshold");
 
     protected override async Task OnParametersSetAsync()

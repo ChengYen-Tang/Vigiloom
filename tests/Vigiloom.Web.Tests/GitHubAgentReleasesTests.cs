@@ -21,7 +21,10 @@ public sealed class GitHubAgentReleasesTests
         Assert.IsFalse(page.Items[0].Preview);
         Assert.AreEqual("1.1.0-preview.1", page.Items[1].Version);
         Assert.IsTrue(page.Items[1].Preview);
-        Contracts.Agent.AgentReleaseAsset asset = page.Items[0].Assets.Single();
+        Assert.HasCount(2, page.Items[0].Assets);
+        Contracts.Agent.AgentReleaseAsset asset = page.Items[0].Assets.First();
+        Assert.AreEqual("win-x64-compat", page.Items[0].Assets.Last().RuntimeIdentifier);
+        Assert.AreEqual("vigiloom-agent-linux-x64-compat.tar.gz", GitHubAgentReleases.InstallerName("linux-x64-compat"));
         Assert.AreEqual("win-x64", asset.RuntimeIdentifier);
         Assert.AreEqual(new string('a', 64), asset.Sha256);
     }
@@ -32,7 +35,10 @@ public sealed class GitHubAgentReleasesTests
         {
             Assert.AreEqual("/repos/ChengYen-Tang/Vigiloom/releases?per_page=100&page=1", request.RequestUri!.PathAndQuery);
             const string json = """
-                [{"tag_name":"agent-v1.0.0","draft":false,"prerelease":false,"assets":[{"name":"agent-win-x64.zip","id":42,"size":1024,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]},
+                [{"tag_name":"agent-v1.0.0","draft":false,"prerelease":false,"assets":[
+                 {"name":"agent-win-x64.zip","id":42,"size":1024,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                 {"name":"agent-win-x64-compat.zip","id":43,"size":1024,"digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+                 {"name":"agent-win-x64-other.zip","id":44,"size":1024,"digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}]},
                  {"tag_name":"agent-v1.1.0-preview.1","draft":false,"prerelease":true},
                  {"tag_name":"server-v1.0.0","draft":false,"prerelease":false},
                  {"tag_name":"agent-v2.0.0","draft":true,"prerelease":true}]

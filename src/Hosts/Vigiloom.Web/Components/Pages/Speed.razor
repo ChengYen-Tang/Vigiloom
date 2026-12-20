@@ -1,72 +1,125 @@
 @page "/speed-tests"
 @page "/speed"
 @page "/speed-tests/{RunId:guid}"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using Vigiloom.Contracts.SpeedTests
 @using Vigiloom.Web.Client.Components
 @inject ISpeedHistoryClient SpeedHistory
+@inject ILogger<Speed> Logger
 @inject TimeProvider Clock
 @inject ISpeedCancellation Cancellation
 @inject NavigationManager Navigation
 
 @if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
-<main class="page">
+<main class="page speed-workspace">
     <div class="heading">
         <div><small>@T("平台／中央測速位置", "平台／中央测速位置", "Platform / Central probe")</small><h1>@Title</h1></div>
         <div class="actions">
-            <details class="navigation-select">
-                <summary>@HoursLabel(Hours)</summary>
-                <nav>@foreach (int choice in Ranges) { <a href="@($"/speed-tests?hours={choice}")">@HoursLabel(choice)</a> }</nav>
-            </details>
+            <nav class="tabs" aria-label="@T("時間範圍", "时间范围", "Time range")">
+                @foreach (int choice in Ranges)
+                {
+                    <a href="@($"/speed-tests?hours={choice}")" aria-current="@(choice == Range ? "page" : null)">@HoursLabel(choice)</a>
+                }
+            </nav>
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@($"/settings/speed?hours={Range}&page={PageNumber ?? 1}")">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
         </div>
     </div>
-    @if (result is { } history)
+    @if (failed) { <p role="alert">@T("暫時無法取得測速紀錄", "暂时无法获取测速记录", "Speed test history is temporarily unavailable")</p> }
+    else if (result is null) { <LoadingPanel /> }
+    else if (result is { } history)
     {
+        SpeedRunSummary? recent = history.TrendTruncated ? history.LatestSuccessfulRun : history.Trend.LastOrDefault(HasMeasurement);
+        string measuredAt = ConsoleText.Time(recent?.CompletedAt ?? recent?.RequestedAt);
+        if (recent?.State == SpeedTestState.Partial) measuredAt += $" · {ResultLabel(recent.State)}";
         <div class="cards">
-            <StatCard Title="@Download" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.DownloadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" />
-            <StatCard Title="@Upload" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.UploadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" Tone="blue" />
-            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.LatencyMilliseconds, "ms")" Tone="good" Detail="Speedtest.net" />
-            <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+            <StatCard Title="@Download" Value="@ConsoleText.Number(recent?.DownloadMbps, "Mbps")" Detail="@measuredAt" />
+            <StatCard Title="@Upload" Value="@ConsoleText.Number(recent?.UploadMbps, "Mbps")" Detail="@measuredAt" Tone="blue" />
+            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(recent?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
+            @if (CanReadDetails)
+            {
+                <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+            }
         </div>
         <section class="card">
-            <h2>@TrendTitle</h2>
-            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps" ValueLabel="@Download" ComparisonLabel="@Upload" ShowDataTable="false" />
+            <div class="heading">
+                <h2>@TrendTitle</h2>
+                @if (CanReadDetails && history.LatestSuccessfulRun is { } latest)
+                {
+                    <a href="@Link(history.Page, latest.Id)">@T("查看最近一次成功測速", "查看最近一次成功测速", "View last successful test")</a>
+                }
+            </div>
+            @if (history.TrendTruncated)
+            {
+                <small>@T("趨勢圖只顯示部分紀錄", "趋势图仅显示部分记录", "The chart shows a subset of runs")</small>
+            }
+            @if (history.Trend.Count > 0)
+            {
+                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps" ValueLabel="@Download" ComparisonLabel="@Upload" ShowDataTable="false" />
+            }
+            else { <p class="muted">@T("此期間沒有趨勢資料", "此期间没有趋势数据", "No trend data for this period")</p> }
         </section>
         <section class="card">
-            <h2>@T("測速紀錄", "测速记录", "Speed test history")</h2>
-            <div class="table">
-                <table>
-                    <thead><tr><th>UTC</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
-                    <tbody>
-                    @foreach (SpeedRunSummary run in history.Items)
-                    {
-                        <tr @key="run.Id">
-                            <td>@ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt)</td>
-                            <td>@ConsoleText.Number(run.DownloadMbps)</td><td>@ConsoleText.Number(run.UploadMbps)</td>
-                            <td><span class="badge @(run.State is SpeedTestState.Success ? "good" : "warn")">@ResultLabel(run.State)</span></td>
-                            <td><a class="button" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+            <div class="heading">
+                <h2 id="run-history" tabindex="-1">@T("測速紀錄", "测速记录", "Speed test history")</h2>
+                @if (history.Total > 0) { <small>@T($"共 {history.Total} 筆", $"共 {history.Total} 条", $"{history.Total} total")</small> }
             </div>
-            @if (history.Items.Count == 0) { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
-            <nav class="actions" aria-label="Pagination">
-                @if (history.Page > 1) { <a class="button" href="@Link(history.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@Link(history.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
+            @if (history.Items.Count > 0)
+            {
+                <div class="table run-history">
+                    <table>
+                        <thead><tr><th>@T("時間", "时间", "Time")</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th>
+                            @if (CanReadDetails) { <th>@T("明細", "明细", "Details")</th> }
+                        </tr></thead>
+                        <tbody>
+                        @foreach (SpeedRunSummary run in history.Items)
+                        {
+                            <tr @key="run.Id">
+                                <td>
+                                    @ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt) UTC
+                                    @if (run.LatencyMilliseconds is double latency) { <small class="run-latency">Ping @ConsoleText.Number(latency, "ms")</small> }
+                                </td>
+                                <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
+                                <td data-label="@Upload (Mbps)">@ConsoleText.Number(run.UploadMbps)</td>
+                                <td><span class="badge @ResultTone(run.State)">@ResultLabel(run.State)</span></td>
+                                @if (CanReadDetails)
+                                {
+                                    <td><a class="button" id="run-@run.Id" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                                }
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
+            @if (history.Page > 1 || history.Total > history.PageSize)
+            {
+                <nav class="actions" aria-label="@T("測速紀錄分頁", "测速记录分页", "Speed test history pages")">
+                    @if (history.Page > 1) { <a class="button" href="@(Link(history.Page - 1) + "#run-history")">@T("上一頁", "上一页", "Previous")</a> }
+                    <small>@T($"第 {history.Page} 頁", $"第 {history.Page} 页", $"Page {history.Page}")</small>
+                    @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@(Link(history.Page + 1) + "#run-history")">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
         </section>
         @if (details is { } selected)
         {
-            <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="speed-run">
-                <div class="heading"><h2 id="speed-run">@ConsoleText.Time(selected.Summary.RequestedAt) · @T("測速明細", "测速明细", "Run details")</h2><a class="button" href="@Link(history.Page)">@T("關閉", "关闭", "Close")</a></div>
+            string returnUrl = Link(history.Page);
+            if (history.Items.Any(item => item.Id == selected.Summary.Id)) returnUrl += $"#run-{selected.Summary.Id:D}";
+            <WorkspaceDialog TitleId="speed-run" Title="@T("測速明細", "测速明细", "Run details")" CloseUrl="@returnUrl">
+                <div class="heading">
+                    <span class="badge @ResultTone(selected.Summary.State)">@ResultLabel(selected.Summary.State)</span>
+                    <small>@ConsoleText.Time(selected.Summary.RequestedAt) UTC</small>
+                </div>
+                @if (selected.Summary.State == SpeedTestState.Partial)
+                {
+                    <p class="warn">@PartialReason(selected.DiagnosticCode)@T("，趨勢圖保留已測得的數值，僅供參考。", "，趋势图保留已测得的数值，仅供参考。", ". Available readings are included in the chart for reference.")</p>
+                }
                 <div class="cards">
                     <StatCard Title="@Download" Value="@ConsoleText.Number(selected.Summary.DownloadMbps, "Mbps")" />
                     <StatCard Title="@Upload" Value="@ConsoleText.Number(selected.Summary.UploadMbps, "Mbps")" Tone="blue" />
                     <StatCard Title="Ping" Value="@ConsoleText.Number(selected.Summary.LatencyMilliseconds, "ms")" />
                 </div>
-                <div class="actions"><span>@ResultLabel(selected.Summary.State)</span><small>@selected.Provider · @selected.Summary.Server · @selected.Isp</small></div>
+                <small>@string.Join(" · ", new[] { selected.Provider, selected.Summary.Server, selected.Isp }.Where(value => !string.IsNullOrWhiteSpace(value)))</small>
                 @if (selected.Latitude is double latitude && selected.Longitude is double longitude)
                 {
                     <small>@T("測速伺服器座標", "测速服务器坐标", "Server coordinates") · @latitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture), @longitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)</small>
@@ -82,9 +135,9 @@
                         </form>
                     </AuthorizeView>
                 }
-            </section></div>
+            </WorkspaceDialog>
         }
-        else if (Run.HasValue || RunId.HasValue)
+        else if (CanReadDetails && !IsDialogBackground && (Run.HasValue || RunId.HasValue))
         {
             <p class="card" role="status">@T("找不到這筆測速紀錄", "找不到这笔测速记录", "Speed test not found")</p>
         }
@@ -100,25 +153,58 @@
     [SupplyParameterFromQuery] private Guid? Run { get; set; }
     private static readonly int[] Ranges = [24, 168, 720];
     private SpeedHistoryPage? result;
+    private bool failed;
     private SpeedRunDetails? details;
     private string? cancelError;
     private TimeSeriesPoint[] points = [];
+    private static string PartialReason(string? code) => code switch
+    {
+        "phase_timeout" => T("部分測速階段逾時", "部分测速阶段超时", "A measurement phase timed out"),
+        "short_sample" => T("取樣時間不足", "采样时间不足", "The sampling period was too short"),
+        "provider_error" => T("測速服務發生錯誤", "测速服务发生错误", "The speed test service encountered an error"),
+        _ => T("測速未完成", "测速未完成", "The measurement was incomplete")
+    };
+
     private static string Title => T("網路測速", "网络测速", "Network speed");
     private static string Download => T("下載", "下载", "Download");
     private static string Upload => T("上傳", "上传", "Upload");
     private static string TrendTitle => T("上下傳趨勢", "上下传趋势", "Upload and download trends");
     private int Range => Hours is int hours && Ranges.Contains(hours) ? hours : 24;
+    private bool CanReadDetails => HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+
+    private static bool HasMeasurement(SpeedRunSummary run) =>
+        run.State is SpeedTestState.Success or SpeedTestState.Partial &&
+        (run.DownloadMbps.HasValue || run.UploadMbps.HasValue);
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
+        try { await ReadAsync(token); }
+        catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or OperationCanceledException)
+        {
+            Logger.LogWarning(error, "Could not load speed test history.");
+            failed = true;
+        }
+    }
+
+    private async Task ReadAsync(CancellationToken token)
+    {
         DateTimeOffset until = Clock.GetUtcNow();
-        result = await SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
-        points = result.Trend.OrderBy(item => item.CompletedAt ?? item.RequestedAt).Select(item => new TimeSeriesPoint(
-            item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
-            item.State == SpeedTestState.Success ? item.DownloadMbps : null,
-            item.State == SpeedTestState.Success ? item.UploadMbps : null)).ToArray();
-        details = (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
+        Task<SpeedHistoryPage> history = SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
+        details = null;
+        if (CanReadDetails && !IsDialogBackground && (Run ?? RunId) is Guid id)
+        {
+            Task<SpeedRunDetails?> selection = SpeedHistory.GetAsync(id, token);
+            await Task.WhenAll(history, selection);
+            details = await selection;
+        }
+        result = await history;
+        points = result.Trend.OrderBy(item => item.CompletedAt ?? item.StartedAt ?? item.RequestedAt).Select(item =>
+        {
+            bool measured = HasMeasurement(item);
+            return new TimeSeriesPoint(item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
+                measured ? item.DownloadMbps : null, measured ? item.UploadMbps : null);
+        }).ToArray();
     }
 
     private async Task CancelAsync()
@@ -143,8 +229,19 @@
         720 => T("過去 30 天", "过去 30 天", "Last 30 days"),
         _ => T("過去 24 小時", "过去 24 小时", "Last 24 hours")
     };
+    private static string ResultTone(SpeedTestState state) => state switch
+    {
+        SpeedTestState.Success => "good",
+        SpeedTestState.Failed or SpeedTestState.TimedOut or SpeedTestState.NoServer or SpeedTestState.Unavailable => "bad",
+        _ => "warn"
+    };
     private static string ResultLabel(SpeedTestState state) => state switch
     {
+        SpeedTestState.Queued => T("排隊中", "排队中", "Queued"),
+        SpeedTestState.Running => T("測速中", "测速中", "Running"),
+        SpeedTestState.BudgetExceeded => T("已達流量上限", "已达流量上限", "Data limit reached"),
+        SpeedTestState.Interrupted => T("已中斷", "已中断", "Interrupted"),
+        SpeedTestState.Unavailable => T("無法使用", "不可用", "Unavailable"),
         SpeedTestState.Success => T("已完成", "已完成", "Completed"),
         SpeedTestState.Partial => T("部分結果", "部分结果", "Partial"),
         SpeedTestState.Failed => T("失敗", "失败", "Failed"),

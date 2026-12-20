@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Vigiloom.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Infrastructure.Persistence;
@@ -13,7 +14,10 @@ public sealed class InventoryStageWriter : IInventoryStageWriter
     private readonly InventoryPublicationGate gate;
     private readonly IDetectionTimelineWriter? timeline;
 
-    public InventoryStageWriter(IDetectionTimelineWriter? timeline = null) : this(InventoryPublicationGate.Shared, timeline) { }
+    private readonly EventOutbox? events;
+
+    public InventoryStageWriter(IDetectionTimelineWriter? timeline = null, EventOutbox? events = null)
+        : this(InventoryPublicationGate.Shared, timeline) => this.events = events;
     internal InventoryStageWriter(InventoryPublicationGate gate, IDetectionTimelineWriter? timeline = null)
     { this.gate = gate; this.timeline = timeline; }
 
@@ -39,7 +43,7 @@ public sealed class InventoryStageWriter : IInventoryStageWriter
             // The final chunk can materialize two full snapshots; avoid multiplying that
             // memory cost by the much larger general Agent request concurrency limit.
             if (!gate.TryEnter()) return InventoryStageResult.CapacityExceeded;
-            try { await InventoryPublication.FinishAsync(db, result.State!, result.Snapshot!, databaseNow, cancellationToken, timeline); }
+            try { await InventoryPublication.FinishAsync(db, result.State!, result.Snapshot!, databaseNow, cancellationToken, timeline, events); }
             finally { gate.Exit(); }
         }
         return result.Disposition switch

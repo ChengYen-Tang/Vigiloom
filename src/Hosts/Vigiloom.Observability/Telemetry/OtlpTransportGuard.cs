@@ -12,6 +12,7 @@ internal sealed class OtlpConcurrency(int permitLimit, int queueLimit) : IDispos
     });
 
     internal ValueTask<RateLimitLease> AcquireAsync(CancellationToken token) => limiter.AcquireAsync(1, token);
+    internal long QueuedRequests => limiter.GetStatistics()?.CurrentQueuedCount ?? throw new InvalidOperationException("OTLP queue statistics unavailable.");
 
     public void Dispose() => limiter.Dispose();
 }

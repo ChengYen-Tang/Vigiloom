@@ -1,6 +1,8 @@
 using Microsoft.Win32;
 using System.ComponentModel;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Agent.Core.Updates;
+using Vigiloom.BuildingBlocks.Windows;
 using Vigiloom.Contracts.Agent.Inventory;
 using Linux = Vigiloom.Agent.Platforms.Linux.Inventory;
 using Windows = Vigiloom.Agent.Platforms.Windows.Inventory;
@@ -152,7 +154,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
             switch (source)
             {
                 case InventorySource.LinuxDpkg: return Software(await Linux.DpkgReader.ReadAsync(token));
-                case InventorySource.LinuxRpm: return Software(await Linux.RpmReader.ReadAsync(token));
+                case InventorySource.LinuxRpm: return await Linux.DnfReader.EnrichAsync(Software(await Linux.RpmReader.ReadAsync(token)), token);
                 case InventorySource.LinuxAccounts: return Principals(await Linux.LocalPrincipalReader.ReadAccountsAsync(token), false);
                 case InventorySource.LinuxGroups: return Principals(await Linux.LocalPrincipalReader.ReadGroupsAsync(token), true);
             }
@@ -168,7 +170,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                     InventoryReadResult<InstalledPatch>? patches = Windows.QuickFixReader.Read(token);
                     return new(patches.Status, patches.Items.Select(x => new InventoryEntry(x.SourceKey, x.Description ?? x.SourceKey, InstalledOn: x.InstalledOn)).ToArray());
                 case InventorySource.WindowsUpdate:
-                    return WindowsUpdates(await Windows.WindowsUpdateReader.ReadAsync(token));
+                    return WindowsUpdates(await WindowsUpdaterClient.ReadWindowsUpdatesAsync(token));
                 case InventorySource.WindowsAccounts:
                     return WindowsPrincipals(Windows.LocalPrincipalReader.ReadAccounts(token));
                 case InventorySource.WindowsGroups:
@@ -183,11 +185,13 @@ internal sealed class InventoryCollector(TimeProvider clock)
             SourcePackageName: x.SourcePackageName is not null && x.SourcePackageVersion is not null ? x.SourcePackageName : null,
             SourcePackageVersion: x.SourcePackageName is not null && x.SourcePackageVersion is not null ? x.SourcePackageVersion : null)).ToArray());
 
-    internal static InventoryReadResult<InventoryEntry> WindowsUpdates(InventoryReadResult<Windows.WindowsUpdateObservation> source)
+    internal static InventoryReadResult<InventoryEntry> WindowsUpdates(WindowsUpdateScan source)
     {
+        if (source.Status != WindowsScanStatus.Partial)
+            return new(source.Status == WindowsScanStatus.PermissionDenied ? InventoryReadStatus.PermissionDenied : InventoryReadStatus.Error, []);
         HashSet<string>? keys = new(StringComparer.Ordinal);
         List<InventoryEntry> entries = new(source.Items.Count);
-        foreach (Windows.WindowsUpdateObservation? update in source.Items)
+        foreach (WindowsUpdateObservation update in source.Items)
         {
             string? key = $"{update.UpdateId:D}:{update.Revision}";
             if (!keys.Add(key) || update.Cves.Any(x => x.Length > InventoryChunkCodec.MaximumMemberLength) ||
@@ -198,7 +202,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                 UpdateCves: update.Cves, UpdateKbs: update.KnowledgeBaseIds, UpdateServerSelection: update.ServerSelection,
                 UpdateServiceId: update.ServiceId, UpdateSupersededIds: update.SupersededUpdateIds));
         }
-        return new(source.Status, entries);
+        return new(InventoryReadStatus.Partial, entries);
     }
 
     private static InventoryReadResult<InventoryEntry> Principals(InventoryReadResult<LocalPrincipal> source, bool groups) =>

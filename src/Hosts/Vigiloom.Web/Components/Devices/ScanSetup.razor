@@ -1,0 +1,114 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent.Security
+@using Vigiloom.Web.AgentVersions
+@inject YaraScanAccess Scans
+@inject NavigationManager Navigation
+@inject ILogger<ScanSetup> Logger
+
+@if (error is not null) { <p class="bad" role="alert">@error</p> }
+@if (Mode == "rules")
+{
+    <section class="card settings-editor">
+        <div class="heading">
+            <h2>@T("共用規則庫", "共享规则库", "Shared rule library")</h2>
+            <a class="button" href="@Library">@T("新增規則集", "新增规则集", "New rule set")</a>
+        </div>
+        @if (rules.Length > 0)
+        {
+            <div class="actions">
+                @foreach (YaraRule rule in rules)
+                {
+                    <a @key="rule.Id" href="@QueryHelpers.AddQueryString(Library, "edit", rule.Id.ToString("D"))" class="button @(rule.Id == Edit ? "primary" : "")">@rule.Name</a>
+                }
+            </div>
+        }
+        @if (Edit is null || version.Length > 0)
+        {
+            <form method="post" @formname="rule-editor" @onsubmit="EditAsync" class="form-grid">
+                <AntiforgeryToken />
+                <input type="hidden" name="version" value="@version" />
+                <label>@T("規則集名稱", "规则集名称", "Rule set name")<input name="name" value="@name" required maxlength="120" /></label>
+                <label>@T("公開來源（選填）", "公开来源（可选）", "Public source (optional)")
+                    <input type="url" name="source" value="@source" list="yara-sources" maxlength="1024" placeholder="https://raw.githubusercontent.com/…/rules.yar" />
+                    <datalist id="yara-sources">@foreach (string file in Examples) { <option value="@SourceUrl(file)">@file</option> }</datalist>
+                </label>
+                <div class="actions">
+                    <button class="button" type="submit" name="action" value="preview" formnovalidate>@T("同步並預覽", "同步并预览", "Sync & preview")</button>
+                    @if (Edit is null)
+                    {
+                        @foreach (string file in Examples)
+                        {
+                            <button class="button" type="submit" name="action" value="@file" formnovalidate>@file.Replace('_', ' ')</button>
+                        }
+                    }
+                </div>
+                <label>@T("YARA 規則", "YARA 规则", "YARA rules")<textarea name="rules" rows="8" maxlength="65536" spellcheck="false" required>@body</textarea></label>
+                <small>@T("儲存後，使用此規則集的主機將在下次掃描時套用。", "保存后，使用此规则集的主机将在下次扫描时应用。", "Saving updates the next scan on all hosts using this rule set.")</small>
+                <div class="actions">
+                    <button type="submit" class="button primary" name="action" value="save">@T("儲存規則集", "保存规则集", "Save rule set")</button>
+                    @if (Edit.HasValue)
+                    {
+                        <details><summary>@T("刪除", "删除", "Delete")</summary>
+                            <button type="submit" class="button" name="action" value="delete" formnovalidate>@T("確認刪除規則集", "确认删除规则集", "Confirm deletion")</button>
+                        </details>
+                    }
+                </div>
+            </form>
+        }
+    </section>
+}
+else if (Mode == "auto")
+{
+    <section class="card detail-stack">
+        <div class="heading"><h2>@T("檔案新增或修改時掃描", "文件新增或修改时扫描", "Scan added or modified files")</h2>
+            <a class="button" href="@ScopeUrl">@T("管理完整性監控範圍", "管理完整性监控范围", "Manage integrity scopes")</a></div>
+        @if (scopes.Length == 0) { <p>@T("請先啟用要監控的目錄。", "请先启用要监控的目录。", "Enable a monitored directory first.")</p> }
+        @if (rules.Length == 0) { @Empty }
+        @foreach (YaraScope scope in scopes)
+        {
+            <form method="post" @key="scope.Id" @formname="@($"bind-{scope.Id:D}")" @onsubmit="() => BindAsync(scope)" class="heading">
+                <AntiforgeryToken />
+                <input type="hidden" name="version" value="@scope.Version" />
+                <label class="log-text">@scope.Root
+                    <select name="rule">
+                        <option value="">@T("停用", "停用", "Off")</option>
+                        @foreach (YaraRule rule in rules) { <option value="@rule.Id" selected="@(scope.RuleId == rule.Id)">@rule.Name</option> }
+                    </select>
+                </label>
+                <button class="button primary" type="submit">@T("儲存", "保存", "Save")</button>
+            </form>
+        }
+        <small>@T("依完整性檢查週期比對，首次建立基準不掃描。", "按完整性检查周期比对，首次建立基准不扫描。", "Checks follow the integrity interval. The initial baseline is skipped.")</small>
+    </section>
+}
+else
+{
+    <section class="card settings-editor">
+        @if (rules.Length == 0) { @Empty }
+        else
+        {
+            <form method="post" @formname="quick-scan" @onsubmit="QuickAsync" class="form-grid">
+                <AntiforgeryToken />
+                <label>@T("規則集", "规则集", "Rule set")
+                    <select name="rule" required>
+                        @foreach (YaraRule rule in rules) { <option value="@rule.Id" selected="@(rule.Id == chosen)">@rule.Name</option> }
+                    </select>
+                </label>
+                <label>@T("主機上的絕對路徑", "主机上的绝对路径", "Absolute path on the host")
+                    <input name="path" value="@path" list="yara-roots" required maxlength="1024" placeholder="/opt/app  ·  C:\Apps" />
+                    <datalist id="yara-roots">@foreach (YaraScope scope in scopes) { <option value="@scope.Root" /> }</datalist>
+                </label>
+                <label class="check"><input type="checkbox" name="directory" checked="@directory" />@T("掃描整個目錄與子目錄", "扫描整个目录与子目录", "Scan directory and subdirectories")</label>
+                <small>@T("單檔上限 64 MiB · 逾時 30 秒", "单文件上限 64 MiB · 超时 30 秒", "64 MiB per file · 30 s timeout")</small>
+                <div><button type="submit" class="button primary">@T("開始掃描", "开始扫描", "Start scan")</button></div>
+            </form>
+        }
+    </section>
+}
+
+@code {
+    private RenderFragment Empty => @<div class="detail-stack">
+        <p>@T("選擇公開規則或匯入自己的規則，即可開始掃描。", "选择公开规则或导入自己的规则，即可开始扫描。", "Choose a public rule or import your own to start scanning.")</p>
+        <div><a class="button primary" href="@Library">@T("前往規則庫", "前往规则库", "Open rule library")</a></div>
+    </div>;
+}

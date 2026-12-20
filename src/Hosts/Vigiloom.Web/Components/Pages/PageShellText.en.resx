@@ -21,9 +21,6 @@
   <data name="服務名稱" xml:space="preserve"><value>Service name</value></data>
   <data name="群組名稱" xml:space="preserve"><value>Group name</value></data>
   <data name="資源名稱" xml:space="preserve"><value>Resource name</value></data>
-  <data name="公開範本 - Vigiloom" xml:space="preserve"><value>Publication templates - Vigiloom</value></data>
-  <data name="公開範本" xml:space="preserve"><value>Publication templates</value></data>
-  <data name="管理設備公開欄位與預設範本。" xml:space="preserve"><value>Manage public device fields and the default template.</value></data>
   <data name="主機日誌證據 - Vigiloom" xml:space="preserve"><value>Host log evidence - Vigiloom</value></data>
   <data name="查看設備日誌" xml:space="preserve"><value>View device logs</value></data>
   <data name="返回事件清單" xml:space="preserve"><value>Back to events</value></data>

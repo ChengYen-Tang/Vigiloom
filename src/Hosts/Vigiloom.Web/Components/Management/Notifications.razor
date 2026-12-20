@@ -3,29 +3,66 @@
 @using Vigiloom.Contracts.Notifications
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Web.Components.Events
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Web.Events
+@inject RemoteResourceNames Names
 @inject INotificationReader Reader
+@inject ILogger<Notifications> Logger
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<WorkspaceDialog Title="@Title" CloseUrl="@Back">
+<WorkspaceDialog Title="@Title" CloseUrl="@Back" Size="wide">
     <Background><Investigation SecurityView="@Security" IsDialogBackground="true" /></Background>
     <ChildContent>
-    <div class="heading"><div><small><a href="@Back">@T("事件調查", "事件调查", "Event investigation")</a></small><h1>@Title</h1></div>
-        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/line">LINE</a></AuthorizeView>
+    <div class="heading"><div><small><a href="@Back">@(Security ? T("安全監控", "安全监控", "Security") : T("事件調查", "事件调查", "Event investigation"))</a></small><h1>@Title</h1></div>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@LineLink">@T("LINE 設定", "LINE 设置", "LINE settings")</a></AuthorizeView>
     </div>
-    <section class="card">
-        <div class="table"><table>
-            <thead><tr><th>UTC</th><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
-            <tbody>@foreach (NotificationView item in notifications?.Items ?? [])
-            { <tr @key="item.Id"><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Source</td><td>@item.Title</td><td>@item.Detail</td></tr> }</tbody>
-        </table></div>
-        @if (notifications?.Items.Count is null or 0) { <p class="muted">@T("尚無通知", "暂无通知", "No notifications yet")</p> }
-        <nav class="actions" aria-label="Pagination">
-            @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
-            @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+    <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+        <nav class="tabs" aria-label="@Title">
+            <a href="@Navigation.GetUriWithQueryParameter("line", (bool?)null)" aria-current="@(!ShowLine ? "page" : null)">@T("通知紀錄", "通知记录", "Notifications")</a>
+            <a href="@Navigation.GetUriWithQueryParameter("line", true)" aria-current="@(ShowLine ? "page" : null)">@T("LINE 派送", "LINE 派送", "LINE deliveries")</a>
         </nav>
-    </section>
-    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><LineDeliveries /></AuthorizeView>
+    </AuthorizeView>
+    @if (ShowLine)
+    {
+        <LineDeliveries SettingsUrl="@LineLink" />
+    }
+    else if (unavailable) { <p role="alert">@T("暫時無法取得通知", "暂时无法获取通知", "Notifications are temporarily unavailable")</p> }
+    else if (notifications is null) { <LoadingPanel /> }
+    else if (notifications is { Items.Count: > 0 })
+    {
+        <section class="card">
+            <div class="table record-table notice-list"><table>
+                <thead><tr><th>UTC</th><th>@TargetLabel</th><th>@EventLabel</th><th>@DetailsLabel</th></tr></thead>
+                <tbody>
+                @foreach (NotificationView item in notifications.Items)
+                {
+                    <tr @key="item.Id">
+                        <td data-label="UTC"><time>@ConsoleText.Time(item.OccurredAt, "MM/dd HH:mm:ss")</time></td>
+                        <td data-label="@TargetLabel"><strong>@Target(item)</strong></td>
+                        <td data-label="@EventLabel"><span class="status-mark @Tone(item.Title)">@item.Title</span></td>
+                        <td>
+                            <details>
+                                <summary>@DetailsLabel</summary>
+                                <small>@T("來源", "来源", "Source") · @item.Source</small>
+                                <p class="log-text">@item.Detail</p>
+                            </details>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+            <nav class="actions" aria-label="Pagination">
+                @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        </section>
+    }
+    else
+    {
+        <p class="muted">@T("尚無通知", "暂无通知", "No notifications yet")</p>
+        @if (Number > 1) { <a href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+    }
     </ChildContent>
 </WorkspaceDialog>
 
@@ -34,9 +71,52 @@
     [SupplyParameterFromQuery] private bool Security { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private NotificationPage? notifications;
+    private bool unavailable;
+    private ResourceNames? names;
+    private static string TargetLabel => T("目前名稱", "当前名称", "Current name");
+    private static string EventLabel => T("事件", "事件", "Event");
+    private static string DetailsLabel => T("通知明細", "通知明细", "Details");
+    private static string Kind(NotificationView item) => item.Source == "service-health" ? "service" : "device";
+    private string Target(NotificationView item) => item.ResourceId is Guid id
+        ? names is null ? T("載入中…", "加载中…", "Loading…") : names.Find(id, Kind(item)) ?? TimelineText.Unknown(id)
+        : Investigation.SourceLabel(item.Source);
+
+    private static string Tone(string title) => title switch
+    {
+        "Ping recovered" or "Service health recovered" => "good",
+        "Ping unreachable" or "Service health unhealthy" => "bad",
+        "Service health degraded" or "Behavior rule matched" => "warn",
+        _ => "muted"
+    };
     private int Number => Math.Clamp(Page ?? 1, 1, 1000);
     private static string Title => T("通知與派送", "通知与派送", "Notifications and delivery");
-    private string Back => QueryHelpers.AddQueryString(Security ? "/security" : "/events",
-        HttpContext.Request.Query.Where(pair => pair.Key is "group" or "source" or "page" or "selection" or "until" or "resource" or "search" or "phase"));
-    protected override async Task OnParametersSetAsync() => notifications = await Reader.GetRecentAsync(new(Number), HttpContext.RequestAborted);
+    [SupplyParameterFromQuery] private bool Line { get; set; }
+    private bool ShowLine => Line && HttpContext.User.IsInRole(WorkspaceAccess.Administrator);
+    private string LineLink => ContextLink("/settings/line?fromNotifications=true", HttpContext.Request.Query, true);
+    private string Back => ContextLink(Security ? "/security" : "/events", HttpContext.Request.Query);
+
+    internal static string ContextLink(string path, IQueryCollection query, bool includeDelivery = false) =>
+        QueryHelpers.AddQueryString(path, query.Where(pair =>
+            pair.Key is "group" or "source" or "page" or "selection" or "until" or "resource" or "search" or "phase" ||
+            includeDelivery && pair.Key is "security" or "deliveryPage" or "line"));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ShowLine) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            notifications = await Reader.GetRecentAsync(new(Number), token);
+            if (!notifications.Items.Any(item => item.ResourceId.HasValue)) return;
+            Task<ResourceNames> lookup = Names.ReadAsync(notifications.Items.Where(item => item.ResourceId.HasValue)
+                .Select(item => (item.ResourceId!.Value, Kind(item))), token);
+            if (!lookup.IsCompleted) StateHasChanged();
+            names = await lookup;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
+        {
+            Logger.LogWarning(exception, "Could not load notifications.");
+            unavailable = true;
+        }
+    }
 }

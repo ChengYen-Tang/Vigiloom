@@ -20,7 +20,7 @@ internal static class EventSummary
             "vulnerability" => ["漏洞評估"],
             "baseline" => ["安全基準檢查"],
             "ioc" => ["IOC 比對線索"],
-            "yara" => ["YARA 掃描"],
+            "yara" => ["YARA 掃描", "YARA 規則命中"],
             _ => []
         };
         foreach (string? label in labels)

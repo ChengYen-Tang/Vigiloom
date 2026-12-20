@@ -1,13 +1,19 @@
-@using Vizor.ECharts
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JavaScript
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ChartText> L
 
 <figure class="time-series-chart" data-runtime="@RendererInfo.Name">
-@if (Points.Any(point => point.Value.HasValue || point.ComparisonValue.HasValue))
+@if (hasData)
 {
-    <div role="img" aria-label="@Title">
-        <EChart @key="options" Options="options" Width="auto" Height="@Height" />
-    </div>
-    @if (ShowDataTable)
+    <vigiloom-chart role="img" aria-label="@Title" style="display:block">
+        <div @ref="plot" style="height:@Height"></div>
+    </vigiloom-chart>
+    @if (failed)
+    {
+        <p class="muted" role="status">@L["圖表暫時無法顯示"]</p>
+    }
+    @if (ShowDataTable || failed)
     {
         <details>
             <summary>@L["以表格查看資料"]</summary>
@@ -45,39 +51,31 @@ else
     [Parameter] public string Height { get; set; } = "260px";
     [Parameter] public bool ShowSymbols { get; set; } = true;
     [Parameter] public bool ShowLegend { get; set; } = true;
-    private ChartOptions options = new();
+    private ElementReference plot;
+    private TimeSeriesInterop? chart;
+    private bool hasData;
+    private bool changed;
+    private bool failed;
 
-    protected override void OnParametersSet() => options = CreateOptions(Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols, ShowLegend);
-
-    internal static ChartOptions CreateOptions(IReadOnlyList<TimeSeriesPoint> points, string? valueLabel, string? comparisonLabel,
-        string valueColor = "#c6b8ff", string comparisonColor = "#a2c5ff", bool showSymbols = true, bool showLegend = true)
+    protected override void OnParametersSet()
     {
-        ChartOptions chart = new()
-        {
-            UseUTC = true,
-            DarkMode = true,
-            XAxis = new() { Type = AxisType.Time, SplitNumber = 4, AxisLabel = new() { HideOverlap = true, Color = "#aab3c9" } },
-            YAxis = new() { Type = AxisType.Value, AxisLabel = new() { Color = "#aab3c9" }, SplitLine = new() { LineStyle = new() { Color = "#30384c" } } },
-            Grid = new() { Left = "42", Right = "22", Top = comparisonLabel is null || !showLegend ? "16" : "39", Bottom = "32" },
-            Series = new() { Line(points, valueLabel, point => point.Value, valueColor, "circle", showSymbols) },
-            Tooltip = new() { Trigger = TooltipTrigger.Axis }
-        };
-        if (comparisonLabel is not null)
-        {
-            chart.Series.Add(Line(points, comparisonLabel, point => point.ComparisonValue, comparisonColor, "diamond", showSymbols));
-            if (showLegend) chart.Legend = new() { TextStyle = new() { Color = "#e6e8f1" } };
-        }
-        return chart;
+        hasData = Points.Any(point => point.Value.HasValue || point.ComparisonValue.HasValue);
+        changed = hasData;
+        failed = false;
     }
 
-    private static LineSeries Line(IReadOnlyList<TimeSeriesPoint> points, string? name, Func<TimeSeriesPoint, double?> value, string color, string symbol, bool showSymbols) => new()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        Name = name,
-        Symbol = symbol,
-        ShowSymbol = showSymbols,
-        Data = points.Select(point => new object?[] { point.Time.ToUnixTimeMilliseconds(), value(point) }).ToArray(),
-        ConnectNulls = false,
-        LineStyle = new() { Color = color },
-        ItemStyle = new() { Color = color }
-    };
+        if (!changed) return;
+        changed = false;
+        chart ??= new(JavaScript);
+        try { await chart.DrawAsync(plot, Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols, ShowLegend); }
+        catch (JSException)
+        {
+            failed = true;
+            StateHasChanged();
+        }
+    }
+
+    public ValueTask DisposeAsync() => chart?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

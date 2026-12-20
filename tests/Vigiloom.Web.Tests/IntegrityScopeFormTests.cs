@@ -70,6 +70,8 @@ public sealed class IntegrityScopeFormTests(TestContext context)
             using HttpResponseMessage editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(editDocument.QuerySelector("dialog .overlay, dialog ul.list"));
+            Assert.AreEqual(path, editDocument.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
             AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-scope");
             Dictionary<string, string>? edit = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             foreach ((string key, string value) in fields.Where(item => item.Key.StartsWith("Input.", StringComparison.Ordinal) && item.Key != "Input.Version")) edit[key] = value;

@@ -5,6 +5,21 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
+# PDH requires Performance Monitor Users for a virtual service account.
+# Use the well-known SID on localized Windows installations.
+$agentAccount = 'NT SERVICE\Vigiloom Agent'
+$performanceGroup = 'S-1-5-32-558'
+try {
+    $agentSid = ([Security.Principal.NTAccount]::new($agentAccount)).Translate([Security.Principal.SecurityIdentifier])
+    if ($agentSid -notin (Get-LocalGroupMember -SID $performanceGroup).SID) {
+        Add-LocalGroupMember -SID $performanceGroup -Member $agentAccount
+        # An already running service needs a fresh token after an upgrade.
+        if ((Get-Service -Name 'Vigiloom Agent').Status -eq 'Running') {
+            Restart-Service -Name 'Vigiloom Agent' -ErrorAction Stop
+        }
+    }
+} catch { Write-Warning "Check Vigiloom Agent performance counter access. $($_.Exception.Message)" }
+
 function Expand-Tool([string]$Archive, [string[]]$Names, [string]$Destination) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
@@ -55,7 +70,13 @@ try {
         $process = Start-Process -FilePath $sysmon -ArgumentList '-accepteula', '-i' -Wait -PassThru -WindowStyle Hidden
         if ($process.ExitCode -ne 0) { throw "Sysmon installation failed (exit code $($process.ExitCode))." }
     }
-    & (Join-Path $PSScriptRoot 'grant-sysmon-read.ps1')
+    $grantRead = Join-Path $PSScriptRoot 'grant-sysmon-read.ps1'
+    & $grantRead
+    foreach ($eventChannel in 'Security', 'Microsoft-Windows-Windows Defender/Operational') {
+        # Some Windows editions omit Defender. Domain policy can also restrict a channel.
+        try { & $grantRead -Channel $eventChannel }
+        catch { Write-Warning "Check Vigiloom Agent read access to $eventChannel. $($_.Exception.Message)" }
+    }
 } finally {
     foreach ($temporary in @($archive, $sysmon, $runtime)) {
         if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }

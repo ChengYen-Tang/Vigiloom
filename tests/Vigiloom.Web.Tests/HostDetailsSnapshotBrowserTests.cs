@@ -19,6 +19,7 @@ using SecurityHost::Vigiloom.Security.Domain.Intelligence;
 using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
@@ -52,7 +53,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}");
+        string destination = $"/devices/{deviceId:D}?listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2";
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -60,8 +62,11 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByRole(AriaRole.Heading, new() { Name = "CPU 使用率", Exact = true })).ToBeVisibleAsync();
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
-        ILocator cpuUsage = host.Locator(".usage > div").Filter(new() { HasText = "CPU" });
-        await Assertions.Expect(cpuUsage.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
+            .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
+            .ToHaveAttributeAsync("href", $"/devices/{deviceId:D}?tab=ping&listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
         ILocator range = host.Locator(".navigation-select summary");
@@ -74,24 +79,143 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
-        await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
+        data.MetricsUnavailable = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(host.GetByRole(AriaRole.Alert)).ToContainTextAsync("暫時無法讀取主機效能");
+        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(0);
+        data.MetricsUnavailable = false;
+        await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
+        ILocator filters = host.Locator(".runtime-filters");
+        await filters.Locator("[name=state]").SelectOptionAsync("running");
+        await filters.Locator("[name=search]").FillAsync("service");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("second-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(filters.Locator("[name=state]")).ToHaveValueAsync("running");
+        Assert.Contains("listPage=2", page.Url);
+        await host.GetByRole(AriaRole.Link, new() { Name = "監聽連線", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await filters.Locator("[name=protocol]").SelectOptionAsync("tcp");
+        await filters.Locator("[name=port]").FillAsync("443");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(host.GetByText("沒有符合條件的項目")).ToBeVisibleAsync();
+        await filters.GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await filters.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } snapshots)
+            await filters.Locator("..").ScreenshotAsync(new() { Path = Path.Combine(snapshots, "runtime-phone.png") });
+        TaskCompletionSource logsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        data.LogGate = logsReady.Task;
+        try
+        {
+            await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
+            await Assertions.Expect(host.GetByText("正在讀取日誌…")).ToBeVisibleAsync();
+            await Assertions.Expect(host.GetByText("找不到設備")).ToHaveCountAsync(0);
+        }
+        finally { logsReady.TrySetResult(); }
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("正在讀取日誌…")).ToHaveCountAsync(0);
+        await page.SetViewportSizeAsync(390, 844);
+        ILocator grid = host.Locator(".log-grid");
+        await Assertions.Expect(grid).ToBeVisibleAsync();
+        Assert.IsTrue(await grid.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "host-logs-mobile.png"), FullPage = true });
+        ILocator tree = host.Locator("#log-tree-options");
+        await Assertions.Expect(tree).ToBeHiddenAsync();
+        await host.Locator("#log-tree-switch").PressAsync("Space");
+        await Assertions.Expect(tree).ToBeVisibleAsync();
+        await host.Locator("label[for=log-tree-switch]").ClickAsync();
+        await Assertions.Expect(tree).ToBeHiddenAsync();
+        (DateTimeOffset start, DateTimeOffset end) = data.LogRange;
+        Assert.AreEqual(TimeSpan.FromHours(24), end - start);
+        ILocator pages = host.Locator(".log-pages");
+        await Assertions.Expect(pages.GetByText("第 1 / 3 頁")).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("older log", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(pages.Locator("[aria-current=page]")).ToHaveTextAsync("2");
+        await pages.GetByRole(AriaRole.Link, new() { Name = "上一頁" }).ClickAsync();
+        await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
+        await pages.GetByRole(AriaRole.Link, new() { Name = "3", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("oldest log", new() { Exact = true })).ToBeVisibleAsync();
+        Assert.AreEqual((start, end), data.LogRange);
+        await Assertions.Expect(pages.Locator("[rel=next]")).ToHaveCountAsync(0);
         await host.GetByText("進階篩選", new() { Exact = true }).ClickAsync();
         await host.GetByLabel("事件 ID").FillAsync("1");
-        await host.GetByLabel("程序或 PID").FillAsync("agent.exe");
+        await host.GetByLabel("程序", new() { Exact = true }).FillAsync("agent.exe");
         await host.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByRole(AriaRole.Table).GetByText("資訊", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("agent.exe", new() { Exact = true })).ToBeVisibleAsync();
-        await host.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
-        ILocator dialog = page.GetByRole(AriaRole.Dialog);
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
+            .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
+        await Assertions.Expect(pages).ToHaveCountAsync(0);
+        Assert.DoesNotContain("logPage=", page.Url);
+        await host.GetByRole(AriaRole.Link, new() { Name = "agent.exe", Exact = true }).ClickAsync();
+        ILocator dialog = page.GetByRole(AriaRole.Region, new() { Name = "日誌詳細資料" });
+        await dialog.GetByText("詳細資料", new() { Exact = true }).ClickAsync();
         await Assertions.Expect(dialog.GetByText("Image", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(dialog.GetByText("<Event />")).ToBeHiddenAsync();
-        await dialog.GetByText("檢視原文").ClickAsync();
+        await dialog.GetByText("原始 XML").ClickAsync();
         await Assertions.Expect(dialog.GetByText("<Event />")).ToBeVisibleAsync();
         await dialog.GetByRole(AriaRole.Link, new() { Name = "關閉" }).ClickAsync();
-        await Assertions.Expect(host.GetByLabel("程序或 PID")).ToHaveValueAsync("agent.exe");
+        await Assertions.Expect(host.GetByLabel("程序", new() { Exact = true })).ToHaveValueAsync("agent.exe");
+
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/devices/{deviceId:D}/vulnerabilities?listSearch=lab&listPage=2").ToString());
+        ILocator findings = page.Locator("dialog[data-workspace-dialog]");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("High");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("待修補");
+        await Assertions.Expect(findings.Locator(".workspace-dialog-close")).ToHaveAttributeAsync("href", $"/devices/{deviceId:D}?tab=security&listSearch=lab&listPage=2");
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
+        {
+            await page.SetViewportSizeAsync(390, 844);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "findings-phone.png") });
+            await page.SetViewportSizeAsync(1280, 844);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "findings-wide.png") });
+        }
+    }, TestContext.CancellationToken);
+
+    [TestMethod]
+    public Task SecurityEvidenceFollowsVisiblePriorityOrder() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid deviceId = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
+        using HttpClient client = PingTestSite.Client(factory);
+        await PingTestSite.LoginAsync(client, "reader", token);
+
+        async Task<AngleSharp.Dom.IDocument> Open(string url)
+        {
+            using HttpResponseMessage response = await client.GetAsync(url, token);
+            response.EnsureSuccessStatusCode();
+            return await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        }
+
+        AngleSharp.Dom.IDocument list = await Open("/security?search=security");
+        AngleSharp.Dom.IElement first = list.QuerySelector("tbody tr")!;
+        Assert.Contains("TEST-123", first.TextContent);
+        string link = first.QuerySelector("a.button")!.GetAttribute("href")!;
+        Assert.Contains("selection=1", link);
+        AngleSharp.Dom.IDocument details = await Open(link);
+        Assert.Contains("security finding", details.QuerySelector("dialog")!.TextContent);
+        string finding = details.QuerySelector("dialog a[href*='/vulnerabilities?']")!.GetAttribute("href")!;
+        AngleSharp.Dom.IDocument findings = await Open(finding);
+        Assert.AreEqual(link, findings.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+        Assert.AreEqual(link, findings.QuerySelector("input[name=timeline]")!.GetAttribute("value"));
+        string next = details.QuerySelector(".event-navigation a")!.GetAttribute("href")!;
+        Assert.Contains("search=security", next);
+        Assert.Contains("selection=0", next);
+        Assert.Contains("security rule", (await Open(next)).QuerySelector("dialog")!.TextContent);
+
+        string record = $"/devices/{deviceId:D}/host-logs/{Guid.CreateVersion7():D}/{Guid.CreateVersion7():D}";
+        const string timeline = "/events?source=host-log&page=2&selection=1#event-controls";
+        Assert.AreEqual(timeline, (await Open($"{record}?timeline={Uri.EscapeDataString(timeline)}")).QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+        Assert.AreEqual($"/devices/{deviceId:D}?tab=logs", (await Open($"{record}?timeline=//example.org")).QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
     }, TestContext.CancellationToken);
 
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
@@ -107,16 +231,27 @@ public sealed class HostDetailsSnapshotBrowserTests
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
+                services.AddSingleton<IVulnerabilityClient, SnapshotFindings>();
                 services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
                 services.RemoveAll<IHostPerformanceReader>(); services.AddSingleton<IHostPerformanceReader>(client);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotNotFound());
+                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
+                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
             });
         });
+
+    private sealed class SnapshotEvents(Guid id) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new EventTimelinePage([
+                    new("sigma", DateTimeOffset.UtcNow, id, "device", "Sigma", "security rule", $"/devices/{id:D}"),
+                    new("vulnerability", DateTimeOffset.UtcNow, id, "device", "TEST-123", "security finding", $"/devices/{id:D}/vulnerabilities?search=TEST-123")
+                ], 1, false, false)) });
+    }
 
     private sealed class SnapshotEvidence : HttpMessageHandler
     {
@@ -131,9 +266,25 @@ public sealed class HostDetailsSnapshotBrowserTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
-    private sealed class SnapshotNotFound : HttpMessageHandler
+    private sealed class SnapshotSecurity : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Uri uri = request.RequestUri!;
+            if (!uri.AbsolutePath.EndsWith("/inventory/runtime", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            RuntimeRow row = query["source"].ToString() switch
+            {
+                "HostProcesses" => new("snapshot.exe", 42, DateTimeOffset.UtcNow),
+                "HostServices" => new(query["page"] == "2" ? "second-service" : "snapshot-service", State: "Running"),
+                "HostListeners" => new("snapshot.exe", 42, Protocol: "tcp", Address: "127.0.0.1", Port: 9000),
+                _ => throw new InvalidOperationException()
+            };
+            bool empty = query.ContainsKey("port") && query["port"] != "9000";
+            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
+        }
     }
     private sealed class SnapshotStatus : IPingStatusReader, IAgentStatusReader
     {
@@ -143,28 +294,52 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
     }
 
+    private sealed class SnapshotFindings : IVulnerabilityClient
+    {
+        public Task<CurrentVulnerabilityPage?> GetCurrentAsync(Guid deviceId, int page, string? search, int? state, CancellationToken token, int gapPage = 1, string? rankingVersion = null) =>
+            Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
+                [new(Guid.CreateVersion7(), "example-package", "TEST-123", 0, 0, 0, DateTimeOffset.UtcNow, "1.0", FixedVersion: "1.1", UbuntuPriority: "High")], page, false));
+
+        public Task<VulnerabilityHistoryPage?> GetHistoryAsync(Guid deviceId, Guid findingId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class SnapshotClient : IHostMonitoringClient, IHostPerformanceReader
     {
         private readonly Guid message = Guid.CreateVersion7();
         private readonly Guid agent = Guid.CreateVersion7();
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
         public (TimeSpan Range, int BucketSeconds) AggregateRequest { get; private set; }
+        public (DateTimeOffset From, DateTimeOffset Until) LogRange { get; private set; }
 
         public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
+        public bool MetricsUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
-            Task.FromResult<HostMetricValue[]?>([new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
-        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null) =>
-            Task.FromResult<HostLogPage?>(filter is { EventId: 1, Process: "agent.exe" }
+            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null : [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
+        public Task LogGate { get; set; } = Task.CompletedTask;
+        public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
+        {
+            await LogGate.WaitAsync(token);
+            LogRange = (from, until);
+            string text = filter?.Page == 3 ? "oldest log" : cursor is null ? "latest log" : "older log";
+            return filter is { EventId: 1, Process: "agent.exe" }
                 ? new([new(agent, message, Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent, "System", 1, now, now, "",
                     "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)
                 : new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
-                "log", 1, now, now, cursor is null ? "latest log" : "older log", null, null, null, null, null, null)], cursor is null ? "next" : null));
+                "log", 1, now, now, text, null, null, null, null, null, null)], filter?.Page == 3 ? null : "next",
+                Facets: new([new(AgentLogSourceKind.WindowsEvent, "System", null, null, 7)], [new("Information", 51)], []));
+        }
         public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) =>
             Task.FromResult<HostMetricThresholdStatus?>(null);
 
-        public Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token) => throw new NotSupportedException();
+        public Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token)
+        {
+            InventorySource[] sources = [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners];
+            return Task.FromResult<DeviceInventoryView?>(new(deviceId, agent, sources.Select(source =>
+                new InventorySourceView(source, now, null, null, null, now, message, now, 1, 1)).ToArray()));
+        }
         public Task<InventoryChangePage?> GetInventoryChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) => throw new NotSupportedException();
         public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();

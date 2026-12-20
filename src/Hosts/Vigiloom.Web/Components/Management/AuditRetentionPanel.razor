@@ -5,37 +5,35 @@
 @inject NavigationManager Navigation
 @inject ILogger<AuditRetentionPanel> Logger
 
-<div class="overlay">
-    <section class="card dialog" role="dialog" aria-labelledby="audit-retention-title">
-        <div class="heading">
-            <h2 id="audit-retention-title">@T("稽核保存期限", "审计保留期限", "Audit retention")</h2>
-            <a class="button" href="@Close" data-dialog-close>@T("關閉", "关闭", "Close")</a>
-        </div>
-        @if (error is not null) { <p role="alert" class="bad">@error</p> }
-        @if (preview is not null || Input?.Confirmation is { Length: > 0 })
+<h1 id="audit-retention-title">@T("稽核保存期限", "审计保留期限", "Audit retention")</h1>
+<section class="card settings-editor" aria-labelledby="audit-retention-title">
+    @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    @if (preview is not null || Input?.Confirmation is { Length: > 0 })
+    {
+        @if (preview is { } change)
         {
-            @if (preview is { } change)
-            {
-                <p>@T("預計到期稽核紀錄", "预计到期审计记录", "Expiring audit records") · @change.AffectedRecords</p>
-            }
-            <form method="post" @formname="confirm-audit-retention" @onsubmit="SaveAsync">
-                <AntiforgeryToken />
-                <input type="hidden" name="Input.Version" value="@(preview?.Version ?? Input?.Version)" />
-                <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
-                <input type="hidden" name="Input.Days" value="@(preview?.Days ?? Input?.Days)" />
-                <button class="button primary" type="submit">@T("確認儲存", "确认保存", "Confirm and save")</button>
-            </form>
+            <dl class="detail-fields">
+                <div><dt>@T("保存天數", "保留天数", "Retention days")</dt><dd>@change.Days</dd></div>
+                <div><dt>@T("預計到期稽核紀錄", "预计到期审计记录", "Expiring audit records")</dt><dd>@change.AffectedRecords</dd></div>
+            </dl>
         }
-        else if (Input is not null)
-        {
-            <EditForm Model="Input" FormName="preview-audit-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
-                <input type="hidden" name="Input.Version" value="@Input.Version" />
-                <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
-                <div><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview change")</button></div>
-            </EditForm>
-        }
-    </section>
-</div>
+        <form method="post" @formname="confirm-audit-retention" @onsubmit="SaveAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Input.Version" value="@(preview?.Version ?? Input?.Version)" />
+            <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
+            <input type="hidden" name="Input.Days" value="@(preview?.Days ?? Input?.Days)" />
+            <button class="button primary" type="submit">@T("確認儲存", "确认保存", "Confirm and save")</button>
+        </form>
+    }
+    else if (Input is not null)
+    {
+        <EditForm Model="Input" FormName="preview-audit-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
+            <div><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview change")</button></div>
+        </EditForm>
+    }
+</section>
 
 @code {
     [Parameter, EditorRequired] public string Close { get; set; } = "/settings/audit";

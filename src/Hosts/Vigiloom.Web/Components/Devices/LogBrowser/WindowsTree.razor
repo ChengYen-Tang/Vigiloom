@@ -1,0 +1,57 @@
+@using Vigiloom.Contracts.Agent
+<details open>
+    <summary>@T("Windows 記錄", "Windows 日志", "Windows Logs")</summary>
+    @foreach ((string name, string title) in Standard)
+    {
+        @if (Channels.Contains(name))
+        {
+            @Item(new(name, title))
+        }
+    }
+</details>
+@if (other.Count != 0)
+{
+    <details open>
+        <summary>@T("應用程式及服務記錄", "应用程序和服务日志", "Applications and Services Logs")</summary>
+        @foreach (IGrouping<string, ChannelItem> group in other)
+        {
+            @if (group.Key.Length == 0)
+            {
+                @foreach (ChannelItem item in group) { @Item(item) }
+            }
+            else
+            {
+                <details open="@group.Any(x => x.Target == Selected || Selected is null)">
+                    <summary>@group.Key</summary>
+                    @foreach (ChannelItem item in group) { @Item(item) }
+                </details>
+            }
+        }
+    </details>
+}
+@code {
+    [Parameter, EditorRequired] public HashSet<string> Channels { get; set; } = [];
+    [Parameter] public string? Selected { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<ChannelItem> Item { get; set; } = default!;
+    public sealed record ChannelItem(string Target, string Label);
+    private List<IGrouping<string, ChannelItem>> other = [];
+    private static (string, string)[] Standard =>
+    [
+        ("Application", T("應用程式", "应用程序", "Application")),
+        ("Security", T("安全性", "安全", "Security")),
+        ("Setup", "Setup"), ("System", T("系統", "系统", "System")), ("ForwardedEvents", "Forwarded Events")
+    ];
+
+    public static IEnumerable<string> StandardNames => Standard.Select(x => x.Item1);
+    public static string Display(string name) => Standard.FirstOrDefault(x => x.Item1.Equals(name, StringComparison.OrdinalIgnoreCase)).Item2 ?? name;
+
+    protected override void OnParametersSet()
+    {
+        const string prefix = "Microsoft-Windows-";
+        HashSet<string> standard = new(StandardNames, StringComparer.OrdinalIgnoreCase);
+        other = Channels.Where(x => !standard.Contains(x)).Order(StringComparer.OrdinalIgnoreCase)
+            .Select(x => new ChannelItem(x, x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? x[prefix.Length..] : x))
+            .GroupBy(x => x.Target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "Microsoft / Windows" : "")
+            .ToList();
+    }
+}

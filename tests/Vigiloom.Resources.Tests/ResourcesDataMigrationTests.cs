@@ -31,18 +31,15 @@ public sealed class ResourcesDataMigrationTests
             AgentPackage package = new()
             { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64",
                 Sha256 = new string('a', 64), ManifestSha256 = new string('b', 64), Size = 1024 };
-            PublicTemplate template = new("Default", true, true, now);
-            template.SetDefault(true, now);
             Guid sourceId = Guid.CreateVersion7();
             ApplicationCandidate candidate = new(sourceId, "new-api", "Production", "New API", "", now);
             ApplicationService approved = new(sourceId, "order-api", "Production", "Orders", "", now);
             Device device = new("Server", "server.example", true, DateTimeOffset.UtcNow);
-            device.SetTemplatePublication(template.Id, false, now);
+            device.SetPublication(true, Vigiloom.Contracts.Publishing.PublicationPolicy.BaselineVersion, now);
             Group group = new("Servers", DateTimeOffset.UtcNow);
             Guid serviceId = Guid.CreateVersion7();
             await using (ResourcesDbContext db = new(sourceOptions))
             {
-                db.PublicTemplates.Add(template);
                 db.Devices.Add(device);
                 db.Groups.Add(group);
                 db.DeviceGroups.Add(new DeviceGroup(group.Id, device.Id));
@@ -73,8 +70,7 @@ public sealed class ResourcesDataMigrationTests
                 await db.SaveChangesAsync(token);
                 // Model the former schema/table ownership without restoring the retired projects.
                 await db.Database.ExecuteSqlRawAsync("""
-                    EXEC('CREATE SCHEMA publishing'); EXEC('CREATE SCHEMA service'); EXEC('CREATE SCHEMA agent');
-                    EXEC sp_rename 'resources.PublicTemplates', 'Templates'; ALTER SCHEMA publishing TRANSFER resources.Templates;
+                    EXEC('CREATE SCHEMA service'); EXEC('CREATE SCHEMA agent');
                     EXEC sp_rename 'resources.ApplicationCandidates', 'Candidates'; ALTER SCHEMA service TRANSFER resources.Candidates;
                     EXEC sp_rename 'resources.ApplicationServices', 'Services'; ALTER SCHEMA service TRANSFER resources.Services;
                     EXEC sp_rename 'resources.AgentPackages', 'Packages'; ALTER SCHEMA agent TRANSFER resources.Packages;
@@ -94,8 +90,7 @@ public sealed class ResourcesDataMigrationTests
             {
                 Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == device.Id && x.Address == "server.example", token));
                 Assert.IsTrue(await db.DeviceTargets.AnyAsync(x => x.DeviceId == device.Id && x.Address == "extra.example", token));
-                Assert.IsTrue(await db.PublicTemplates.AnyAsync(x => x.Id == template.Id && x.IsDefault && x.ShowLatency, token));
-                Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == device.Id && x.PublicTemplateId == template.Id, token));
+                Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == device.Id && x.IsPublic, token));
                 Assert.IsTrue(await db.DeviceGroups.AnyAsync(x => x.DeviceId == device.Id && x.GroupId == group.Id, token));
                 Assert.IsTrue(await db.ServiceGroups.AnyAsync(x => x.ServiceId == serviceId && x.GroupId == group.Id, token));
                 Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.Id == candidate.Id && x.SourceId == sourceId, token));

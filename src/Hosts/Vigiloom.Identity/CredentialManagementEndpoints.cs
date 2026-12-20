@@ -18,7 +18,8 @@ internal static class CredentialManagementEndpoints
             context.Response.Headers.CacheControl = "no-store";
             ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            return Results.Ok(await credentials.ListAsync(actor, request.Page, token));
+            if (!Enum.IsDefined(request.Filter)) return Results.BadRequest();
+            return Results.Ok(await credentials.ListAsync(actor, request.Page, token, request.Filter, request.SelectedId));
         });
         app.MapPost("/internal/identity/credentials/issue", async (CredentialIssueRequest request, HttpContext context,
             AdministratorActorValidator actors, ApiCredentials credentials, CancellationToken token) =>

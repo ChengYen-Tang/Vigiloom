@@ -8,12 +8,17 @@ public sealed record AgentVersionAssignmentView(Guid AgentId, Guid? PackageId, s
     string? ReportedVersion = null, string? ReportedRuntimeIdentifier = null, DateTimeOffset? ReportedAt = null,
     AgentUpdateResultView? LatestResult = null)
 {
+    public Guid? UpdateId { get; init; }
+    public AgentCpuFeatures? CpuFeatures { get; init; }
     public IReadOnlyList<AgentUpdateResultView> RecentResults { get; init; } = [];
 }
 
 /// <summary>The latest received stage or terminal result for one previously assigned update.</summary>
 public sealed record AgentUpdateResultView(Guid UpdateId, string PackageVersion, AgentUpdateResultKind Result,
-    DateTimeOffset OccurredAt, DateTimeOffset ReceivedAt, bool RetryAllowed, AgentUpdateFailure? Failure);
+    DateTimeOffset OccurredAt, DateTimeOffset ReceivedAt, bool RetryAllowed, AgentUpdateFailure? Failure)
+{
+    public string? RuntimeIdentifier { get; init; }
+}
 
 /// <summary>A null package cancels the current assignment.</summary>
 public sealed record AgentVersionAssignmentUpdate([property: JsonRequired] Guid? PackageId, string Revision);
@@ -26,7 +31,7 @@ public sealed record AgentVersionTarget(Guid UpdateId, Guid PackageId, string Pa
     {
         Span<byte> revision = stackalloc byte[8];
         return UpdateId.Version == 7 && PackageId.Version == 7 && PackageVersion is { Length: > 0 and <= 128 } &&
-            RuntimeIdentifier is "win-x64" or "win-x86" or "linux-x64" &&
+            AgentPlatform.IsValid(RuntimeIdentifier) &&
             ManifestSha256 is { Length: 64 } && ManifestSha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') &&
             Revision is { Length: 12 } && Convert.TryFromBase64String(Revision, revision, out int written) && written == revision.Length;
     }
@@ -43,6 +48,7 @@ public sealed record AgentVersionObservation(string? ReportedVersion, string? Re
     DateTimeOffset? ReportedAt, AgentUpdateResultView? LatestResult)
 {
     public IReadOnlyList<AgentUpdateReceiptView> RecentReceipts { get; init; } = [];
+    public AgentCpuFeatures? CpuFeatures { get; init; }
 }
 
 public sealed record AgentUpdateReceiptView(Guid UpdateId, AgentUpdateResultKind Result, DateTimeOffset OccurredAt,

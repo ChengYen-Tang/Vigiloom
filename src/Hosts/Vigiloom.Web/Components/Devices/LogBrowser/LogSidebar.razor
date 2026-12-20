@@ -1,0 +1,205 @@
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.HostMonitoring
+@inject IHostLogConfiguration Sources
+@inject IDeviceInventoryAgent Ownership
+@inject RemoteHostLogSettings Discovery
+@inject NavigationManager Navigation
+@inject ILogger<LogSidebar> Logger
+
+@if (Admin || Linux || windows.Count > 0 || files.Count > 0 || Categories.Count > 0 || Filter.SourceKind is not null || Filter.Channel is not null || Filter.FileId.HasValue || error is not null)
+{
+    <aside class="card native-tree">
+        <input type="checkbox" class="tree-switch" id="log-tree-switch" aria-controls="log-tree-options" checked="@(error is not null)" />
+        <div class="heading">
+            <label for="log-tree-switch">@Title</label>
+            <h2>@Title</h2>
+            @if (Admin)
+            {
+                <a href="@SettingsUrl">@T("管理來源", "管理来源", "Manage sources")</a>
+            }
+        </div>
+        <div id="log-tree-options">
+            @if (Admin)
+            {
+                <form id="log-toggle" method="post" @formname="log-toggle" @onsubmit="ToggleAsync">
+                    <AntiforgeryToken />
+                    @if (available.Count > 0)
+                    {
+                        <div class="channel-picker">
+                            <input name="channelName" list="available-channels" maxlength="512" autocomplete="off"
+                                   aria-label="@ChannelSearch" placeholder="@ChannelSearch" />
+                            <datalist id="available-channels">
+                                @foreach (string name in available.Order(StringComparer.OrdinalIgnoreCase)) { <option value="@name"></option> }
+                            </datalist>
+                            <button class="button" type="submit" name="toggle" value="+">@T("啟用", "启用", "Enable")</button>
+                        </div>
+                    }
+                </form>
+            }
+            @if (error is not null) { <p role="alert" class="warn">@error</p> }
+            <div class="tree-scroll">
+                <a class="tree-all" aria-current="@(Filter.SourceKind is null && Filter.Channel is null && Filter.FileId is null ? "true" : null)" href="@Choose(null, null, null)">@T("全部日誌", "全部日志", "All logs")</a>
+                @if (windows.Count > 0)
+                {
+                    <WindowsTree Channels="windows" Selected="Filter.Channel">
+                        <Item Context="node">
+                            @Row(AgentLogSourceKind.WindowsEvent, node.Target, node.Label, null, windowsCounts.GetValueOrDefault(node.Target))
+                        </Item>
+                    </WindowsTree>
+                }
+                @if (Linux || Categories.Any(x => x.Kind == AgentLogSourceKind.Journal))
+                {
+                    @Row(AgentLogSourceKind.Journal, null, "systemd journal", null, Categories.Where(x => x.Kind == AgentLogSourceKind.Journal).Sum(x => x.Count))
+                    <LinuxTree Categories="Categories">
+                        <Item Context="item">@Row(item.Kind, item.Channel, item.Channel!, null, item.Count)</Item>
+                    </LinuxTree>
+                }
+                @if (files.Count > 0)
+                {
+                    <details open>
+                        <summary>@T("文字檔", "文本文件", "Text files")</summary>
+                        @foreach (LogCategory file in files.Values) { @Row(file.Kind, null, file.FileName!, file.FileId, file.Count) }
+                    </details>
+                }
+            </div>
+        </div>
+    </aside>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public bool Linux { get; set; }
+    [Parameter] public bool Windows { get; set; }
+    [Parameter] public string SettingsUrl { get; set; } = "";
+    [Parameter, EditorRequired] public HostLogFilter Filter { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<LogCategory> Categories { get; set; } = [];
+    [Parameter, EditorRequired] public Func<AgentLogSourceKind?, string?, Guid?, string> Choose { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool Admin => HttpContext.User.IsInRole(WorkspaceAccess.Administrator);
+    private string Title => Linux ? T("日誌來源", "日志来源", "Log sources") : T("事件通道", "事件通道", "Event channels");
+    private static string ChannelSearch => T("搜尋其他可用通道", "搜索其他可用通道", "Find other channels");
+    private readonly HashSet<string> available = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> windows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> windowsCounts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, LogCategory> files = [];
+    private readonly HashSet<string> duplicates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HostLogSourceView> sources = new(StringComparer.OrdinalIgnoreCase);
+    private string? error;
+    private bool loaded;
+    private static string LoadError => T("部分來源暫時無法取得", "部分来源暂时无法获取", "Some sources are unavailable");
+
+    private RenderFragment Row(AgentLogSourceKind kind, string? channel, string label, Guid? file, long count) => @<div class="tree-row">
+        @{
+            string? key = kind == AgentLogSourceKind.Journal ? (channel is null ? "journal:local" : null) : file?.ToString() ?? channel;
+            HostLogSourceView? source = key is null ? null : sources.GetValueOrDefault(key);
+            bool active = Filter.SourceKind == kind && Filter.Channel == channel && Filter.FileId == file;
+            string toggle = source?.Settings.Enabled == true ? T("停用", "停用", "Disable") : T("啟用", "启用", "Enable");
+        }
+        <a title="@label" href="@Choose(kind, channel, file)" aria-current="@(active ? "true" : null)">
+            <span>@label</span>@if (count > 0) { <small>@count</small> }
+        </a>
+        @if (loaded && key is not null && duplicates.Contains(key))
+        {
+            <a class="manage-channel" href="@SettingsUrl">@T("管理", "管理", "Manage")</a>
+        }
+        else if (loaded && key is not null && (source is not null || (Windows && kind == AgentLogSourceKind.WindowsEvent)))
+        {
+            <button type="submit" form="log-toggle" name="toggle" value="@(source is null ? "+" + key : source.Version + ":" + source.Settings.SourceId)"
+                    title="@toggle @label" aria-label="@toggle @label" class="@(source?.Settings.Enabled == true ? "recording" : "")">@toggle</button>
+        }
+    </div>;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        windows.Clear();
+        available.Clear();
+        sources.Clear();
+        duplicates.Clear();
+        files.Clear();
+        windowsCounts.Clear();
+        error = null;
+        loaded = false;
+        foreach (LogCategory item in Categories)
+        {
+            if (item.Kind == AgentLogSourceKind.WindowsEvent && item.Channel is string name)
+            {
+                windows.Add(name);
+                windowsCounts[name] = item.Count;
+            }
+            if (item.FileId is Guid file) files[file] = item;
+        }
+        if (!Admin) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            IReadOnlyList<HostLogSourceView>? configured = await Sources.ListAsync(Id, token);
+            if (configured is null) return;
+            foreach (HostLogSourceView view in configured)
+            {
+                AgentLogSourceSetting setting = view.Settings;
+                if (setting.Kind == AgentLogSourceKind.WindowsEvent) windows.Add(setting.Target);
+                if (setting.Kind == AgentLogSourceKind.TextFile)
+                    files.TryAdd(setting.SourceId, new(setting.Kind, null, setting.SourceId, setting.Name, 0));
+                string key = setting.Kind switch
+                {
+                    AgentLogSourceKind.Journal => "journal:local",
+                    AgentLogSourceKind.TextFile => setting.SourceId.ToString(),
+                    _ => setting.Target
+                };
+                if (!sources.TryAdd(key, view)) duplicates.Add(key);
+            }
+            loaded = true;
+            if (!Windows) return;
+            (bool exists, Guid? agent) = await Ownership.ResolveAsync(Id, token);
+            if (exists && agent.HasValue)
+            {
+                available.UnionWith(await Discovery.ChannelsAsync(Id, agent.Value, token));
+                windows.UnionWith(WindowsTree.StandardNames.Where(available.Contains));
+                available.ExceptWith(windows);
+            }
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(ex, "Could not read log sources on {Device}", Id);
+            error = LoadError;
+        }
+    }
+
+    private async Task ToggleAsync()
+    {
+        if (!Admin || !loaded || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(token);
+        string command = form["toggle"].ToString();
+        error = T("來源已變更或無法儲存，請重新整理。", "来源已变更或无法保存，请刷新。", "Could not update source. Refresh and retry.");
+        try
+        {
+            HostLogConfigurationResult result;
+            if (command.StartsWith('+') && Windows)
+            {
+                string requested = command.Length == 1 ? form["channelName"].ToString().Trim() : command[1..];
+                if (sources.ContainsKey(requested) ||
+                    !available.TryGetValue(requested, out string? name) && !windows.TryGetValue(requested, out name))
+                {
+                    error = T("請從清單選取可用的通道。", "请从列表选择可用的通道。", "Select an available channel from the list.");
+                    return;
+                }
+                result = await Sources.CreateAsync(Id, new(AgentLogSourceKind.WindowsEvent, name[..Math.Min(name.Length, 256)], name, true, null), actor, token);
+            }
+            else
+            {
+                (string? key, HostLogSourceView? current) = sources.FirstOrDefault(x => command == x.Value.Version + ":" + x.Value.Settings.SourceId);
+                if (current is null || key is null || duplicates.Contains(key)) return;
+                AgentLogSourceSetting source = current.Settings;
+                result = await Sources.UpdateAsync(Id, source.SourceId, new(source.Name, !source.Enabled, source.TextMode, current.Version), actor, token);
+            }
+            if (result.Status == HostLogConfigurationStatus.Success) Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        }
+        catch (Exception ex) when (ex is ArgumentException or HttpRequestException)
+        {
+            Logger.LogWarning(ex, "Could not update log source on {Device}", Id);
+        }
+    }
+}

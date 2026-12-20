@@ -24,12 +24,12 @@ public sealed class Device
     public long RowId { get; private set; }
     public string Name { get; private set; } = null!;
     public string Address { get; private set; } = null!;
+    public string? AdapterPlanJson { get; internal set; }
     public bool DeepMonitoring { get; private set; }
     public bool IsEnabled { get; private set; }
     public bool IsArchived { get; private set; }
     public bool IsPublic { get; private set; }
     public string? PublicPolicyVersion { get; private set; }
-    public Guid? PublicTemplateId { get; private set; }
     public DateTimeOffset? PublicSince { get; private set; }
     /// <summary>Changes on archive so restored devices cannot reactivate previous Agent credentials.</summary>
     public long AgentAuthorizationGeneration { get; private set; }
@@ -47,7 +47,7 @@ public sealed class Device
     public void Update(string name, string address, bool deepMonitoring, bool enabled, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        if (AdapterPlanJson is null || address != "") ArgumentException.ThrowIfNullOrWhiteSpace(address);
         if (IsArchived) throw new InvalidOperationException("Archived devices cannot be edited.");
         Name = name;
         Address = address;
@@ -75,20 +75,7 @@ public sealed class Device
         if (isPublic && (!IsPublic || restartPublicPeriod)) PublicSince = PendingPublicSince;
         if (!isPublic) PublicSince = null;
         IsPublic = isPublic;
-        if (isPublic) { PublicPolicyVersion = policyVersion; PublicTemplateId = null; }
-        UpdatedAt = now.ToUniversalTime();
-    }
-
-    /// <summary>Apply an already validated active template to a device.</summary>
-    public void SetTemplatePublication(Guid templateId, bool restartPublicPeriod, DateTimeOffset now)
-    {
-        if (IsArchived) throw new InvalidOperationException("Archived devices cannot be published.");
-        if (templateId.Version != 7 || !PublicationPolicy.TryValidateName(Name, out _))
-            throw new ArgumentException("An active template and a valid device name are required.");
-        if (!IsPublic || restartPublicPeriod) PublicSince = PendingPublicSince;
-        IsPublic = true;
-        PublicPolicyVersion = PublicationPolicy.TemplateVersion;
-        PublicTemplateId = templateId;
+        if (isPublic) PublicPolicyVersion = policyVersion;
         UpdatedAt = now.ToUniversalTime();
     }
 

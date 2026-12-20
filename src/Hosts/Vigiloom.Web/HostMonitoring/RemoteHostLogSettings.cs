@@ -33,5 +33,8 @@ internal sealed class RemoteHostLogSettings(HttpClient client) : IHostLogConfigu
             ?? throw new InvalidOperationException("Empty host log source response.");
     }
 
+    public async Task<string[]> ChannelsAsync(Guid device, Guid agent, CancellationToken token) =>
+        await client.GetFromJsonAsync<string[]>($"{Path(device)}/channels/{agent:D}", token) ?? [];
+
     private static string Path(Guid deviceId) => $"internal/v1/devices/{deviceId:D}/log-sources";
 }

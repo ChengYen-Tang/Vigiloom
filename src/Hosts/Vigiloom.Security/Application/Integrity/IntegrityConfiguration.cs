@@ -62,6 +62,8 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
         if (!next.IsValid()) throw new ArgumentException("Invalid integrity scope.", nameof(input));
         if (policy is null) throw new InvalidDataException("Integrity policy generation is missing.");
         policy.Generation = checked(policy.Generation + 1);
+        if (current.Scope.Root != next.Root || next.Kind != IntegrityScopeKind.Directory || !next.Enabled)
+            row.YaraRuleId = row.YaraActor = null;
         row.Revision = next.Revision;
         row.DefinitionJson = SerializeScope(next);
         row.UpdatedBy = actor;
@@ -90,6 +92,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
         policy.Generation = checked(policy.Generation + 1);
         row.UpdatedBy = actor;
         row.UpdatedAt = clock.GetUtcNow();
+        row.YaraRuleId = row.YaraActor = null;
         row.RetiredAt = row.UpdatedAt;
         db.IntegrityScopeAudits.Add(Audit(row, false, IntegrityScopeAction.Retired));
         try

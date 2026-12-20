@@ -1,12 +1,89 @@
 using System.Text;
+using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Agent.Core.Configuration;
+using Microsoft.Data.Sqlite;
+using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Transport;
 
 namespace Vigiloom.Agent.Core.Tests;
 
 [TestClass]
-public sealed class DurableBatchQueueTests
+public sealed class DurableBatchQueueTests(TestContext context)
 {
+    [TestMethod]
+    public void RpmInventoryNegotiatesNewSchemaWithoutChangingLegacyPackageData()
+    {
+        InventoryEntry package = new("lib:x86_64:0:1-1", "lib", "0:1-1", "x86_64");
+        InventoryReadResult<InventoryEntry> read = new(InventoryReadStatus.Complete,
+            [package with { RpmRelease = "fedora:42", RpmUpdates = [new("FEDORA-2026-test", "Moderate", "1-2")] }]);
+        InventoryChunk enriched = RoundTrip(read);
+        Assert.AreEqual(InventoryChunkCodec.RpmUpdateSchemaVersion, enriched.SchemaVersion);
+        Assert.AreEqual("1-2", enriched.Items.Single().RpmUpdates!.Single().FixedVersion);
+        InventoryChunk legacy = RoundTrip(InventoryCycle.WithoutRpmUpdates(read));
+        Assert.AreEqual(InventoryChunkCodec.SchemaVersion, legacy.SchemaVersion);
+        Assert.AreEqual(package, legacy.Items.Single());
+        Assert.ThrowsExactly<ArgumentException>(() => InventoryChunkCodec.Serialize(enriched with { SchemaVersion = legacy.SchemaVersion }));
+
+        static InventoryChunk RoundTrip(InventoryReadResult<InventoryEntry> result)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            QueuedBatch batch = InventoryChunkBuilder.Build(Guid.CreateVersion7(), 1, InventorySource.LinuxRpm, now, now,
+                InventoryOutcome.Complete, result.Items).Single();
+            Assert.IsTrue(InventoryChunkCodec.TryRead(batch.Payload, out InventoryChunk? chunk));
+            Assert.IsNotNull(chunk);
+            return chunk;
+        }
+    }
+
+    [TestMethod]
+    public async Task RpmQueueKeepsFormatFenceUntilSnapshotAcknowledgement()
+    {
+        CancellationToken token = context.CancellationToken;
+        string root = Path.Combine(AppContext.BaseDirectory, $"rpm-{Guid.CreateVersion7():N}");
+        try
+        {
+            IdentityVault vault = new(root);
+            Guid id = Guid.CreateVersion7();
+            Guid snapshot = Guid.CreateVersion7();
+            const string server = "https://localhost/";
+            await using (IdentityVault.Session session = vault.Acquire())
+                await session.WriteAsync(new IdentityState { AgentId = id, Server = server, MachineSecret = Convert.ToBase64String(new byte[32]).TrimEnd('=') }, token);
+            AgentSettingsOwner owner = new(id, server, vault.StateDirectory);
+            DurableBatchQueue queue = new(vault, id);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            const InventorySource source = InventorySource.LinuxRpm;
+            IReadOnlyList<QueuedBatch> batches = InventoryChunkBuilder.Build(snapshot, 1, source, now, now, InventoryOutcome.Complete,
+                [new("lib:x86_64:0:1-1", "lib", "0:1-1", "x86_64", RpmUpdates: [], RpmRelease: "fedora:42")]);
+            Assert.AreEqual(EnqueueResult.Queued, await queue.EnqueueInventoryForOwnerAsync(batches, owner, source, 1, snapshot, token));
+            Assert.AreEqual(11L, QueueFormat());
+            DurableBatchQueue reopened = new(vault, id);
+            Assert.IsTrue(await reopened.AcknowledgeAsync(batches[0].BatchId, token));
+            Assert.AreEqual(11L, QueueFormat());
+            InventorySourceStatus complete = new(source, 1, null, 1, InventoryOutcome.Complete, InventoryCompletion.Complete, null, snapshot);
+            InventoryReconcileResult result = await reopened.ReconcileInventoryAsync(owner, new(source, 1, snapshot),
+                new(InventoryStatusResultKind.Success, [complete], owner), token);
+            Assert.AreEqual(InventoryReconcileResult.Completed, result);
+            Assert.AreEqual(2L, QueueFormat());
+
+            long QueueFormat()
+            {
+                using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(vault.StateDirectory, "transport.db"), Mode = SqliteOpenMode.ReadOnly, Pooling = false
+                }.ToString());
+                connection.Open();
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "PRAGMA user_version";
+                return Convert.ToInt64(command.ExecuteScalar());
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [TestMethod]
     public async Task HeartbeatReleasesOnlyOldExpiredBatchesAndRestoresCapacity()
     {

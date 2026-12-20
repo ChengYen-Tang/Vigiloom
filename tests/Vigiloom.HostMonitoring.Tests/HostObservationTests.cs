@@ -66,7 +66,8 @@ public sealed class HostObservationMigrationTests(TestContext context)
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
             AgentCapabilities capabilities = new(AgentFeatures.All, AgentFeatures.Metrics | AgentFeatures.Yara);
-            AgentRuntimeReport runtime = new("0.1.0", "win-x64", ModuleFailures: [new(AgentModule.Inventory, DateTimeOffset.UtcNow)], Capabilities: capabilities);
+            AgentRuntimeReport runtime = new("0.1.0", "win-x64-compat", ModuleFailures: [new(AgentModule.Inventory, DateTimeOffset.UtcNow)],
+                Capabilities: capabilities, CpuFeatures: AgentCpuFeatures.Sse3);
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 2, null, Runtime: runtime), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 1, null), token));
             Assert.AreEqual(AgentIdentityStatus.Conflict, await heartbeat.BeginSessionAsync(identity, new(null, Guid.CreateVersion7()), token));
@@ -80,6 +81,22 @@ public sealed class HostObservationMigrationTests(TestContext context)
             DeviceAgentState device = new(identity.DeviceId, identity.DeviceGeneration, true);
             AgentRegistrationSummary registration = new(identity.AgentId, identity.DeviceGeneration, DateTimeOffset.UtcNow, null);
             AgentConnectionStatus status = await monitor.GetAsync(device, registration, token);
+            AgentConnectionStatus summary = (await monitor.GetConnectionsAsync([new(device, registration)], token))[identity.DeviceId];
+            Assert.AreEqual(runtime.Version, summary.RuntimeVersion);
+            AgentVersionObservation? observation = await new HostUpdateResults(factory, new TargetReader(
+                new(Guid.CreateVersion7(), identity.AgentId, Guid.CreateVersion7(), "0.1.0", runtime.RuntimeIdentifier, new string('a', 64), DateTimeOffset.UtcNow)),
+                TimeProvider.System).GetAsync(identity.AgentId, token);
+            Assert.AreEqual(runtime.RuntimeIdentifier, observation?.ReportedRuntimeIdentifier);
+            Assert.AreEqual(runtime.CpuFeatures, observation?.CpuFeatures);
+            Assert.AreEqual(1, summary.FailedModuleCount);
+            AgentConnectionStatus recent = Assert.ContainsSingle(await monitor.GetRecentAsync(ids =>
+            {
+                Assert.AreEqual(identity.DeviceId, Assert.ContainsSingle(ids));
+                return Task.FromResult<DeviceAgentOverview[]>([new(device, registration)]);
+            }, token));
+            Assert.AreEqual(summary, recent);
+            Assert.IsEmpty(await monitor.GetRecentAsync(_ => Task.FromResult<DeviceAgentOverview[]>(
+                [new(device, registration with { Id = Guid.CreateVersion7() })]), token));
             Assert.AreEqual(AgentConnectionState.Online, status.State);
             Assert.AreEqual(capabilities, status.Process?.Capabilities);
             Assert.AreEqual(AgentModule.Inventory, status.Process?.ModuleFailures?.Single().Module);
@@ -142,6 +159,32 @@ public sealed class HostObservationMigrationTests(TestContext context)
             AgentUpdateResult newUpdateReport = updateReport with { MessageId = Guid.CreateVersion7(), UpdateId = newTarget.UpdateId };
             Assert.AreEqual(AgentUpdateResultStatus.Success, await newResults.ReceiveAsync(newIdentity, newUpdateReport, token));
             Assert.AreEqual("1.2.3", (await newResults.GetAsync(newIdentity.AgentId, token))!.LatestResult!.PackageVersion);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task RecentHostsContinuePastStaleBindingsWithIdenticalHeartbeatTimes() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(target.ConnectionString, token);
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
+                .UseSqlServer(target.ConnectionString).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            DateTimeOffset time = DateTimeOffset.UtcNow;
+            HostAgentStatus[] hosts = Enumerable.Range(0, 44)
+                .Select(_ => new HostAgentStatus(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, time)).ToArray();
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                foreach (HostAgentStatus host in hosts) host.RecordHeartbeat(time);
+                db.AgentStatuses.AddRange(hosts);
+                await db.SaveChangesAsync(token);
+            }
+
+            HostAgentStatus[] current = hosts.OrderByDescending(host => host.RowId).Skip(32).ToArray();
+            HostAgentMonitoring monitor = new(factory, TimeProvider.System);
+            IReadOnlyList<AgentConnectionStatus> recent = await monitor.GetRecentAsync(ids =>
+                Task.FromResult(current.Where(host => ids.Contains(host.DeviceId)).Select(host =>
+                    new DeviceAgentOverview(new(host.DeviceId, 1, true), new(host.Id, 1, time, null))).ToArray()), token);
+            Assert.AreSequenceEqual(current.Take(10).Select(host => host.DeviceId), recent.Select(host => host.DeviceId));
         }, context.CancellationToken);
 
     [TestMethod]

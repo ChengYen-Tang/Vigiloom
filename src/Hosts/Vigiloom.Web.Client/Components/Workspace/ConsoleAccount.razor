@@ -39,14 +39,18 @@
     [Parameter] public string SignIn { get; set; } = "/account/login";
     [Parameter] public string ChangePassword { get; set; } = "/account/change-password";
     [Parameter] public string SignInSecurity { get; set; } = "/account/two-factor-settings";
-    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource lifetime = default!;
     private WorkspaceIdentity? identity;
     private Task? refreshLoop;
     private bool checkedSession;
     private bool refreshing;
     private bool unavailable;
 
-    protected override void OnInitialized() => identity = InitialIdentity;
+    protected override void OnInitialized()
+    {
+        lifetime = CancellationTokenSource.CreateLinkedTokenSource(IdentityClient.Stopping);
+        identity = InitialIdentity;
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {
@@ -58,22 +62,22 @@
         using PeriodicTimer timer = new(TimeSpan.FromSeconds(30));
         try
         {
-            do
+            // The server has already revalidated the cookie and rendered the current user for this navigation.
+            while (await timer.WaitForNextTickAsync(token))
             {
                 await InvokeAsync(async () =>
                 {
                     await RefreshAsync();
-                    StateHasChanged();
+                    if (!token.IsCancellationRequested) StateHasChanged();
                 });
             }
-            while (await timer.WaitForNextTickAsync(token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async Task RefreshAsync()
     {
-        if (refreshing) return;
+        if (refreshing || lifetime.IsCancellationRequested) return;
         refreshing = true;
         try
         {
@@ -81,6 +85,7 @@
             unavailable = false;
             checkedSession = true;
         }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception exception) when (!lifetime.IsCancellationRequested)
         {
             Logger.LogWarning(exception, "Could not verify the console session.");

@@ -27,6 +27,7 @@ using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Resources.AgentPackages;
+using Vigiloom.Resources.Application.AgentPackages;
 using Vigiloom.Resources.Application.AgentIdentity;
 
 namespace Vigiloom.Resources.Tests;
@@ -53,6 +54,7 @@ public sealed class InternalApiTests
             Guid source = Guid.CreateVersion7();
             Group group = new("Applications", now);
             Group self = new("Self", now);
+            Device hostDevice = new("QA host", "qa.test", true, now);
             ApplicationService selfService = new(source, "self", "prod", "Self", "", now);
             ApplicationService[] services = Enumerable.Range(0, 301).Select(index =>
                 new ApplicationService(source, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
@@ -62,11 +64,38 @@ public sealed class InternalApiTests
                 db.Groups.AddRange(group, self);
                 db.ApplicationServices.AddRange(services);
                 db.ApplicationServices.Add(selfService);
+                db.Devices.Add(hostDevice);
                 db.ServiceGroups.AddRange(new ServiceGroup(group.Id, services[0].Id), new(self.Id, selfService.Id));
                 await db.SaveChangesAsync(token);
             }
 
             using HttpClient client = host.CreateClient();
+            using HttpResponseMessage lookup = await client.PostAsJsonAsync("/internal/v1/resource-names",
+                new ResourceNameQuery([hostDevice.Id, selfService.Id], [services[0].Id]), token);
+            lookup.EnsureSuccessStatusCode();
+            ResourceNames? names = await lookup.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(names);
+            Assert.HasCount(1, names.Devices);
+            Assert.HasCount(1, names.Services);
+            Assert.AreEqual("QA host", names.Find(hostDevice.Id, "device"));
+            Assert.AreEqual("Application 000 · prod", names.Find(services[0].Id, "service"));
+
+            ResourceNameQuery candidates = new([hostDevice.Id], [selfService.Id, services[0].Id, services[300].Id]);
+            using HttpResponseMessage monitored = await client.PostAsJsonAsync("/internal/v1/resource-names/monitoring", candidates, token);
+            monitored.EnsureSuccessStatusCode();
+            ResourceNames? allNames = await monitored.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(allNames);
+            Assert.AreEqual("QA host", allNames.Devices[hostDevice.Id]);
+            Assert.AreEqual("Application 300", allNames.Services[services[300].Id]);
+            Assert.IsFalse(allNames.Services.ContainsKey(selfService.Id));
+            using HttpResponseMessage scoped = await client.PostAsJsonAsync($"/internal/v1/resource-names/monitoring?groupId={group.Id:D}", candidates, token);
+            scoped.EnsureSuccessStatusCode();
+            ResourceNames? groupNames = await scoped.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(groupNames);
+            Assert.IsEmpty(groupNames.Devices);
+            Assert.AreEqual(services[0].Id, Assert.ContainsSingle(groupNames.Services.Keys));
+            Assert.IsNull(names.Find(selfService.Id, "device"));
+
             const string catalogue = "/internal/v1/group-management/services?ungrouped=false&excludeSelf=true";
             GroupServiceOverviewPage? first = await client.GetFromJsonAsync<GroupServiceOverviewPage>($"{catalogue}&overview=true&page=1", token);
             Assert.IsNotNull(first);
@@ -324,6 +353,7 @@ public sealed class InternalApiTests
                     if (dispatcher is not null) services.Remove(dispatcher);
                     services.RemoveAll<GitHubAgentReleases>();
                     services.AddSingleton(new GitHubAgentReleases(github));
+                    services.AddSingleton<IHostAgentVersion>(new LegacyCpuHost());
                     services.RemoveAll<IApiCredentialValidation>();
                     services.AddSingleton<IApiCredentialValidation, TestCredentialValidation>();
                     services.AddHttpClient(nameof(IdentityCookieValidator)).ConfigurePrimaryHttpMessageHandler(() => identityHandler);
@@ -396,11 +426,19 @@ public sealed class InternalApiTests
             Assert.AreEqual(agentId, (await authenticated.Content.ReadFromJsonAsync<RegisteredAgentIdentity>(cancellationToken: token))?.AgentId);
             using HttpResponseMessage downloaded = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64" }, token);
             Assert.AreEqual(HttpStatusCode.NoContent, downloaded.StatusCode);
-            AgentPackageView package = (await client.GetFromJsonAsync<AgentPackagePage>("/internal/v1/agent-packages", token))!.Items.Single();
+            using HttpResponseMessage compatible = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64-compat" }, token);
+            Assert.AreEqual(HttpStatusCode.NoContent, compatible.StatusCode);
+            AgentPackagePage catalog = (await client.GetFromJsonAsync<AgentPackagePage>("/internal/v1/agent-packages", token))!;
+            Assert.HasCount(2, catalog.Items);
+            AgentPackageView standard = catalog.Items.Single(item => item.RuntimeIdentifier == "win-x64");
+            AgentPackageView package = catalog.Items.Single(item => item.RuntimeIdentifier == "win-x64-compat");
+            using HttpResponseMessage rejected = await client.PutAsJsonAsync($"/internal/v1/agents/{agentId:D}/assignment", new AgentVersionAssignmentCommand(standard.Id, "", actorId), token);
+            Assert.AreEqual(VersionAssignmentResult.Conflict, await rejected.Content.ReadFromJsonAsync<VersionAssignmentResult>(cancellationToken: token));
             using HttpResponseMessage assigned = await client.PutAsJsonAsync($"/internal/v1/agents/{agentId:D}/assignment", new AgentVersionAssignmentCommand(package.Id, "", actorId), token);
             Assert.AreEqual(VersionAssignmentResult.Saved, await assigned.Content.ReadFromJsonAsync<VersionAssignmentResult>(cancellationToken: token));
             AgentVersionTarget? target = await client.GetFromJsonAsync<AgentVersionTarget>($"/internal/v1/agents/{agentId:D}/target", token);
             Assert.IsNotNull(target);
+            Assert.AreEqual("win-x64-compat", target.RuntimeIdentifier);
             using HttpResponseMessage manifest = await client.GetAsync($"/internal/v1/agents/{agentId:D}/update/targets/{target.ManifestSha256}.json", token);
             Assert.AreEqual(HttpStatusCode.OK, manifest.StatusCode);
             Assert.AreSequenceEqual(packageBytes, await client.GetByteArrayAsync($"/internal/v1/agents/{agentId:D}/update/packages/{archiveHash}", token));
@@ -433,8 +471,10 @@ public sealed class InternalApiTests
                 Assert.AreEqual(HttpStatusCode.OK, readerCookie.StatusCode);
                 using HttpResponseMessage deniedAgentManagement = await cookieClient.GetAsync($"/api/v1/agent-management/devices/{active.Id:D}", token);
                 Assert.AreEqual(HttpStatusCode.Forbidden, deniedAgentManagement.StatusCode);
-                using HttpResponseMessage deniedTemplates = await cookieClient.GetAsync("/api/v1/admin/publications/templates", token);
-                Assert.AreEqual(HttpStatusCode.Forbidden, deniedTemplates.StatusCode);
+                using HttpResponseMessage removedTemplates = await cookieClient.GetAsync("/api/v1/admin/publications/templates", token);
+                Assert.AreEqual(HttpStatusCode.NotFound, removedTemplates.StatusCode);
+                using HttpResponseMessage deniedPublication = await cookieClient.GetAsync($"/api/v1/admin/publications/devices/{active.Id:D}", token);
+                Assert.AreEqual(HttpStatusCode.Forbidden, deniedPublication.StatusCode);
                 identityHandler.Revoked = true;
                 using HttpResponseMessage revokedCookie = await cookieClient.GetAsync("/api/v1/devices/", token);
                 Assert.AreEqual(HttpStatusCode.Unauthorized, revokedCookie.StatusCode);
@@ -491,13 +531,24 @@ public sealed class InternalApiTests
             Task.FromResult(value is "read" or "write" ? new VerifiedApiCredentialResponse(Guid.CreateVersion7(), value, value == "write") : null);
     }
 
+    private sealed class LegacyCpuHost : IHostAgentVersion
+    {
+        public Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token) =>
+            Task.FromResult<AgentVersionObservation?>(new("1.0.0", "win-x64-compat", DateTimeOffset.UtcNow, null)
+                { CpuFeatures = AgentCpuFeatures.Standard & ~AgentCpuFeatures.Popcnt });
+    }
+
     private sealed class ReleaseHandler(byte[] archive, string hash) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.RequestUri!.Host == "api.github.com")
             {
-                string json = $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{archive.Length}},"digest":"sha256:{{hash}}"}]}""";
+                string json = $$"""
+                    {"tag_name":"agent-v1.2.3","assets":[
+                        {"name":"agent-win-x64.zip","size":{{archive.Length}},"digest":"sha256:{{hash}}"},
+                        {"name":"agent-win-x64-compat.zip","size":{{archive.Length}},"digest":"sha256:{{hash}}"}]}
+                    """;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });

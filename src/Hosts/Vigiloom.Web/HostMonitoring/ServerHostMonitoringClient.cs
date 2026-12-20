@@ -61,7 +61,7 @@ internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider aut
     public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
     {
         ClaimsPrincipal? user = await AuthorizeAsync(token);
-        HostLogPage? page = await logs.GetAsync(deviceId, from, until, cursor, null, token, filter);
+        HostLogPage? page = await logs.GetAsync(deviceId, from, until, cursor, filter?.FileId, token, filter);
         if (page is null) return null;
         HostLogPage result = page with { RetentionDays = (await retention.GetAsync(token)).LogDays };
         if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) throw new UnauthorizedAccessException();

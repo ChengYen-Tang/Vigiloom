@@ -10,6 +10,28 @@
 
 @if (evidence is { } entry)
 {
+    @if (Entry is { } item)
+    {
+        <div class="evidence-tabs">
+            <input type="radio" name="evidence" id="general" checked /><label for="general">@T("一般資訊", "一般信息", "General")</label>
+            <input type="radio" name="evidence" id="properties" /><label for="properties">@T("詳細資料", "详细信息", "Details")</label>
+            <input type="radio" name="evidence" id="raw" /><label for="raw">@(item.SourceKind == AgentLogSourceKind.WindowsEvent ? T("原始 XML", "原始 XML", "Raw XML") : T("原始記錄", "原始记录", "Original"))</label>
+            <div class="general">
+                <p class="log-text">@(entry.Summary ?? entry.Content)</p>
+                <small>@entry.SourceName · @item.Provider @item.EventId · @ConsoleText.Time(item.OccurredAt ?? item.ReceivedAt, "yyyy-MM-dd HH:mm:ss") UTC</small>
+            </div>
+            <dl class="event-fields properties">
+                <dt>@T("來源", "来源", "Source")</dt><dd>@(item.Channel ?? entry.SourceName)</dd>
+                @foreach (HostLogField field in entry.Fields ?? [])
+                {
+                    <dt>@field.Name</dt><dd class="log-text">@field.Value</dd>
+                }
+            </dl>
+            <pre class="log-text raw">@entry.Content</pre>
+        </div>
+    }
+    else
+    {
     <small>@entry.SourceName · @ConsoleText.Time(entry.ReceivedAt) UTC</small>
     <p class="log-text">@(entry.Summary ?? entry.Content)</p>
     @if (entry.Fields is { Count: > 0 } fields)
@@ -29,11 +51,13 @@
             <pre class="log-text">@entry.Content</pre>
         </details>
     }
+    }
 }
 else if (failed) { <p role="alert">@T("暫時無法讀取日誌", "暂时无法读取日志", "Log temporarily unavailable")</p> }
 else { <p class="muted">@T("找不到這筆日誌", "找不到这条日志", "Log not found")</p> }
 
 @code {
+    [Parameter] public HostLogEntry? Entry { get; set; }
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid AgentId { get; set; }
     [Parameter] public Guid MessageId { get; set; }

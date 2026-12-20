@@ -6,8 +6,7 @@
 
 @if (instance is { } item)
 {
-    <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="instance-title">
-        <div class="heading"><h2 id="instance-title">@item.ExternalInstanceId</h2><a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+    <WorkspaceDialog TitleId="instance-title" Title="@item.ExternalInstanceId" CloseUrl="@Close">
         @if (error is not null) { <p class="bad" role="alert">@error</p> }
         <form method="post" @formname="application-instance" @onsubmit="ApplyAsync" class="form-grid">
             <AntiforgeryToken /><input type="hidden" name="version" value="@item.Version" />
@@ -26,7 +25,7 @@
                 </div>
             }
         </form>
-    </section></div>
+    </WorkspaceDialog>
 }
 
 @code {

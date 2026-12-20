@@ -33,7 +33,7 @@ public static class InventoryChunkBuilder
             hasWindowsRelease |= item.WindowsEdition is not null || item.WindowsRelease is not null || item.WindowsBuild is not null || item.WindowsRevision is not null;
             hasWindowsInstallationType |= item.WindowsInstallationType is not null;
             hasWindowsRelationships |= item.UpdateServerSelection is not null || item.UpdateServiceId is not null || item.UpdateSupersededIds is not null;
-            memberCount += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
+            memberCount += item.MemberCount;
             if (memberCount > InventoryChunkCodec.MaximumSnapshotMembers)
                 throw new ArgumentException("Inventory snapshot has too many group members.", nameof(entries));
             int measured = InventoryDigest.MeasureEntry(item);
@@ -63,7 +63,8 @@ public static class InventoryChunkBuilder
         for (int index = 0; index < chunks.Count; index++)
         {
             Guid batchId = Guid.CreateVersion7();
-            int schema = source == InventorySource.WindowsUpdate && hasWindowsRelationships ? InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion :
+            int schema = source == InventorySource.LinuxRpm && entries.Count != 0 && entries[0].RpmUpdates is not null ? InventoryChunkCodec.RpmUpdateSchemaVersion :
+                source == InventorySource.WindowsUpdate && hasWindowsRelationships ? InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion :
                 source == InventorySource.WindowsUpdate || source == InventorySource.HostSystem && hasWindowsInstallationType ? InventoryChunkCodec.WindowsUpdateSchemaVersion :
                 source == InventorySource.LinuxDpkg && hasSourcePackage ? InventoryChunkCodec.DpkgSourceSchemaVersion :
                 source == InventorySource.HostSystem && hasWindowsRelease ? InventoryChunkCodec.WindowsReleaseSchemaVersion :

@@ -25,7 +25,8 @@ using Vigiloom.Security.Application;
 namespace Vigiloom.Security;
 
 /// <summary>Consumes Host batches and commits security effects with the delivery receipt.</summary>
-public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClientFactory clients, IEnumerable<IOutboxHandler>? handlers = null, IYaraTimelineWriter? timeline = null, Vigiloom.Infrastructure.Messaging.EventOutbox? workWriter = null, IDetectionTimelineWriter? detectionTimeline = null) : IServiceWorkHandler
+public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClientFactory clients, IEnumerable<IOutboxHandler>? handlers = null, IYaraTimelineWriter? timeline = null, Vigiloom.Infrastructure.Messaging.EventOutbox? workWriter = null, IDetectionTimelineWriter? detectionTimeline = null,
+    IYaraScanNotifier? yaraNotifier = null, Vigiloom.Contracts.Notifications.INotificationWriter? notifications = null) : IServiceWorkHandler
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
@@ -155,14 +156,14 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         if (batch.Kind == "inventory" && InventoryChunkCodec.TryRead(payload, out InventoryChunk? inventory) && inventory!.BatchId == batch.BatchId)
         {
             await transaction.SaveAsync("staging", token);
-            InventoryStageResult result = await new InventoryStageWriter(detectionTimeline).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), inventory, now, token);
+            InventoryStageResult result = await new InventoryStageWriter(detectionTimeline, workWriter).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), inventory, now, token);
             if (result == InventoryStageResult.CapacityExceeded) throw new InvalidOperationException("Inventory staging is busy.");
             if (result is InventoryStageResult.Conflict or InventoryStageResult.Expired) await transaction.RollbackAsync("staging", token);
         }
         else if (batch.Kind == "integrity" && IntegrityChunkCodec.TryRead(payload, out IntegrityChunk? integrity) && integrity!.BatchId == batch.BatchId)
         {
             await transaction.SaveAsync("staging", token);
-            IntegrityStageResult result = await new IntegrityStageWriter(detectionTimeline).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), integrity, now, token);
+            IntegrityStageResult result = await new IntegrityStageWriter(detectionTimeline, yaraNotifier).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), integrity, now, token);
             if (result == IntegrityStageResult.CapacityExceeded) throw new InvalidOperationException("Integrity staging is busy.");
             if (result is IntegrityStageResult.Conflict or IntegrityStageResult.Expired) await transaction.RollbackAsync("staging", token);
         }
@@ -200,8 +201,15 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
                 scan.EngineVersion = yara.Result.EngineVersion;
                 scan.OutputTruncated = yara.Result.OutputTruncated; scan.CompletedAt = yara.Result.CompletedAt;
                 await db.SaveChangesAsync(token);
+                bool matched = yara.Result.Outcome == YaraScanOutcome.Completed && !string.IsNullOrWhiteSpace(scan.Output);
+                if (matched && notifications is not null)
+                {
+                    await notifications.WriteAsync(new(scan.Id, "yara", scan.CompletedAt.Value, "YARA rule matched",
+                        $"Device: {scan.DeviceId:D}. Scan: {scan.Id:D}. Review matched files in Vigiloom.", ResourceId: scan.DeviceId),
+                        sql, transaction, token);
+                }
                 await (timeline ?? throw new InvalidOperationException("Timeline writer is required."))
-                    .RecordAsync(db, scan.Id, scan.DeviceId, scan.FilePath, scan.Outcome.Value, scan.CompletedAt.Value, token);
+                    .RecordAsync(db, scan.Id, scan.DeviceId, scan.FilePath, scan.Outcome.Value, scan.CompletedAt.Value, token, matched);
             }
         }
         else throw new InvalidOperationException("Security batch type or identity does not match its payload.");

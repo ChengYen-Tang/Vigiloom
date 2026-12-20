@@ -67,9 +67,19 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.HasCount(200, firstCves);
             Assert.HasCount(6, secondCves);
             Assert.IsFalse(firstCves.Overlaps(secondCves));
+            Assert.Contains(next => first.Items.Any(prior => ReferenceEquals(prior.Document, next.Document)), second.Items);
             await db.IntelligenceActivations.Where(x => x.SourceId == source.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.ActivatedAt, DateTimeOffset.UtcNow), token);
             MsrcProductPage changed = await lookup.FindAsync(source.Id, staged.RevisionId.Value, product, first.NextCve, token, first);
             Assert.AreEqual(MsrcCandidateStatus.Changed, changed.Status);
+
+            // A correct total cannot compensate for missing associations in one of the documents.
+            byte[] firstDigest = await db.MsrcDocuments.Where(x => x.RevisionId == staged.RevisionId && x.DocumentId == "2025-Nov")
+                .Select(x => x.Digest).SingleAsync(token);
+            await db.MsrcArtifacts.ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.IndexedCveCount, x => x.IndexedCveCount + (x.Digest == firstDigest ? -1 : 1))
+                .SetProperty(x => x.IndexedProductCount, x => x.IndexedProductCount + (x.Digest == firstDigest ? -1 : 1)), token);
+            Assert.IsNull(await MsrcRevisionEligibility.AssociationCountAsync(db, source.Id, staged.RevisionId.Value, token));
+            Assert.IsFalse(await MsrcRevisionEligibility.HasProductIndexAsync(db, staged.RevisionId.Value, token));
         }, context.CancellationToken);
 
     [TestMethod]
@@ -376,6 +386,33 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(WindowsEvaluationStatus.Ready, withRelation.Status);
             Assert.AreEqual("5031364", withRelation.Cves!.Single().CatalogReferences!.Single().InstalledKb);
             Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, withRelation, TimeSpan.FromDays(14), token));
+            int events = timeline.Entries.Count;
+            int evaluationCount = await db.VulnerabilityEvaluations.CountAsync(token);
+            WindowsProductAssessment repeat = withRelation with { RunId = Guid.CreateVersion7() };
+            Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, repeat, TimeSpan.FromDays(14), token));
+            Assert.AreEqual(evaluationCount, await db.VulnerabilityEvaluations.CountAsync(token));
+            Domain.Vulnerabilities.VulnerabilityFinding latest = await db.VulnerabilityFindings.AsNoTracking().SingleAsync(x => x.LastRunId == repeat.RunId, token);
+            Assert.AreEqual(withRelation.RunId, latest.LastEvidenceRunId);
+            Assert.HasCount(events, timeline.Entries);
+            using MicrosoftCatalogCache cold = new((_, _, _) => Task.FromResult(new CatalogRelationResult(CatalogRelationStatus.Unavailable)), TimeProvider.System);
+            WindowsProductAssessment interrupted = await new WindowsProductEvaluation(factory, TimeProvider.System, cold)
+                .EvaluateAsync(owner, TimeSpan.FromDays(14), token);
+            Assert.IsFalse(interrupted.CatalogComplete);
+            Assert.AreEqual(withRelation.CatalogCheckedAt, interrupted.CatalogCheckedAt);
+            Assert.AreEqual(withRelation.Cves!.Single().CatalogReferences!.Single(), interrupted.Cves!.Single().CatalogReferences!.Single());
+            Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, interrupted, TimeSpan.FromDays(14), token));
+            Assert.AreEqual(evaluationCount, await db.VulnerabilityEvaluations.CountAsync(token));
+            Assert.HasCount(events, timeline.Entries);
+            CatalogBatchResult unavailable = await cold.GetBatchAsync(withRelation.Product!, ["5031364"], token);
+            Assert.IsEmpty((await WindowsCatalogHistory.SupplementAsync(db, owner, source.Id, withRelation.Product!, unavailable,
+                withRelation.CatalogCheckedAt!.Value.AddHours(23), token)).Evidence);
+            Assert.IsEmpty((await WindowsCatalogHistory.SupplementAsync(db, owner with { DeviceGeneration = 2 }, source.Id,
+                withRelation.Product!, unavailable, DateTimeOffset.UtcNow, token)).Evidence);
+            using MicrosoftCatalogCache refreshed = new((_, _, _) => Task.FromResult(new CatalogRelationResult(CatalogRelationStatus.Ready,
+                "db2ed84f-9b54-41f7-b056-eb5d42725946", ["9999999"])), TimeProvider.System);
+            WindowsProductAssessment replaced = await new WindowsProductEvaluation(factory, TimeProvider.System, refreshed)
+                .EvaluateAsync(owner, TimeSpan.FromDays(14), token);
+            Assert.IsEmpty(replaced.Cves!.Single().CatalogReferences!);
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? savedWithRelation = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token);
             Assert.AreEqual("1234567", savedWithRelation!.Items.Single().WindowsDetails!.CatalogReferences!.Single().SupersededKb);
             Assert.AreEqual((int)MatchState.Fixed, savedWithRelation.Items.Single().State);
@@ -385,12 +422,23 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsNotNull(updatedHistory);
             Assert.Contains(x => x.State == (int)MatchState.Fixed, updatedHistory.Items);
             Assert.Contains(x => x.State == (int)MatchState.Unknown, updatedHistory.Items);
+            WindowsProductAssessment revised = repeat with { RunId = Guid.CreateVersion7(),
+                Cves = repeat.Cves!.Select(x => x with { MicrosoftSeverity = "Critical" }).ToArray() };
+            Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, revised, TimeSpan.FromDays(14), token));
+            Assert.AreEqual(evaluationCount + 1, await db.VulnerabilityEvaluations.CountAsync(token));
+            Assert.HasCount(events, timeline.Entries);
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);
             WindowsAssessmentWriter notifyingWriter = new(factory, new OwnerFence(true), TimeProvider.System, new NotificationWriter());
             WindowsProductAssessment? affected = withRelation with { RunId = Guid.CreateVersion7(), Cves = withRelation.Cves!.Select(x => x with
                 { ObservedKbs = [], SupersedingKbs = [], VendorKnownAffected = true, RebootObserved = false, AmbiguousProduct = false }).ToArray() };
+            WindowsProductAssessment uncertain = affected with { RunId = Guid.CreateVersion7(), CatalogComplete = false };
+            Assert.AreEqual(WindowsWriteResult.Written, await notifyingWriter.WriteAsync(owner, uncertain, TimeSpan.FromDays(14), token));
+            Assert.AreEqual((int)MatchState.Unknown, await db.VulnerabilityFindings.AsNoTracking()
+                .Where(x => x.LastRunId == uncertain.RunId).Select(x => x.CurrentState).SingleAsync(token));
+            await using (OperationsDbContext operations = new(operationOptions))
+                Assert.IsFalse(await operations.Set<Notification>().AnyAsync(token));
             Assert.AreEqual(WindowsWriteResult.Written, await notifyingWriter.WriteAsync(owner, affected, TimeSpan.FromDays(14), token));
             Assert.AreEqual(WindowsWriteResult.AlreadyWritten, await notifyingWriter.WriteAsync(owner, affected, TimeSpan.FromDays(14), token));
             WindowsProductAssessment unknownAlert = affected with { RunId = Guid.CreateVersion7(), Cves = affected.Cves!.Select(x => x with { RebootObserved = true }).ToArray() };

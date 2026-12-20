@@ -18,7 +18,7 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
     internal const string SourceKey = "msrc-cvrf";
     internal const string Mapping = "msrc-cvrf-index-v2";
     internal const string Schema = "msrc-cvrf-v3";
-    private const int MaximumDocumentBytes = 64 * 1024 * 1024;
+    internal const int MaximumDocumentBytes = 64 * 1024 * 1024;
     private const int MaximumDocuments = 2000;
 
     internal async Task<MsrcStageResult> StageAsync(Guid sourceId, byte[] expectedVersion, MsrcDocumentClient client,

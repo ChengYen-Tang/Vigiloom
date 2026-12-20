@@ -1,13 +1,14 @@
 @page "/devices/{Id:guid}/vulnerabilities"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using Vigiloom.Contracts.Vulnerabilities
+@using Vigiloom.Contracts.Agent.Inventory
 @inject IVulnerabilityClient Vulnerabilities
 @inject IDeviceManagement Devices
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<HostDialog Id="Id" Tab="security" Title="@Title" Size="wide">
-    <div><small><a href="@Back">@device?.Name</a></small><h1>@Title</h1></div>
+<HostDialog Id="Id" Tab="@OriginTab" CloseUrl="@Back" Title="@Title" Size="wide">
+    <div><small><a href="@HostUrl">@device?.Name</a></small><h1>@Title</h1></div>
     @if (device is not null && Finding is Guid key && key.Version == 7)
     {
         <FindingHistory DeviceId="Id" FindingId="key" Close="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["finding"] = null, ["cursor"] = null, ["untilUnix"] = null })" />
@@ -15,11 +16,28 @@
     else
     {
     <section class="card">
-        <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
+        <div class="heading"><h2>@(page?.Rpm is null ? T("漏洞紀錄", "漏洞记录", "Findings") : T("待套用的安全更新", "待应用的安全更新", "Pending security updates"))</h2>
             <form class="actions" method="get">
+                <InventoryFields />
+                @if (Timeline is string timeline) { <input type="hidden" name="timeline" value="@timeline" /> }
+                @if (OriginTab == "inventory")
+                {
+                    <input type="hidden" name="origin" value="inventory" />
+                    @foreach (string keyName in InventoryKeys)
+                    {
+                        @if (HttpContext.Request.Query[keyName].FirstOrDefault() is string value)
+                        {
+                            <input type="hidden" name="@keyName" value="@value" />
+                        }
+                    }
+                }
                 @if (Group.HasValue) { <input type="hidden" name="group" value="@Group" /> }
-                <input aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
+                <input type="search" placeholder="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
                 <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+                @if (!string.IsNullOrWhiteSpace(Search))
+                {
+                    <a class="button" href="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["search"] = null, ["page"] = null, ["finding"] = null })">@T("清除篩選", "清除筛选", "Clear filters")</a>
+                }
             </form>
         </div>
         @if (page is { } view)
@@ -27,24 +45,55 @@
             @if (Notice(view) is { } notice)
             {
                 <p role="status" class="warn">@notice</p>
-                @if (view.Windows is { IntelligenceStatus: "Unavailable" })
+                @if (view.Windows is { IntelligenceStatus: "Unavailable", ObservedAt: not null })
                 {
                     <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                         <a class="button" href="/settings/intelligence">@T("管理情報來源", "管理情报来源", "Manage intelligence sources")</a>
                     </AuthorizeView>
                 }
             }
-            <div class="table"><table>
-                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+            @if (view.Rpm is { } rpm)
+            {
+                <p class="muted">@rpm.Distribution · @T("本機 DNF 安全更新快取", "本机 DNF 安全更新缓存", "Local DNF security update cache") @rpm.ObservedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'")</p>
+                @if (rpm.Items.Count > 0)
+                {
+                    <div class="table record-table"><table>
+                        <thead><tr><th>@Advisory</th><th>@Severity</th><th>@Package</th><th>@Installed</th><th>@Fixed</th></tr></thead>
+                        <tbody>@foreach (RpmUpdateRow update in rpm.Items)
+                        {
+                            <tr>
+                                <td data-label="@Advisory">@update.Advisory</td>
+                                <td data-label="@Severity">@(update.Severity == "None" ? "—" : update.Severity)</td>
+                                <td data-label="@Package">@(update.Package).@update.Architecture</td>
+                                <td data-label="@Installed">@(update.InstalledVersion ?? T("多個版本", "多个版本", "Multiple versions"))</td>
+                                <td data-label="@Fixed">@update.FixedVersion</td>
+                            </tr>
+                        }</tbody>
+                    </table></div>
+                }
+                else if (view.Status == VulnerabilityCoverageStatus.UpdatesOnly)
+                {
+                    <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
+                        ? T("本機快取未列出待套用的安全更新", "本机缓存未列出待应用的安全更新", "No pending security updates listed in the local cache")
+                        : T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching records"))</p>
+                }
+            }
+            else if (view.Items.Count > 0)
+            {
+            <div class="table record-table"><table>
+                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
                 {
-                    <tr @key="row.Id"><td>@row.AdvisoryId</td><td>@row.PackageKey</td><td>@row.BinaryVersion</td><td>@(row.FixedVersion ?? "—")</td><td>@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
+                    <tr @key="row.Id"><td data-label="@T("漏洞", "漏洞", "Advisory")">@row.AdvisoryId</td>
+                        <td data-label="@Severity">@SeverityLabel(row)</td>
+                        <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State)</span></td>
+                        <td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@T("目前版本", "当前版本", "Installed")">@row.BinaryVersion</td><td data-label="@T("修補版本", "修复版本", "Fixed")">@(row.FixedVersion ?? "—")</td><td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
                         <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
                                       Subtitle="@($"{device?.Name} · {ConsoleText.Time(row.LastEvaluatedAt)} UTC")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
                             <ChildContent>
                             <div class="cards">
-                                <StatCard Title="@T("嚴重度", "严重程度", "Severity")" Value="@(row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—")" />
-                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State)" Tone="@(row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral")" />
+                                <StatCard Title="@Severity" Value="@SeverityLabel(row)" />
+                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State)" Tone="@RemediationTone(row)" />
                             </div>
                             <dl class="detail-fields">
                                 <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
@@ -60,7 +109,8 @@
                     </td></tr>
                 }</tbody>
             </table></div>
-            @if (view.Items.Count == 0 && Notice(view) is null)
+            }
+            @if (view.Rpm is null && view.Items.Count == 0 && Notice(view) is null)
             {
                 <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
                     ? T("已完成評估，未發現漏洞", "已完成评估，未发现漏洞", "Assessment complete. No vulnerabilities found.")
@@ -78,7 +128,21 @@
 
 @code {
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    private string Back => HostDialog.Back(Id, "security", Group);
+    private static readonly string[] InventoryKeys = ["softwareSearch", "source", "softwarePage"];
+    private string OriginTab => HttpContext.Request.Query["origin"] == "inventory" ? "inventory" : "security";
+    private string? Timeline => HostDialog.Timeline(HttpContext.Request.Query);
+    private string Back => Timeline ?? HostUrl;
+    private string HostUrl
+    {
+        get
+        {
+            IQueryCollection query = HttpContext.Request.Query;
+            string url = HostDialog.Back(query, Id, OriginTab, Group);
+            return OriginTab == "inventory" ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(url,
+                new Dictionary<string, string?> { ["search"] = query["softwareSearch"].FirstOrDefault(),
+                    ["source"] = query["source"].FirstOrDefault(), ["softwarePage"] = query["softwarePage"].FirstOrDefault() }) : url;
+        }
+    }
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery] private Guid? Finding { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
@@ -86,16 +150,35 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private DeviceDetails? device;
     private CurrentVulnerabilityPage? page;
+    private static string Advisory => T("安全公告", "安全公告", "Security advisory");
+    private static string Package => T("套件", "软件包", "Package");
+    private static string Installed => T("目前版本", "当前版本", "Installed");
+    private static string Fixed => T("修補版本", "修复版本", "Fixed");
+    private static string Severity => T("嚴重度", "严重程度", "Severity");
+    private static string SeverityLabel(CurrentVulnerability row) => row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—";
+    private static string RemediationTone(CurrentVulnerability row) => row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral";
     private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
     internal static string? Notice(CurrentVulnerabilityPage view) => view switch
     {
+        { Rpm: not null, Status: VulnerabilityCoverageStatus.Missing } =>
+            T("缺少安全更新資料，請確認 Agent 版本及 DNF 公告快取。", "缺少安全更新数据，请确认 Agent 版本及 DNF 公告缓存。", "Security update data unavailable. Check the Agent version and DNF advisory cache."),
+        { Rpm: not null, Status: VulnerabilityCoverageStatus.UpdatesOnly } =>
+            T("僅列出本機快取中的安全更新，可能缺少最新公告。", "仅列出本机缓存中的安全更新，可能缺少最新公告。", "Only cached security updates are shown. Recent advisories may be missing."),
         { Status: VulnerabilityCoverageStatus.Unsupported } => T("不支援此作業系統", "不支持此操作系统", "Unsupported operating system"),
         { RankingChanged: true } => T("情報已變更，請重新查詢", "情报已变更，请重新查询", "Intelligence changed. Refresh the results."),
+        { Windows.InventoryStatus: InventoryOutcome.PermissionDenied } => T("Windows Update 盤點權限不足，漏洞評估未完成", "Windows Update 盘点权限不足，漏洞评估未完成", "Windows Update access denied. Assessment incomplete."),
+        { Windows.InventoryStatus: InventoryOutcome.Error } => T("Windows Update 盤點失敗，漏洞評估未完成", "Windows Update 盘点失败，漏洞评估未完成", "Windows Update inventory failed. Assessment incomplete."),
         { Windows: { ObservedAt: null } } => T("等待 Windows 更新盤點", "等待 Windows 更新盘点", "Waiting for Windows Update inventory"),
         { Windows.IntelligenceStatus: "Unavailable" } => T("Microsoft 漏洞情報尚未就緒", "Microsoft 漏洞情报尚未就绪", "Microsoft vulnerability intelligence is unavailable"),
         { Status: VulnerabilityCoverageStatus.Missing } => T("等待漏洞評估", "等待漏洞评估", "Awaiting vulnerability assessment"),
         { Status: VulnerabilityCoverageStatus.Stale } or { Windows.Stale: true } => T("評估資料已過期", "评估数据已过期", "Assessment data is stale"),
-        { UnknownPackageCount: > 0 } or { WindowsProductDiscoveryComplete: false } or { WindowsCatalogComplete: false } or
+        { WindowsProductDiscoveryComplete: false, WindowsCatalogComplete: false } =>
+            T("Microsoft 公告的產品對應與更新目錄比對均不完整", "Microsoft 公告的产品对应与更新目录比对均不完整", "Microsoft product mappings and update catalog checks are incomplete"),
+        { WindowsProductDiscoveryComplete: false } =>
+            T("部分 Microsoft 公告無法確認適用產品", "部分 Microsoft 公告无法确认适用产品", "Some Microsoft advisories lack a clear product mapping"),
+        { WindowsCatalogComplete: false } =>
+            T("Microsoft 更新目錄比對未完成", "Microsoft 更新目录比对未完成", "Microsoft Update Catalog checks are incomplete"),
+        { UnknownPackageCount: > 0 } or
             { Windows: not null, WindowsProductDiscoveryComplete: null } or { Windows: not null, WindowsCatalogComplete: null } or
             { Windows.IntelligenceStatus: not "Ready" } => T("評估範圍不完整", "评估范围不完整", "Assessment coverage is incomplete"),
         _ => null

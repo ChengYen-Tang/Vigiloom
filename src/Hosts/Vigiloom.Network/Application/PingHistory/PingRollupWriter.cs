@@ -22,10 +22,10 @@ internal static class PingRollupWriter
             SELECT * FROM [network].[PingRollups]
             WITH (UPDLOCK, HOLDLOCK, INDEX(IX_PingRollups_DeviceId_WindowStart_Target_Location), FORCESEEK)
             """).SingleOrDefaultAsync(row => row.DeviceId == sample.DeviceId && row.WindowStart == start &&
-                row.Target == target && row.Location == sample.Location, token);
+                row.Target == target && row.Location == sample.Location && row.AdapterId == sample.AdapterId, token);
         if (bucket is null)
         {
-            bucket = new PingRollup(sample.DeviceId, target, sample.Location, start);
+            bucket = new PingRollup(sample.DeviceId, target, sample.Location, start) { AdapterId = sample.AdapterId };
             db.PingRollups.Add(bucket);
         }
         bucket.Add(sample);

@@ -9,6 +9,8 @@ internal sealed record DiagnosticBatch(DiagnosticSignal Signal, Guid? InstanceId
     internal DateTimeOffset? ReceivedAt { get; init; }
 }
 
+internal sealed record DiagnosticMinute(IReadOnlyList<DiagnosticBatch> Batches, bool Incomplete);
+
 /// <summary>Shares recent diagnostic batches between Observability replicas.</summary>
 internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, StabilityOptions options,
     ILogger<DiagnosticBuffer>? logger = null)
@@ -24,9 +26,11 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         try
         {
             HashSet<(Guid ServiceId, DiagnosticSignal Signal)> reception = [];
-            foreach ((Guid serviceId, DiagnosticBatch batch) in batches)
+            for (int index = 0; index < batches.Count;)
             {
-                await AppendAsync(serviceId, receivedAt, batch, token, policy);
+                (Guid serviceId, DiagnosticBatch batch) = batches[index];
+                byte[] member = Pack(batches, ref index);
+                await AppendAsync(serviceId, receivedAt, member, token, policy ?? options);
                 reception.Add((serviceId, batch.Signal));
             }
             if (reception.Count > 0) await MarkReceivedAsync(reception, receivedAt, token);
@@ -71,24 +75,48 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
     private static RedisKey ReceptionKey(Guid serviceId, DiagnosticSignal signal) =>
         FormattableString.Invariant($"vigiloom:observation:last-received:v1:{serviceId:N}:{(byte)signal}");
 
-    internal async Task AppendAsync(Guid serviceId, DateTimeOffset receivedAt, DiagnosticBatch batch,
-        CancellationToken token, StabilityOptions? current = null)
+    // Each OTLP export request contains a repeated resource field. Concatenating its encoded
+    // fragments reconstructs a single protobuf request, without parsing or copying it again.
+    private static byte[] Pack(IReadOnlyList<(Guid ServiceId, DiagnosticBatch Batch)> batches, ref int index)
     {
-        current ??= options;
-        bool oversized = batch.Payload.Length > MaximumBatchBytes;
-        byte[] member = new byte[HeaderSize + (oversized ? 0 : batch.Payload.Length)];
-        member[0] = (byte)batch.Signal;
-        batch.InstanceId.GetValueOrDefault().TryWriteBytes(member.AsSpan(1, 16));
-        if (!oversized) batch.Payload.CopyTo(member, HeaderSize);
+        int start = index;
+        (Guid service, DiagnosticBatch first) = batches[index++];
+        int size = first.Payload.Length;
+        while (size is > 0 and < MaximumBatchBytes && index < batches.Count)
+        {
+            (Guid nextService, DiagnosticBatch next) = batches[index];
+            if (service != nextService || first.Signal != next.Signal || first.InstanceId != next.InstanceId ||
+                next.Payload.Length == 0 || next.Payload.Length > MaximumBatchBytes - size) break;
+            size += next.Payload.Length;
+            index++;
+        }
 
+        // Oversized fragments keep their own header-only missing-data marker.
+        if (size > MaximumBatchBytes) size = 0;
+        byte[] member = new byte[HeaderSize + size];
+        member[0] = (byte)first.Signal;
+        first.InstanceId.GetValueOrDefault().TryWriteBytes(member.AsSpan(1, 16));
+        int offset = HeaderSize;
+        for (int i = start; size > 0 && i < index; i++)
+        {
+            byte[] payload = batches[i].Batch.Payload;
+            payload.CopyTo(member, offset);
+            offset += payload.Length;
+        }
+        return member;
+    }
+
+    private async Task AppendAsync(Guid serviceId, DateTimeOffset receivedAt, byte[] member,
+        CancellationToken token, StabilityOptions current)
+    {
         long minute = Minute(receivedAt);
-        RedisKey key = Key(serviceId, minute);
+        RedisKey key = Key(serviceId, minute, 2);
         DateTime expires = DateTimeOffset.FromUnixTimeSeconds((minute + 1) * 60)
             .AddMinutes(current.BufferMinutes).UtcDateTime;
         ITransaction transaction = connection.GetDatabase().CreateTransaction();
         Task<bool> added = transaction.SortedSetAddAsync(key, member, receivedAt.ToUnixTimeMilliseconds(), When.NotExists);
-        // Identical exports occupy the same entry. Rank keeps memory bounded even if all writers hit one key.
-        Task<long> trimmed = transaction.SortedSetRemoveRangeByRankAsync(key, options.BatchesPerMinute, -1);
+        // Retain a single extra entry as proof of overflow. Only the first limit entries are archived.
+        Task<long> trimmed = transaction.SortedSetRemoveRangeByRankAsync(key, options.BatchesPerMinute + 1, -1);
         Task<bool> expiry = transaction.KeyExpireAsync(key, expires);
         if (!await transaction.ExecuteAsync().WaitAsync(token))
             throw new InvalidOperationException("The diagnostic buffer did not commit the batch.");
@@ -97,17 +125,31 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         await expiry.WaitAsync(token);
     }
 
-    internal async Task<IReadOnlyList<DiagnosticBatch>> ReadMinuteAsync(Guid serviceId, DateTimeOffset at,
-        CancellationToken token)
+    internal async Task<DiagnosticMinute> ReadMinuteAsync(Guid serviceId, DateTimeOffset at, CancellationToken token)
     {
-        SortedSetEntry[] values = await connection.GetDatabase()
-            .SortedSetRangeByRankWithScoresAsync(Key(serviceId, Minute(at)), 0, options.BatchesPerMinute - 1)
-            .WaitAsync(token);
-        List<DiagnosticBatch> batches = new(values.Length);
-        foreach (SortedSetEntry value in values)
+        int limit = options.BatchesPerMinute;
+        // v1 trimmed at the limit. Keep those short-lived entries readable during an upgrade.
+        IDatabase db = connection.GetDatabase();
+        long minute = Minute(at);
+        Task<SortedSetEntry[]> current = db.SortedSetRangeByRankWithScoresAsync(Key(serviceId, minute, 2), 0, limit);
+        Task<SortedSetEntry[]> legacy = db.SortedSetRangeByRankWithScoresAsync(Key(serviceId, minute, 1), 0, limit - 1);
+        await Task.WhenAll(current, legacy).WaitAsync(token);
+        SortedSetEntry[] values = await current;
+        SortedSetEntry[] earlier = await legacy;
+        if (earlier.Length > 0)
+            values = earlier.Concat(values).OrderBy(entry => entry.Score).DistinctBy(entry => entry.Element).ToArray();
+        int count = Math.Min(values.Length, limit);
+        bool incomplete = count == 0 || values.Length > limit || earlier.Length >= limit;
+        List<DiagnosticBatch> batches = new(count);
+        for (int i = 0; i < count; i++)
         {
+            SortedSetEntry value = values[i];
             byte[] bytes = (byte[])value.Element!;
-            if (bytes.Length < HeaderSize) continue;
+            if (bytes.Length <= HeaderSize)
+            {
+                incomplete = true;
+                continue;
+            }
             Guid instanceId = new(bytes.AsSpan(1, 16));
             batches.Add(new((DiagnosticSignal)bytes[0], instanceId == Guid.Empty ? null : instanceId,
                 bytes.AsSpan(HeaderSize).ToArray())
@@ -115,11 +157,11 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
                 ReceivedAt = value.Score == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)value.Score)
             });
         }
-        return batches;
+        return new(batches, incomplete);
     }
 
     private static long Minute(DateTimeOffset value) => value.ToUnixTimeSeconds() / 60;
 
-    private static RedisKey Key(Guid serviceId, long minute) =>
-        FormattableString.Invariant($"vigiloom:observation:diagnostics:v1:{serviceId:N}:{minute}");
+    private static RedisKey Key(Guid serviceId, long minute, int version) =>
+        FormattableString.Invariant($"vigiloom:observation:diagnostics:v{version}:{serviceId:N}:{minute}");
 }

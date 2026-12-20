@@ -86,7 +86,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         return new DevicePage(devices.Select(x => Map(x, lookup[x.Id])).ToArray(), page, pageSize, total);
     }
 
-    private static IQueryable<Device> ScopedDevices(ResourcesDbContext db, bool archived, Guid? groupId, bool excludeSelf)
+    internal static IQueryable<Device> ScopedDevices(ResourcesDbContext db, bool archived, Guid? groupId, bool excludeSelf)
     {
         IQueryable<Device> devices = db.Devices.AsNoTracking().Where(device => device.IsArchived == archived);
         if (groupId is { } id)
@@ -104,7 +104,13 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Device? device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return null;
         string[] targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
-        return Map(device, targets);
+        AdapterPlan? plan = AdapterPlan.Read(device.AdapterPlanJson);
+        return Map(device, targets) with
+        {
+            Adapters = await NetworkInventory.ReadAsync(db, device, token),
+            Follow = plan?.Selection,
+            ManualTargets = plan?.ManualTargets
+        };
     }
 
     public Task<IReadOnlyList<DeviceDetails>> FindAddressMatchesAsync(string address, Guid? excludeId, CancellationToken token) =>
@@ -125,6 +131,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token)
     {
         Validation? validation = Validate(input, allowPublic: true);
+        if (input.Follow is { AdapterIds.Length: > 0 }) validation.Errors["follow"] = ["請先安裝 Agent。"];
         if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is not { Length: 0 } || edits.Add.Contains(Guid.Empty)))
             validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
         if (input.Public && audit is null) validation.Errors["public"] = ["公開設定目前無法使用。"];
@@ -166,7 +173,6 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
@@ -176,18 +182,32 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         }
         db.Entry(device).Property(x => x.Version).OriginalValue = version;
-        List<DeviceTarget> existing = await db.DeviceTargets.Where(x => x.DeviceId == id).ToListAsync(token);
-        HashSet<string>? desired = validation.Targets.ToHashSet(StringComparer.Ordinal);
-        db.DeviceTargets.RemoveRange(existing.Where(x => !desired.Contains(x.Address)));
-        HashSet<string>? current = existing.Select(x => x.Address).ToHashSet(StringComparer.Ordinal);
-        db.DeviceTargets.AddRange(desired.Where(x => !current.Contains(x)).Select(x => new DeviceTarget(id, x)));
+        AdapterPlan? prior = AdapterPlan.Read(device.AdapterPlanJson);
+        AdapterSelection? selection = input.Follow ?? prior?.Selection;
+        NetworkAdapterInfo[] adapters = [];
+        AdapterPlan? plan = null;
+        if (selection is not null && selection.AdapterIds is not { Length: 0 })
+        {
+            adapters = await NetworkInventory.ReadAsync(db, device, token, forUpdate: true);
+            HashSet<string> available = adapters.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            if (prior is not null) available.UnionWith(prior.Selection.AdapterIds);
+            if (!input.DeepMonitoring || selection.AdapterIds is null || selection.AdapterIds.Any(id => !available.Remove(id)))
+                return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["follow"] = ["請重新選取網路介面卡。"] });
+            string[] manual = input.Follow is null && prior is not null ? prior.ManualTargets : [validation.Address, .. validation.Targets];
+            plan = new AdapterPlan(selection, manual, new()).Resolve(adapters);
+            validation.Address = plan.ByAddress.Keys.FirstOrDefault() ?? "";
+            validation.Targets.Clear();
+            validation.Targets.AddRange(plan.ByAddress.Keys.Skip(1));
+        }
+        device.AdapterPlanJson = plan is null ? null : System.Text.Json.JsonSerializer.Serialize(plan);
+        await NetworkInventory.ReplaceTargetsAsync(db, id, validation.Targets, token);
         DateTimeOffset now = clock.GetUtcNow();
         device.Update(validation.Name, validation.Address, input.DeepMonitoring, input.Enabled, now);
         PublicationSettingAudit? publicationAudit = null;
         if (input.Publication is { } publication)
         {
             if (work is null) return new(DeviceResultStatus.Conflict);
-            PublicationSettingsManager.DeviceEdit edit = await PublicationSettingsManager.ApplyDeviceAsync(db, device, publication, actor, now, token);
+            PublicationSettingsManager.DeviceEdit edit = PublicationSettingsManager.ApplyDevice(device, publication, actor, now);
             if (edit.Status == PublicationSaveStatus.Invalid) return new(DeviceResultStatus.Invalid,
                 Errors: new Dictionary<string, string[]> { ["public"] = ["公開設定或設備名稱無效。"] });
             if (edit.Status != PublicationSaveStatus.Updated) return new(DeviceResultStatus.Conflict);
@@ -204,7 +224,10 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             else await changes.CommitAsync(db, device, token);
         }
         catch (DbUpdateConcurrencyException) { return new(DeviceResultStatus.Conflict); }
-        DeviceDetails result = Map(device, validation.Targets);
+        DeviceDetails result = Map(device, validation.Targets) with
+        {
+            Adapters = adapters, Follow = plan?.Selection, ManualTargets = plan?.ManualTargets
+        };
         if (device.PublicSince == Device.PendingPublicSince &&
             await DevicePublicationPeriod.ConfirmAsync(contexts, id, device.Version, logger, token) is byte[] confirmed)
             result = result with { Version = Convert.ToBase64String(confirmed) };
@@ -242,7 +265,6 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (!TryVersion(expectedVersion, out byte[]? version)) return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["version"] = ["請重新整理後再試。"] });
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived == archive) return new(DeviceResultStatus.Conflict);
@@ -277,7 +299,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Validation? result = new();
         result.Name = input.Name?.Trim() ?? "";
         if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(result.Name, out _)))
-            result.Errors["public"] = ["請確認設備名稱與公開範本，公開的設備名稱不能包含 IP 位址或控制字元。"];
+            result.Errors["public"] = ["請確認設備公開設定，公開的設備名稱不能包含 IP 位址或控制字元。"];
         if (result.Name.Length is 0 or > 256) result.Errors["name"] = ["請輸入 1 至 256 個字元的設備名稱。"];
         if (!TargetAddress.TryNormalize(input.Address, out string? address)) result.Errors["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"];
         result.Address = address;

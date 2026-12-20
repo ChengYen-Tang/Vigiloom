@@ -152,9 +152,9 @@ public sealed class TwoFactorHttpTests
                 using HttpResponseMessage response = await Post("/account/logout", "logout");
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
             }
-            async Task<string> BeginLogin(string loginUrl = "/account/login")
+            async Task<string> BeginLogin(string loginUrl = "/account/login", bool remember = false)
             {
-                using HttpResponseMessage response = await Post(loginUrl, "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"));
+                using HttpResponseMessage response = await Post(loginUrl, "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"), ("Input.RememberMe", remember.ToString()));
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
                 Assert.IsNotNull(response.Headers.Location);
                 Assert.AreEqual("/account/two-factor", response.Headers.Location.AbsolutePath);
@@ -211,8 +211,20 @@ public sealed class TwoFactorHttpTests
                 Assert.AreNotEqual("/", stale.Headers.Location?.OriginalString);
             using (HttpResponseMessage protectedPage = await client.GetAsync("/account/two-factor-settings", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, protectedPage.StatusCode);
-            challenge = await BeginLogin();
-            using (HttpResponseMessage totpLogin = await Post(challenge, "totp-login", ("TotpInput.Code", totp.ComputeTotp()))) { Assert.AreEqual(HttpStatusCode.Redirect, totpLogin.StatusCode); Assert.AreEqual("/", totpLogin.Headers.Location?.AbsolutePath); }
+            challenge = await BeginLogin(remember: true);
+            using (HttpResponseMessage totpLogin = await Post(challenge, "totp-login", ("TotpInput.Code", totp.ComputeTotp())))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, totpLogin.StatusCode);
+                Assert.AreEqual("/", totpLogin.Headers.Location?.AbsolutePath);
+                CookieAuthenticationOptions application = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                    .Get(IdentityConstants.ApplicationScheme);
+                string cookie = totpLogin.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(application.Cookie.Name + "=", StringComparison.Ordinal));
+                Microsoft.Net.Http.Headers.SetCookieHeaderValue header = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(cookie);
+                Microsoft.AspNetCore.Authentication.AuthenticationTicket? ticket = application.TicketDataFormat.Unprotect(header.Value.Value);
+                Assert.IsNotNull(ticket);
+                Assert.IsNotNull(header.Expires);
+                Assert.AreEqual(ticket.Properties.IssuedUtc!.Value.AddDays(30), header.Expires.Value);
+            }
             await Logout();
             challenge = await BeginLogin();
             using (HttpResponseMessage recoveryLogin = await Post(challenge, "recovery-login", ("RecoveryInput.Code", recovery[0]))) { Assert.AreEqual(HttpStatusCode.Redirect, recoveryLogin.StatusCode); Assert.AreEqual("/", recoveryLogin.Headers.Location?.AbsolutePath); }

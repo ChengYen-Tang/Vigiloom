@@ -52,7 +52,46 @@ public sealed class StabilityTests(TestContext context)
         Assert.AreEqual(now, await reader.LastReceivedAsync(first, DiagnosticSignal.Log, token));
         Assert.AreEqual(now, await reader.LastReceivedAsync(second, DiagnosticSignal.Metric, token));
         Assert.IsNull(await reader.LastReceivedAsync(second, DiagnosticSignal.Trace, token));
-        Assert.HasCount(2, await reader.ReadMinuteAsync(first, now, token));
+        Assert.HasCount(2, (await reader.ReadMinuteAsync(first, now, token)).Batches);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task DiagnosticLimitDistinguishesFullMinutesFromOverflowAcrossWriters()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(endpoint);
+        StabilityOptions options = new() { BatchesPerMinute = 2 };
+        DiagnosticBuffer first = new(connection, options), second = new(connection, options);
+        CancellationToken token = context.CancellationToken;
+        Guid service = Guid.CreateVersion7();
+        DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow).AddMinutes(-1);
+        DiagnosticBatch a = new(DiagnosticSignal.Trace, Guid.CreateVersion7(), [1]);
+        DiagnosticBatch b = new(DiagnosticSignal.Trace, Guid.CreateVersion7(), [2]);
+        await first.AppendExportAsync([(service, a), (service, b)], minute, null, token);
+        await second.AppendExportAsync([(service, a), (service, b)], minute.AddSeconds(5), null, token);
+        DiagnosticMinute full = await second.ReadMinuteAsync(service, minute, token);
+        Assert.HasCount(2, full.Batches);
+        Assert.IsFalse(full.Incomplete);
+        await second.AppendExportAsync([(service, a with { Payload = [3] })], minute.AddSeconds(10), null, token);
+        DiagnosticMinute overflow = await first.ReadMinuteAsync(service, minute, token);
+        Assert.IsTrue(overflow.Incomplete);
+        Assert.HasCount(2, overflow.Batches);
+        Assert.DoesNotContain(x => x.Payload[0] == 3, overflow.Batches);
+
+        // A new writer replaying a legacy entry must not hide a previous trim.
+        long stamp = minute.ToUnixTimeSeconds() / 60;
+        RedisKey oldKey = FormattableString.Invariant($"vigiloom:observation:diagnostics:v1:{service:N}:{stamp}");
+        RedisKey newKey = FormattableString.Invariant($"vigiloom:observation:diagnostics:v2:{service:N}:{stamp}");
+        StackExchange.Redis.IDatabase cache = connection.GetDatabase();
+        await cache.KeyRenameAsync(newKey, oldKey);
+        await cache.SortedSetRemoveRangeByRankAsync(oldKey, options.BatchesPerMinute, -1);
+        await second.AppendExportAsync([(service, a)], minute.AddSeconds(15), null, token);
+        DiagnosticMinute legacy = await second.ReadMinuteAsync(service, minute, token);
+        Assert.IsTrue(legacy.Incomplete);
+        Assert.HasCount(2, legacy.Batches);
+        Assert.AreEqual(minute, legacy.Batches[0].ReceivedAt);
     }
 
     [TestMethod]
@@ -274,16 +313,19 @@ public sealed class StabilityTests(TestContext context)
             await db.SaveChangesAsync(token);
             StabilityOptions options = new();
             DiagnosticBuffer first = new(sender, options), second = new(receiver, options);
+            ulong nanos = (ulong)minute.ToUnixTimeMilliseconds() * 1_000_000;
             Span span = new() { Name = "GET /orders", Status = new() { Code = Status.Types.StatusCode.Error },
+                StartTimeUnixNano = nanos, EndTimeUnixNano = nanos + 2_000_000,
+                SpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)4, 8).ToArray()),
                 TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)7, 16).ToArray()) };
             ExportTraceServiceRequest traces = new()
             {
                 ResourceSpans = { new ResourceSpans { ScopeSpans = { new ScopeSpans { Spans = { span } } } } }
             };
             DiagnosticBatch batch = new(DiagnosticSignal.Trace, instance, traces.ToByteArray());
-            await first.AppendAsync(service.Id, minute, batch, token);
-            await second.AppendAsync(service.Id, minute, batch, token);
-            Assert.HasCount(1, await second.ReadMinuteAsync(service.Id, minute, token));
+            await first.AppendExportAsync([(service.Id, batch)], minute, null, token);
+            await second.AppendExportAsync([(service.Id, batch)], minute, null, token);
+            Assert.HasCount(1, (await second.ReadMinuteAsync(service.Id, minute, token)).Batches);
             ExportLogsServiceRequest logs = new()
             {
                 ResourceLogs = { new ResourceLogs { ScopeLogs = { new ScopeLogs { LogRecords = {
@@ -292,11 +334,11 @@ public sealed class StabilityTests(TestContext context)
                 } } } } }
             };
             DateTimeOffset logReceipt = minute.AddMinutes(1).AddSeconds(45);
-            await second.AppendAsync(service.Id, logReceipt, new(DiagnosticSignal.Log, null, logs.ToByteArray()), token);
-            await first.AppendAsync(service.Id, minute.AddMinutes(-1), new(DiagnosticSignal.Log, null, new byte[262_145]), token);
+            await second.AppendExportAsync([(service.Id, new(DiagnosticSignal.Log, null, logs.ToByteArray()))], logReceipt, null, token);
+            await first.AppendExportAsync([(service.Id, new(DiagnosticSignal.Log, null, new byte[262_145]))], minute.AddMinutes(-1), null, token);
             DateTimeOffset expired = minute.AddMinutes(-options.BufferMinutes - 2);
-            await first.AppendAsync(service.Id, expired, batch, token);
-            Assert.IsEmpty(await second.ReadMinuteAsync(service.Id, expired, token));
+            await first.AppendExportAsync([(service.Id, batch)], expired, null, token);
+            Assert.IsEmpty((await second.ReadMinuteAsync(service.Id, expired, token)).Batches);
 
             DiagnosticBuffer restarted = new(receiver, options);
             IncidentEvidenceWorker worker1 = new(factory, first, options, TimeProvider.System, [], NullLogger<IncidentEvidenceWorker>.Instance);
@@ -309,7 +351,13 @@ public sealed class StabilityTests(TestContext context)
             Assert.HasCount(2, retained.Items);
             Assert.AreEqual(retained.Items[0].TraceId, retained.Items[1].TraceId);
             Assert.IsTrue(retained.Truncated);
-            ServiceEvidenceReader evidenceReader = new(new TelemetryHistory(factory), new LegacyLogs([]), factory);
+            ServiceEvidenceReader evidenceReader = new(new LegacyLogs([]), factory);
+            ServiceTraceEvidence linkedSpan = Assert.ContainsSingle((await evidenceReader.TracesAsync(service.Id,
+                minute, minute.AddMinutes(1), 1, token, instance, Convert.ToHexStringLower(span.TraceId.Span))).Items);
+            Assert.AreEqual(span.Name, linkedSpan.Name);
+            Assert.AreEqual(instance, linkedSpan.InstanceId);
+            Assert.IsEmpty((await evidenceReader.TracesAsync(service.Id, minute, minute.AddMinutes(1), 1,
+                token, Guid.CreateVersion7())).Items);
             ServiceEvidencePage<ServiceLogEvidence> traceLogs = await evidenceReader.LogsAsync(service.Id, logReceipt.AddSeconds(-15),
                 minute.AddMinutes(2), 1, Convert.ToHexStringLower(span.TraceId.Span), token);
             ServiceLogEvidence linkedLog = Assert.ContainsSingle(traceLogs.Items);
@@ -319,7 +367,13 @@ public sealed class StabilityTests(TestContext context)
             ServiceEvidencePage<ServiceLogEvidence> otherTrace = await evidenceReader.LogsAsync(service.Id, minute.AddMinutes(-5),
                 minute.AddMinutes(-4), 1, new string('1', 32), token);
             Assert.IsEmpty(otherTrace.Items);
-            Assert.IsTrue(otherTrace.Incomplete);
+            Assert.IsFalse(otherTrace.Incomplete);
+            DateTimeOffset missing = await db.IncidentEvidence.Where(x => x.ServiceId == service.Id &&
+                x.Signal == 0 && x.Payload == new byte[] { 1 }).MinAsync(x => x.Minute, token);
+            Assert.IsTrue((await evidenceReader.LogsAsync(service.Id, missing.AddSeconds(30),
+                missing.AddMinutes(1), 1, null, token, instance)).Incomplete);
+            Assert.IsTrue((await evidenceReader.TracesAsync(service.Id, missing.AddSeconds(30),
+                missing.AddMinutes(1), 1, token, instance)).Incomplete);
             StabilityMetricRetention retention = new(factory);
             await retention.RunAsync(token);
             await retention.RunAsync(token);
@@ -390,9 +444,9 @@ public sealed class StabilityTests(TestContext context)
             Assert.HasCount(1, total.Buckets);
             Assert.AreEqual(240L, total.Buckets[0].Errors);
             long currentPages = await db.Database.SqlQueryRaw<long>(currentUsage).SingleAsync(token);
-            IReadOnlyList<DiagnosticBatch> cached = await otherBuffer.ReadMinuteAsync(service.Id, DateTimeOffset.UtcNow, token);
+            IReadOnlyList<DiagnosticBatch> cached = (await otherBuffer.ReadMinuteAsync(service.Id, DateTimeOffset.UtcNow, token)).Batches;
             if (cached.Count == 0)
-                cached = await otherBuffer.ReadMinuteAsync(service.Id, DateTimeOffset.UtcNow.AddMinutes(-1), token);
+                cached = (await otherBuffer.ReadMinuteAsync(service.Id, DateTimeOffset.UtcNow.AddMinutes(-1), token)).Batches;
             Assert.HasCount(2, cached);
             long payloadBytes = cached.Sum(x => (long)x.Payload.Length);
             Assert.IsLessThan(legacyPages, currentPages);
@@ -503,6 +557,8 @@ public sealed class StabilityTests(TestContext context)
                 Signal = (byte)DiagnosticSignal.Log, Payload = payload,
                 FirstLogAt = minute.AddSeconds(1), LastLogAt = minute.AddSeconds(25) });
             DateTimeOffset later = minute.AddMinutes(3);
+            db.IncidentEvidence.Add(new() { ServiceId = service.Id, Minute = minute.AddMinutes(-1), Payload = [1] });
+            db.IncidentEvidence.Add(new() { ServiceId = service.Id, Minute = minute.AddMinutes(1), Payload = [1] });
             scope.LogRecords.Clear();
             scope.LogRecords.Add(new OpenTelemetry.Proto.Logs.V1.LogRecord
             {
@@ -516,9 +572,11 @@ public sealed class StabilityTests(TestContext context)
             OpenTelemetry.Proto.Logs.V1.LogRecord oldRecord = new() { Body = new() { StringValue = "legacy" } };
             TelemetryLog old = new(legacyNode, minute.AddSeconds(26), minute.AddSeconds(26), false, false, traceHex, null,
                 0, oldRecord.ToByteArray());
-            ServiceEvidenceReader reader = new(new TelemetryHistory(factory), new LegacyLogs([old]), factory);
+            ServiceEvidenceReader reader = new(new LegacyLogs([old]), factory);
             ServiceEvidencePage<ServiceLogEvidence> archived = await reader.LogsAsync(service.Id, minute, minute.AddMinutes(1), 1, traceHex, token, archiveNode);
             Assert.HasCount(25, archived.Items);
+            Assert.IsFalse(archived.Incomplete);
+            Assert.IsFalse((await reader.TracesAsync(service.Id, minute, minute.AddMinutes(1), 1, token, archiveNode)).Incomplete);
             Assert.IsTrue(archived.Items.All(item => item.InstanceId == archiveNode));
             Assert.IsFalse(archived.HasMore);
             ServiceEvidencePage<ServiceLogEvidence> legacy = await reader.LogsAsync(service.Id, minute, minute.AddMinutes(1), 1, traceHex, token, legacyNode);
@@ -737,6 +795,12 @@ public sealed class StabilityTests(TestContext context)
             TraceEvidenceDelivery timeline = new();
             TraceExport export = new(factory, new RecordingCandidateObserver(), timeline, buffer);
             Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            DiagnosticMinute capture = await buffer.ReadMinuteAsync(service.Id, now, token);
+            if (capture.Batches.Count == 0) capture = await buffer.ReadMinuteAsync(service.Id, now.AddMinutes(1), token);
+            DiagnosticBatch packed = Assert.ContainsSingle(capture.Batches);
+            ExportTraceServiceRequest decoded = ExportTraceServiceRequest.Parser.ParseFrom(packed.Payload);
+            Assert.AreSequenceEqual(request.ResourceSpans.Single().ScopeSpans.ToArray(),
+                decoded.ResourceSpans.SelectMany(resource => resource.ScopeSpans).ToArray());
             Assert.AreEqual(3, await db.TraceSpans.CountAsync(token));
             Assert.IsFalse(await db.TraceSpans.AnyAsync(x => x.TraceId == normal.TraceId.ToByteArray(), token));
             Assert.AreEqual(2, await db.TraceSpans.CountAsync(x => x.TraceId == error.TraceId.ToByteArray(), token));
@@ -744,6 +808,16 @@ public sealed class StabilityTests(TestContext context)
             Assert.HasCount(3, delivered);
             Assert.Contains(x => x.TraceId == error.TraceId && TraceEvidence.Failed(x), delivered);
             Assert.IsFalse(await db.IncidentEvidence.AnyAsync(x => x.ServiceId == service.Id, token));
+
+            db.IncidentEvidence.Add(new() { ServiceId = service.Id, Signal = (byte)DiagnosticSignal.Trace,
+                Minute = IncidentEvidenceWorker.FloorMinute(now), ReceivedAt = now, Payload = packed.Payload });
+            await db.SaveChangesAsync(token);
+            ServiceEvidenceReader reader = new(new LegacyLogs([]), factory);
+            ServiceEvidencePage<ServiceTraceEvidence> merged = await reader.TracesAsync(service.Id,
+                now.AddMinutes(-1), now.AddMinutes(1), 1, token);
+            Assert.HasCount(4, merged.Items);
+            Assert.HasCount(4, merged.Items.Select(item => item.SpanId).Distinct().ToArray());
+            Assert.IsFalse(merged.HasMore);
         }, context.CancellationToken);
     }
 

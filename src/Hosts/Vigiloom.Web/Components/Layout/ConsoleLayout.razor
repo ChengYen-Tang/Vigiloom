@@ -4,15 +4,15 @@
 @using Vigiloom.Web.Components.Account
 @inject NavigationManager Navigation
 
-<div class="console">
+<div class="console" data-live="@(canRead ? "session" : "public")" data-areas="@Vigiloom.Web.Workspace.WorkspaceChanges.WatchedAreas(HttpContext?.Request)">
     <aside class="rail">
-        <a class="brand" href="/"><span aria-hidden="true">V</span>Vigiloom</a>
+        <a class="brand" href="/"><ConsoleIcon Name="brand" />Vigiloom</a>
         @NavigationLinks
     </aside>
     <div class="console-main">
         <header class="platform-header">
             <div class="mobile-navigation">
-                <a class="brand" href="/">Vigiloom</a>
+                <a class="brand" href="/"><ConsoleIcon Name="brand" />Vigiloom</a>
                 <details class="navigation-select mobile-menu">
                     <summary>@T("選單", "菜单", "Menu")</summary>
                     <div class="mobile-menu-panel">
@@ -39,7 +39,12 @@
                 }
             </div>
         </header>
-        @Body
+        <LiveNotice />
+        @if (StreamPage)
+        {
+            <StreamingPanel>@Body</StreamingPanel>
+        }
+        else { @Body }
     </div>
 </div>
 
@@ -60,6 +65,16 @@
         ? AccountNavigation.ReturnDestination(HttpContext?.Request.Query["ReturnUrl"].ToString()) : CurrentUrl;
     private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
     private bool IsOverview => Path is "" or "/workspace";
+    // Only opt in read views with a pending state. Full loads and form posts need complete initial HTML.
+    private bool StreamPage => StreamingPanel.CanStream(HttpContext) && Path.Split('/') switch
+    {
+        [""] or ["", "workspace" or "events" or "security" or "notifications" or "speed" or "speed-tests" or "groups"] => true,
+        ["", "workspace", "trends"] or ["", "settings", "jobs" or "health" or "agent-packages"] => true,
+        ["", "devices", "agent-install"] or ["", "devices", "agent", "install"] or ["", "account", "manage"] => true,
+        ["", "account", "manage", string id] => Guid.TryParse(id, out _),
+        ["", "services" or "speed-tests", string id, ..] => Guid.TryParse(id, out _),
+        _ => false
+    };
     private bool ShortRange => HttpContext?.Request.Query["hours"].ToString() == "1";
 
     protected override async Task OnParametersSetAsync()
@@ -82,12 +97,24 @@
 
     private RenderFragment NavigationLinks => @<nav class="rail-links" aria-label="@T("監控工作區", "监控工作区", "Monitoring workspace")">
         <small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
-        @foreach ((string path, string label) in canRead ? Links : Links.Take(3))
+        @foreach ((string path, string label) in Links)
         {
-            bool selected = path == "/" ? IsOverview : Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal);
-            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)">@label</a>
+            if (!canRead && path is "/events" or "/security") continue;
+            bool selected = path switch
+            {
+                "/" => IsOverview || Path.StartsWith("/workspace/", StringComparison.Ordinal),
+                "/speed-tests" => Path == "/speed" || Path.StartsWith("/speed-tests", StringComparison.Ordinal),
+                _ => Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal)
+            };
+            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)"><ConsoleIcon Name="@path" />@label</a>
         }
-        @if (admin) { <NavLink href="/settings">@T("平台管理", "平台管理", "Platform settings")</NavLink> }
+        @if (admin)
+        {
+            bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
+                || Path is "/account/manage" or "/account/api-credentials" or "/account/otlp-credentials";
+            <hr />
+            <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
+        }
     </nav>;
 
 }

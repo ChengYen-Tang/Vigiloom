@@ -45,12 +45,19 @@ public sealed class DeviceCreatePageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, archived.StatusCode);
             Assert.IsTrue(devices.Archived);
 
-            string restorePath = $"/devices/{devices.Id:D}?action=restore";
+            const string archive = "/devices/archived?search=Test&page=2&settingsSearch=devices";
+            IHtmlDocument list = await new HtmlParser().ParseDocumentAsync(await administrator.GetStringAsync(archive, token), token);
+            Assert.IsNotNull(list.QuerySelector("main a[href='/settings?search=devices']"));
+            string detail = list.QuerySelector(".resource-name a")!.GetAttribute("href")!;
+            IHtmlDocument workspace = await new HtmlParser().ParseDocumentAsync(await administrator.GetStringAsync(detail, token), token);
+            Assert.IsNotNull(workspace.QuerySelector($"main a[href='{archive}']"));
+            string restorePath = detail + "&action=restore";
             using HttpResponseMessage archivedPage = await administrator.GetAsync(restorePath, token);
             Dictionary<string, string> restore = await FieldsAsync(archivedPage, "device-lifecycle", token);
             restore["confirm"] = "yes";
             using HttpResponseMessage restored = await administrator.PostAsync(restorePath, new FormUrlEncodedContent(restore), token);
             Assert.AreEqual(HttpStatusCode.Redirect, restored.StatusCode);
+            Assert.AreEqual(archive, new Uri(administrator.BaseAddress!, restored.Headers.Location!).PathAndQuery);
             Assert.IsFalse(devices.Archived);
             Assert.IsFalse(devices.Enabled);
         }, context.CancellationToken);
@@ -87,6 +94,44 @@ public sealed class DeviceCreatePageTests(TestContext context)
             Assert.AreEqual(new Uri(administrator.BaseAddress!, "/devices"), new Uri(administrator.BaseAddress!, created.Headers.Location!));
         }, context.CancellationToken);
 
+    [TestMethod]
+    public Task AgentEditorSubmitsSelectedInterfacesAndKeepsManualAddress() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Devices devices = new() { HasAgent = true };
+            using WebApplicationFactory<Program> site = Site(identity.Address, devices);
+            using HttpClient admin = PingTestSite.Client(site);
+            await PingTestSite.LoginAsync(admin, "admin", token);
+            string path = $"/devices?form={devices.Id:D}";
+            using HttpResponseMessage edit = await admin.GetAsync(path, token);
+            Dictionary<string, string> fields = await FieldsAsync(edit, "device-form", token);
+            string html = WebUtility.HtmlDecode(await edit.Content.ReadAsStringAsync(token));
+            Assert.Contains("00:11:22:33:44:55", html);
+            Assert.DoesNotContain("fe80::1%4", html);
+            fields["Input.Name"] = "Test router";
+            fields["Input.Target"] = "example.com";
+            fields["Input.Enabled"] = "true";
+            fields["Input.TargetMode"] = "adapters";
+            using HttpResponseMessage missing = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.Contains("請選擇至少一張網路介面卡", WebUtility.HtmlDecode(await missing.Content.ReadAsStringAsync(token)));
+            Assert.IsNull(devices.Saved);
+            fields["Input.AdapterIds"] = "eth0";
+            fields["Input.IncludeIPv6"] = "true";
+            using HttpResponseMessage response = await admin.PostAsync(path, new FormUrlEncodedContent(
+                [.. fields, new("Input.AdapterIds", "eth1")]), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.IsNotNull(devices.Saved?.Follow);
+            Assert.AreSequenceEqual(new[] { "eth0", "eth1" }, devices.Saved.Follow.AdapterIds);
+            Assert.IsTrue(devices.Saved.Follow.IncludeIPv6);
+            Assert.AreEqual("example.com", devices.Saved.Address);
+            fields["Input.TargetMode"] = "manual";
+            using HttpResponseMessage manual = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, manual.StatusCode);
+            Assert.IsEmpty(devices.Saved.Follow!.AdapterIds);
+            Assert.IsFalse(devices.Saved.Follow.IncludeIPv6);
+        }, context.CancellationToken);
+
     private static WebApplicationFactory<Program> Site(string identity, Devices devices) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -99,6 +144,7 @@ public sealed class DeviceCreatePageTests(TestContext context)
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
+                services.AddHttpClient<Vigiloom.Web.Publishing.RemotePublicationManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups(devices.Group));
                 services.RemoveAll<IPingStatusReader>();
@@ -118,6 +164,8 @@ public sealed class DeviceCreatePageTests(TestContext context)
     {
         public Guid Id { get; } = Guid.CreateVersion7();
         public Guid Group { get; } = Guid.CreateVersion7();
+        public bool HasAgent { get; init; }
+        public DeviceInput? Saved { get; private set; }
         public bool Created { get; private set; }
         public bool Archived { get; private set; }
         public bool Enabled { get; private set; } = true;
@@ -128,9 +176,20 @@ public sealed class DeviceCreatePageTests(TestContext context)
         {
             string path = request.RequestUri!.AbsolutePath;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            DeviceDetails Read() => new(Id, "Test router", "example.com", [], false, Enabled, Archived, now, now, Version);
+            DeviceDetails Read() => new(Id, "Test router", "example.com", [], HasAgent, Enabled, Archived, now, now, Version)
+            {
+                Adapters = HasAgent ? [new("eth0", "LAN", "00:11:22:33:44:55", ["192.0.2.1", "fe80::1%4"]),
+                    new("eth1", "VPN", null, [])] : []
+            };
+            if (path.Contains("/publication-management/", StringComparison.Ordinal)) return new(HttpStatusCode.NotFound);
+            if (request.Method == HttpMethod.Put)
+            {
+                Saved = (await request.Content!.ReadFromJsonAsync<DeviceWriteRequest>(cancellationToken: token))!.Input;
+                return Json(new DeviceResult(DeviceResultStatus.Success, Read()));
+            }
             if (request.Method == HttpMethod.Get)
-                return path.EndsWith($"/{Id:D}", StringComparison.Ordinal) ? Json(Read()) : Json(new DevicePage([], 1, 50, 0));
+                return path.EndsWith($"/{Id:D}", StringComparison.Ordinal) ? Json(Read())
+                    : Archived ? Json(new DevicePage([Read()], 2, 50, 51)) : Json(new DevicePage([], 1, 50, 0));
             if (path.EndsWith("/address-matches", StringComparison.Ordinal)) return Json(Array.Empty<DeviceDetails>());
             Assert.AreEqual(HttpMethod.Post, request.Method);
             JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);

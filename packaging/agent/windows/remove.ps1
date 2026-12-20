@@ -43,6 +43,14 @@ if ($Purge -and -not $agentExists -and -not $updaterExists) {
         $data = Get-ServiceConfiguration
         $data | ConvertTo-Json | Set-Content -LiteralPath $backup -Encoding UTF8
         Stop-VigiloomService $agentName
+        if ($Purge) {
+            try {
+                $sid = ([Security.Principal.NTAccount]::new('NT SERVICE', $agentName)).Translate([Security.Principal.SecurityIdentifier])
+                if ($sid -in (Get-LocalGroupMember -SID 'S-1-5-32-558').SID) {
+                    Remove-LocalGroupMember -SID 'S-1-5-32-558' -Member "NT SERVICE\$agentName"
+                }
+            } catch { Write-Warning "Could not clean up performance counter membership. $($_.Exception.Message)" }
+        }
         [Vigiloom.Setup.Native]::Delete($agentName)
         [Vigiloom.Setup.Native]::Delete($updaterName)
     } finally { $lock.Dispose() }

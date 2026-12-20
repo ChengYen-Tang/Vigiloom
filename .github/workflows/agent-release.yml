@@ -56,20 +56,23 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
         run: |
-          $agent = Join-Path $env:RUNNER_TEMP "agent-$env:RELEASE_RID"
           $updater = Join-Path $env:RUNNER_TEMP "updater-$env:RELEASE_RID"
           $packages = Join-Path $env:RUNNER_TEMP "packages-$env:RELEASE_RID"
-          dotnet publish src/Agent/Vigiloom.Agent/Vigiloom.Agent.csproj -c Release -r $env:RELEASE_RID --self-contained true -o $agent "-p:Version=$env:RELEASE_VERSION"
-          if ($LASTEXITCODE -ne 0) { throw 'Agent publish failed.' }
           dotnet publish src/Updater/Vigiloom.Updater/Vigiloom.Updater.csproj -c Release -r $env:RELEASE_RID --self-contained true -o $updater
           if ($LASTEXITCODE -ne 0) { throw 'Updater publish failed.' }
-          python tools/agent-release/package.py --publish-directory $agent --updater-directory $updater --output-directory $packages --rid $env:RELEASE_RID
-          if ($LASTEXITCODE -ne 0) { throw 'Agent package creation failed.' }
-          if ($IsWindows) {
-            & ./packaging/agent/windows/bundle.ps1 -AgentPublish $agent -UpdaterPublish $updater -OutputDirectory $packages
-          } else {
-            bash ./packaging/agent/linux/bundle.sh $agent $updater $packages
-            if ($LASTEXITCODE -ne 0) { throw 'Agent installer creation failed.' }
+          foreach ($framework in 'net11.0', 'net10.0') {
+            $suffix = if ($framework -eq 'net10.0') { '-compat' } else { '' }
+            $agent = Join-Path $env:RUNNER_TEMP "agent-$env:RELEASE_RID$suffix"
+            dotnet publish src/Agent/Vigiloom.Agent/Vigiloom.Agent.csproj -c Release -f $framework -r $env:RELEASE_RID --self-contained true -o $agent "-p:Version=$env:RELEASE_VERSION"
+            if ($LASTEXITCODE -ne 0) { throw 'Agent publish failed.' }
+            python tools/agent-release/package.py --publish-directory $agent --updater-directory $updater --output-directory $packages --rid "$env:RELEASE_RID$suffix"
+            if ($LASTEXITCODE -ne 0) { throw 'Agent package creation failed.' }
+            if ($IsWindows) {
+              & ./packaging/agent/windows/bundle.ps1 -AgentPublish $agent -UpdaterPublish $updater -OutputDirectory $packages -Suffix $suffix
+            } else {
+              bash ./packaging/agent/linux/bundle.sh $agent $updater $packages $suffix
+              if ($LASTEXITCODE -ne 0) { throw 'Agent installer creation failed.' }
+            }
           }
       - uses: actions/upload-artifact@v4
         with:

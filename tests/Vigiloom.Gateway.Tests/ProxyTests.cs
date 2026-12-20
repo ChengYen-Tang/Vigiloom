@@ -91,7 +91,7 @@ public sealed class ProxyTests
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/settings", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/queue-capacity", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/queue-session", TestContext.CancellationToken));
-        foreach (string? path in new[] { "/api/v1/agent/queue-session", "/api/v1/agent/heartbeat", "/api/v1/agent/update-results", "/api/v1/agent/batches" })
+        foreach (string? path in new[] { "/api/v1/agent/log-settings/channels", "/api/v1/agent/queue-session", "/api/v1/agent/heartbeat", "/api/v1/agent/update-results", "/api/v1/agent/batches" })
         {
             using HttpResponseMessage response = await client.PostAsync(path, null, TestContext.CancellationToken);
             Assert.AreEqual("host-monitoring", await response.Content.ReadAsStringAsync(TestContext.CancellationToken));

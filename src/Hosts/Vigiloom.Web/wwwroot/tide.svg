@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="lagoon" cx="0" cy="0" r=".78">
+      <stop stop-color="#146878"/>
+      <stop offset=".58" stop-color="#0b2c40"/>
+      <stop offset="1" stop-color="#071120"/>
+    </radialGradient>
+    <linearGradient id="crest" x1="0" y1=".4" x2=".8" y2="0">
+      <stop stop-color="#4deedc" stop-opacity=".45"/>
+      <stop offset=".42" stop-color="#42cbe1" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#6176ed" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="swell" x1=".4" y1="1" x2="1" y2=".15">
+      <stop stop-color="#051834" stop-opacity="0"/>
+      <stop offset=".55" stop-color="#2552a5" stop-opacity=".46"/>
+      <stop offset=".9" stop-color="#6368cd" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#838bf8" stop-opacity=".52"/>
+    </linearGradient>
+    <linearGradient id="deep" x1=".65" y1="0" x2="1" y2=".68">
+      <stop stop-color="#071120" stop-opacity="0"/>
+      <stop offset=".56" stop-color="#091c45" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#17708c" stop-opacity=".78"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#lagoon)" d="M0 0H1600V1000H0Z"/>
+  <path fill="url(#crest)" d="M0 400C200 26 582 278 957 0H0Z"/>
+  <path fill="url(#crest)" d="M0 478C216 5 520 350 1110 0H0Z" opacity=".45"/>
+  <path fill="url(#swell)" d="M0 1000C1140 1000 736 34 1600 0V1000Z"/>
+  <path fill="url(#deep)" d="M0 1000C1120 1000 1194 570 1600 218V1000Z"/>
+  <path fill="url(#crest)" d="M0 724C334 1278 1185 710 1600 828V1000H0Z" opacity=".55"/>
+</svg>

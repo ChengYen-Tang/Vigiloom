@@ -6,75 +6,96 @@
 @inject IGroupManagement Groups
 @inject NavigationManager Navigation
 
-<div class="overlay">
-    <section class="card dialog" role="dialog" aria-labelledby="device-form-title">
-        <div class="heading"><h2 id="device-form-title">@(Id.HasValue ? T("編輯設備", "编辑设备", "Edit device") : T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device"))</h2><a href="@CloseUrl" class="button">@T("關閉", "关闭", "Close")</a></div>
-        @if (error is not null) { <p class="bad" role="alert">@error</p> }
-        @if (Input is not null)
-        {
-            <EditForm Model="Input" FormName="device-form" method="post" OnValidSubmit="SaveAsync" class="form-grid device-editor">
-                <DataAnnotationsValidator />
-                <input type="hidden" name="Input.Version" value="@Input.Version" />
-                <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
-                <label>@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required /><ValidationMessage For="() => Input.Target" /></label>
-                <label>@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
-                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
-                @if (options.Length > 0)
-                {
-                    <fieldset><legend>@T("所屬群組", "所属群组", "Groups")</legend>
-                        @foreach (DeviceGroupOption option in options)
-                        {
-                            <label class="check" @key="option.Id"><input type="checkbox" name="Input.Selected" value="@option.Id" checked="@(Input.Selected?.Contains(option.Id) == true)" />@option.Name</label>
-                        }
-                    </fieldset>
-                }
-                @if (publication is not null)
-                {
-                    <label>@T("可見性", "可见性", "Visibility")
-                        <InputSelect @bind-Value="Input.Visibility" class="device-visibility">
-                            <option value="private">Private · @T("私人", "私有", "Private")</option>
-                            <option value="public">Public · @T("公開", "公开", "Public")</option>
-                        </InputSelect>
-                    </label>
-                    <div class="device-template actions">
-                        <label>@T("公開範本", "公开模板", "Public template")
-                            <InputSelect @bind-Value="Input.Template">
-                                <option value="">@T("基本狀態", "基本状态", "Basic status")</option>
-                                @foreach (PublicationTemplateItem item in templates)
-                                {
-                                    <option @key="item.Id" value="@item.Id">@item.Name</option>
-                                }
-                            </InputSelect>
-                        </label>
-                        <button class="button" type="submit" name="preview" value="yes" disabled="@(preview is not null)">@T("預覽", "预览", "Preview")</button>
+<WorkspaceDialog TitleId="device-form-title" Title="@(Id.HasValue ? T("編輯設備", "编辑设备", "Edit device") : T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device"))" CloseUrl="@CloseUrl">
+    @if (error is not null) { <p class="bad" role="alert">@error</p> }
+    @if (Input is not null)
+    {
+        <EditForm Model="Input" FormName="device-form" method="post" OnValidSubmit="SaveAsync" class="form-grid device-editor">
+            <DataAnnotationsValidator />
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
+            @if (device is { DeepMonitoring: true } && (device.Adapters.Length > 0 || device.Follow is not null))
+            {
+                <fieldset class="target-mode">
+                    <legend>@T("Ping 目標", "Ping 目标", "Ping targets")</legend>
+                    <label class="check"><input type="radio" name="Input.TargetMode" value="manual" checked="@(!Input.FollowsAdapters)" />
+                        @T("手動指定 IP 或網域", "手动指定 IP 或域名", "Enter IP or hostname")</label>
+                    <label class="check"><input type="radio" name="Input.TargetMode" value="adapters" checked="@Input.FollowsAdapters" />
+                        @T("跟隨網路介面卡", "跟随网络适配器", "Follow network adapters")</label>
+                </fieldset>
+                <fieldset class="adapter-field">
+                    <legend>@T("自動追蹤 IPv4", "自动跟踪 IPv4", "Track IPv4 automatically")</legend>
+                    @{
+                        ILookup<bool, NetworkAdapterInfo> choices = device.Adapters
+                            .Select(item => item with { Addresses = item.PingAddresses(true).ToArray() })
+                            .ToLookup(item => item.Addresses.Length > 0 || Input.AdapterIds?.Contains(item.Id) == true);
+                    }
+                    @foreach (NetworkAdapterInfo adapter in choices[true])
+                    {
+                        <AdapterChoice Adapter="adapter" Selected="Input.AdapterIds" @key="adapter.Id" />
+                    }
+                    @if (choices.Contains(false))
+                    {
+                        <details>
+                            <summary>@T("目前無可用 IP", "当前无可用 IP", "No usable IP") (@choices[false].Count())</summary>
+                            @foreach (NetworkAdapterInfo adapter in choices[false])
+                            {
+                                <AdapterChoice Adapter="adapter" Selected="Input.AdapterIds" @key="adapter.Id" />
+                            }
+                        </details>
+                    }
+                    @foreach (string missing in (device.Follow?.AdapterIds ?? []).Except(device.Adapters.Select(item => item.Id)))
+                    {
+                        <label class="check"><input type="checkbox" name="Input.AdapterIds" value="@missing" checked="@(Input.AdapterIds?.Contains(missing) == true)" />
+                            @missing · @T("目前未偵測到", "当前未检测到", "Not detected")</label>
+                    }
+                    <label class="check adapter-ipv6"><InputCheckbox @bind-Value="Input.IncludeIPv6" />@T("同時監控 IPv6", "同时监控 IPv6", "Also monitor IPv6")</label>
+                    @if (adapterError is not null) { <span class="bad" role="alert">@adapterError</span> }
+                </fieldset>
+            }
+            <label class="manual-target">@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required="@(device is not { DeepMonitoring: true })" /><ValidationMessage For="() => Input.Target" /></label>
+            <label class="manual-target">@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
+            <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
+            @if (options.Length > 0)
+            {
+                <fieldset><legend>@T("所屬群組", "所属群组", "Groups")</legend>
+                    @foreach (DeviceGroupOption option in options)
+                    {
+                        <label class="check" @key="option.Id"><input type="checkbox" name="Input.Selected" value="@option.Id" checked="@(Input.Selected?.Contains(option.Id) == true)" />@option.Name</label>
+                    }
+                </fieldset>
+            }
+            @if (publication is not null)
+            {
+                <label>@T("可見性", "可见性", "Visibility")
+                    <InputSelect @bind-Value="Input.Visibility" class="device-visibility">
+                        <option value="private">Private · @T("私人", "私有", "Private")</option>
+                        <option value="public">Public · @T("公開", "公开", "Public")</option>
+                    </InputSelect>
+                </label>
+                <div class="device-preview-action actions">
+                    <button class="button" type="submit" name="preview" value="yes">@T("預覽", "预览", "Preview")</button>
+                </div>
+            }
+            @if (preview is not null)
+            {
+                <section class="device-preview" tabindex="-1" data-device-preview aria-labelledby="preview-title">
+                    <h2 id="preview-title">@T("匿名畫面預覽", "匿名画面预览", "Anonymous preview")</h2>
+                    <div class="heading"><strong>@Input.Name</strong>
+                        <span>@(preview.State switch { "Operational" => T("可達", "可达", "Reachable"), "Unavailable" => T("離線", "离线", "Offline"), _ => T("未知", "未知", "Unknown") })</span>
                     </div>
-                }
-                @if (confirm)
-                {
-                    <label class="check"><InputCheckbox @bind-Value="Input.Confirmed" />@T("確認使用上述目標", "确认使用上述目标", "Confirm these targets")</label>
-                }
-                <div class="actions"><a class="button" href="@CloseUrl">@T("取消", "取消", "Cancel")</a><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
-                @if (preview is not null)
-                {
-                    <div class="overlay"><section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="preview-title">
-                        <h2 id="preview-title">@T("匿名畫面預覽", "匿名画面预览", "Anonymous preview")</h2>
-                        <small>@(SelectedTemplate?.Name ?? T("基本狀態", "基本状态", "Basic status"))</small>
-                        <div class="heading"><strong>@Input.Name</strong>
-                            <span>@(preview.State switch { "Operational" => T("可達", "可达", "Reachable"), "Unavailable" => T("離線", "离线", "Offline"), _ => T("未知", "未知", "Unknown") })</span>
-                        </div>
-                        @if (SelectedTemplate?.ShowLatency != false) { <span>@ConsoleText.Number(preview.LatencyMilliseconds, "ms")</span> }
-                        @if (SelectedTemplate?.ShowObservedAt != false) { <small>@ConsoleText.Time(preview.ObservedAt) UTC</small> }
-                        @if (SelectedTemplate is { HistoryDays: > 0 } history)
-                        {
-                            <small>@T($"公開歷史上限：{history.HistoryDays} 天", $"公开历史上限：{history.HistoryDays} 天", $"Public history limit: {history.HistoryDays} days")</small>
-                        }
-                        <button class="button" type="submit" name="preview" value="back" autofocus>@T("返回編輯", "返回编辑", "Back to edit")</button>
-                    </section></div>
-                }
-            </EditForm>
-        }
-    </section>
-</div>
+                    <span>@ConsoleText.Number(preview.LatencyMilliseconds, "ms")</span>
+                    <small>@ConsoleText.Time(preview.ObservedAt) UTC</small>
+                </section>
+            }
+            @if (confirm)
+            {
+                <label class="check"><InputCheckbox @bind-Value="Input.Confirmed" />@T("確認使用上述目標", "确认使用上述目标", "Confirm these targets")</label>
+            }
+            <div class="actions dialog-form-footer"><a class="button" href="@CloseUrl">@T("取消", "取消", "Cancel")</a><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+        </EditForm>
+    }
+</WorkspaceDialog>
 
 @code {
     [Parameter] public Guid? Id { get; set; }
@@ -84,19 +105,20 @@
     [SupplyParameterFromForm(FormName = "device-form")] private Values? Input { get; set; }
     private PublicationSettings? publication;
     private PublicationPreview? preview;
-    private readonly List<PublicationTemplateItem> templates = [];
-    private PublicationTemplateItem? SelectedTemplate => templates.FirstOrDefault(item => item.Id == Input?.Template);
     private DeviceDetails? device;
+    private string? adapterError;
     private DeviceGroupOption[] options = [];
     private string? error;
     private bool confirm;
+
+    [Parameter] public DeviceDetails? Current { get; set; }
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         if (Id is Guid id)
         {
-            device = await Devices.GetAsync(id, token);
+            device = Current?.Id == id ? Current : await Devices.GetAsync(id, token);
             if (device is null || device.Archived)
             {
                 Input = null;
@@ -104,29 +126,23 @@
                 return;
             }
         }
-        if (Id is Guid deviceId)
-        {
-            publication = await Publications.GetAsync("devices", deviceId, token);
-            if (publication is not null)
-            {
-                for (int page = 1; ; page++)
-                {
-                    PublicationTemplatePage result = await Publications.TemplatesAsync(page, token);
-                    templates.AddRange(result.Items);
-                    if (!result.HasMore || result.Items.Count == 0) break;
-                }
-            }
-        }
-        options = await Groups.GetDeviceGroupOptionsAsync(Id, token);
+        Task<DeviceGroupOption[]> groups = Groups.GetDeviceGroupOptionsAsync(Id, token);
+        if (Id is Guid deviceId) await Task.WhenAll(groups, ReadPublicationAsync(deviceId, token));
+        options = await groups;
         Input ??= new()
         {
-            Name = device?.Name ?? "", Target = device?.Address ?? "", Targets = string.Join("\n", device?.AdditionalTargets ?? []),
+            Name = device?.Name ?? "", Target = device?.ManualTargets?.FirstOrDefault() ?? device?.Address ?? "",
+            Targets = string.Join("\n", device?.ManualTargets?.Skip(1) ?? device?.AdditionalTargets ?? []),
+            TargetMode = device?.Follow is null ? "manual" : "adapters",
+            AdapterIds = device?.Follow?.AdapterIds, IncludeIPv6 = device?.Follow?.IncludeIPv6 ?? false,
             Visibility = publication?.Public == true ? "public" : "private",
-            Template = publication?.Public == true ? publication.TemplateId : templates.FirstOrDefault(item => item.IsDefault)?.Id,
             Enabled = device?.Enabled ?? true, Version = device?.Version,
             Selected = options.Where(option => option.IsMember || device is null && option.Id == Group).Select(option => option.Id).ToArray()
         };
     }
+
+    private async Task ReadPublicationAsync(Guid deviceId, CancellationToken token) =>
+        publication = await Publications.GetAsync("devices", deviceId, token);
 
     private async Task SaveAsync()
     {
@@ -134,11 +150,30 @@
             !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
 
         CancellationToken token = HttpContext.RequestAborted;
-        bool makePublic = Input.Visibility == "public";
-        PublicationTemplateItem? template = makePublic ? SelectedTemplate : null;
-        if (makePublic && (publication is null || Input.Template.HasValue && template is null))
+        if (device is { DeepMonitoring: true } && Input.FollowsAdapters)
         {
-            error = T("請重新選擇公開範本", "请重新选择公开模板", "Select a public template again");
+            if (Input.AdapterIds is not { Length: > 0 })
+            {
+                adapterError = T("請選擇至少一張網路介面卡", "请选择至少一张网络适配器", "Select at least one network adapter");
+                return;
+            }
+            Input.Target = device.ManualTargets?.FirstOrDefault() ?? device.Address;
+            Input.Targets = string.Join("\n", device.ManualTargets?.Skip(1) ?? device.AdditionalTargets);
+        }
+        else
+        {
+            Input.AdapterIds = null;
+            Input.IncludeIPv6 = false;
+            if (string.IsNullOrWhiteSpace(Input.Target))
+            {
+                error = T("請輸入主要目標", "请输入主要目标", "Enter a primary target");
+                return;
+            }
+        }
+        bool makePublic = Input.Visibility == "public";
+        if (makePublic && publication is null)
+        {
+            error = T("無法讀取公開設定，請重新載入", "无法读取公开设置，请重新加载", "Reload to read visibility settings");
             return;
         }
         if ((await HttpContext.Request.ReadFormAsync(token)).TryGetValue("preview", out Microsoft.Extensions.Primitives.StringValues action))
@@ -149,13 +184,13 @@
                     : new("Unknown", null);
             return;
         }
-        PublicationChange? visibility = publication is null || publication.Public == makePublic && (!makePublic || publication.TemplateId == template?.Id)
-            ? null : new(makePublic, !makePublic ? null : template is null ? PublicationPolicy.BaselineVersion : PublicationPolicy.TemplateVersion,
-                Input.Version, template?.Id, template?.Version);
+        PublicationChange? visibility = publication is null || publication.Public == makePublic
+            ? null : new(makePublic, makePublic ? PublicationPolicy.BaselineVersion : null, Input.Version);
         string[] other = (Input.Targets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         string[] targets = [Input.Target.Trim(), .. other];
-        bool changed = device is null || !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase) ||
-            !device.AdditionalTargets.SequenceEqual(other, StringComparer.OrdinalIgnoreCase);
+        bool changed = Input.AdapterIds is not { Length: > 0 } && (device is null || device.Follow is not null ||
+            !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase) ||
+            !device.AdditionalTargets.SequenceEqual(other, StringComparer.OrdinalIgnoreCase));
         if (changed && !Input.Confirmed &&
             ((await Devices.FindAddressMatchesAsync(targets, Id, token)).Count > 0 || device is not null))
         {
@@ -167,7 +202,8 @@
         DeviceGroupEdits groupEdits = new(
             options.Where(option => !option.IsMember && selected.Contains(option.Id)).Select(option => option.Id).ToArray(),
             options.Where(option => option.IsMember && !selected.Contains(option.Id)).Select(option => option.Id).ToArray());
-        DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits, Publication: visibility);
+        DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits,
+            Publication: visibility, Follow: device?.DeepMonitoring == true ? new(Input.AdapterIds ?? [], Input.IncludeIPv6) : null);
         DeviceResult result = device is null ? await Devices.CreateAsync(update, actor, token) : await Devices.UpdateAsync(device.Id, update, actor, token);
         if (result.Status == DeviceResultStatus.Success)
         {
@@ -181,13 +217,16 @@
     private sealed class Values
     {
         [Required, StringLength(256)] public string Name { get; set; } = "";
-        [Required, StringLength(253)] public string Target { get; set; } = "";
+        public string? TargetMode { get; set; }
+        public bool FollowsAdapters => TargetMode == "adapters";
+        [StringLength(253)] public string Target { get; set; } = "";
         public string? Targets { get; set; }
         public string? Version { get; set; }
         public bool Enabled { get; set; } = true;
+        public string[]? AdapterIds { get; set; }
+        public bool IncludeIPv6 { get; set; }
         public Guid[]? Selected { get; set; }
         public string Visibility { get; set; } = "private";
-        public Guid? Template { get; set; }
         public bool Confirmed { get; set; }
     }
 }

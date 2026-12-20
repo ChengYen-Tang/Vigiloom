@@ -98,19 +98,21 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
             else if (!string.Equals(finding.PackageKey, result.PackageKey, StringComparison.Ordinal) ||
                      !string.Equals(finding.AdvisoryId, result.AdvisoryId, StringComparison.Ordinal))
                 throw new InvalidDataException("Finding identity collision.");
+            bool changed = finding.LastRunId != coverage?.RunId || finding.CurrentState != (int)result.State;
             alertSummary?.Observe(finding, result.State);
             finding.CurrentState = (int)result.State;
             finding.LastEvaluatedAt = now;
             finding.LastPackageSnapshotId = packageId;
             finding.LastRevisionId = revisionId;
             finding.LastRunId = runId;
+            finding.LastEvidenceRunId = null;
             db.VulnerabilityEvaluations.Add(new VulnerabilityEvaluation { RunId = runId, FindingId = finding.Id, SourceId = sourceId,
                 RevisionId = revisionId, AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = hostId,
                 PackageSnapshotId = packageId, EvaluatedAt = now, MatcherVersion = matcherVersion, SourcePackage = result.SourcePackage,
                 SourceVersion = result.SourceVersion, BinaryVersion = result.BinaryVersion, Ecosystem = assessment.Ecosystem,
                 Architecture = result.Architecture, State = (int)result.State, Origin = (int)result.Origin, Reason = (int)result.Reason,
                 FixStatus = (int?)result.FixStatus, FixedVersion = result.FixedVersion, UbuntuPriority = result.UbuntuPriority });
-            timelineEntries?.Add(new("vulnerability", now, owner.DeviceId, "device", $"漏洞評估：{result.AdvisoryId}",
+            if (changed) timelineEntries?.Add(new("vulnerability", now, owner.DeviceId, "device", $"漏洞評估：{result.AdvisoryId}",
                 $"情報版本 {revisionId:D}；狀態 {(int)result.State}", $"/devices/{owner.DeviceId:D}?tab=vulnerabilities&search={Uri.EscapeDataString(result.AdvisoryId)}"));
             }
             await db.SaveChangesAsync(token);

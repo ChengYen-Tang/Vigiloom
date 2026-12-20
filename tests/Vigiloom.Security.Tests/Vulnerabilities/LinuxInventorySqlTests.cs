@@ -38,6 +38,72 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             throw new InvalidOperationException("Simulated notification failure");
     }
     [TestMethod]
+    public Task Rpm_HidesMissingAndStaleEvidenceAndPagesPendingVendorUpdates() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            MutableClock clock = new(now);
+            Factory factory = new(options);
+            VulnerabilityMonitoring monitoring = new(factory, new DeviceSource(owner), new OwnerResolver(owner), clock,
+                new KevCatalog(factory, clock), NullLogger<VulnerabilityMonitoring>.Instance);
+            InventoryEntry host = new("host", "host", "6.1", "x64", OperatingSystem: "Linux", ProcessArchitecture: "x64",
+                Runtime: ".NET 11", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "fedora", DistributionVersion: "42");
+            InventoryEntry package = new("lib:x86_64:0:1-1", "lib", "0:1-1", "x86_64");
+            await PublishAsync(db, owner, now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion, host, 1);
+            await Send(package, 1);
+            package = package with { RpmRelease = "fedora:42" };
+            Assert.AreEqual(VulnerabilityCoverageStatus.Missing, (await Read()).Status);
+
+            RpmSecurityUpdate[] updates = Enumerable.Range(1, 51).Select(i => new RpmSecurityUpdate($"FEDORA-2026-{i:D4}", "Important", "1:2-3.fc42")).ToArray();
+            await Send(package with { RpmUpdates = updates }, 2);
+            CurrentVulnerabilityPage first = await Read();
+            Assert.AreEqual(VulnerabilityCoverageStatus.UpdatesOnly, first.Status);
+            Assert.IsTrue(first.HasMore);
+            Assert.IsNotNull(first.Rpm);
+            Assert.HasCount(50, first.Rpm.Items);
+            Assert.AreEqual("0:1-1", first.Rpm.Items[0].InstalledVersion);
+            Assert.AreEqual("1:2-3.fc42", first.Rpm.Items[0].FixedVersion);
+            Assert.AreEqual("FEDORA-2026-0051", (await Read(2)).Rpm!.Items.Single().Advisory);
+            Assert.AreEqual("FEDORA-2026-0002", (await Read(search: "fedora-2026-0002")).Rpm!.Items.Single().Advisory);
+
+            await Send(package with { RpmRelease = "fedora:41", RpmUpdates = [new("FEDORA-2026-0003", "Low", "3-1")] }, 3);
+            Assert.AreEqual(VulnerabilityCoverageStatus.Missing, (await Read()).Status);
+            await Send(package with { RpmUpdates = [] }, 4);
+            CurrentVulnerabilityPage empty = await Read();
+            Assert.AreEqual(VulnerabilityCoverageStatus.UpdatesOnly, empty.Status);
+            Assert.IsEmpty(empty.Rpm!.Items);
+            clock.Now = now.AddDays(15);
+            await PublishAsync(db, owner, clock.Now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion, host, 2);
+            Assert.AreEqual(VulnerabilityCoverageStatus.Stale, (await Read()).Status);
+
+            Task Send(InventoryEntry item, long generation) =>
+                PublishAsync(db, owner, now, token, InventorySource.LinuxRpm,
+                    item.RpmUpdates is null ? InventoryChunkCodec.SchemaVersion : InventoryChunkCodec.RpmUpdateSchemaVersion, item, generation);
+            async Task<CurrentVulnerabilityPage> Read(int page = 1, string? search = null) =>
+                await monitoring.GetCurrentAsync(owner.DeviceId, page, search, null, token) ?? throw new AssertFailedException();
+        }, context.CancellationToken);
+
+    private static async Task PublishAsync(SecurityAnalysisDbContext db, InventoryOwner owner, DateTimeOffset now, CancellationToken token,
+        InventorySource kind, int schema, InventoryEntry item, long generation)
+    {
+        InventoryEntry[] items = [item];
+        (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items);
+        InventoryChunk chunk = new(schema, Guid.CreateVersion7(), now, Guid.CreateVersion7(), generation, kind, now,
+            InventoryOutcome.Complete, 0, 1, 1, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        InventoryStaging.Result? staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
+        Assert.AreEqual(InventoryStaging.Disposition.Ready, staged.Disposition);
+        await InventoryPublication.FinishAsync(db, staged.State!, staged.Snapshot!, now, token);
+        await transaction.CommitAsync(token);
+        db.ChangeTracker.Clear();
+    }
+
+    [TestMethod]
     public Task Debian_TracksPackageFixAndReappearance() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -51,7 +117,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
-            await Publish(InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
+            await PublishAsync(db, owner, now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
                 new InventoryEntry("host", "host", "6.1", "x64", OperatingSystem: "Linux", ProcessArchitecture: "x64",
                     Runtime: ".NET 10", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "debian", DistributionVersion: "12"), 1);
             await PublishPackage("1.0-1", 1);
@@ -129,21 +195,8 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.HasCount(5, history.Items);
             Assert.AreSequenceEqual(new[] { (int)MatchState.Affected, (int)MatchState.Unknown, (int)MatchState.Affected, (int)MatchState.Fixed, (int)MatchState.Affected }, history.Items.Select(x => x.State).ToArray(), SequenceOrder.InAnyOrder);
 
-            Task PublishPackage(string version, long generation) => Publish(InventorySource.LinuxDpkg, InventoryChunkCodec.DpkgSourceSchemaVersion,
+            Task PublishPackage(string version, long generation) => PublishAsync(db, owner, now, token, InventorySource.LinuxDpkg, InventoryChunkCodec.DpkgSourceSchemaVersion,
                 new InventoryEntry("openssl:amd64", "openssl", version, "amd64", SourcePackageName: "openssl", SourcePackageVersion: version), generation);
-            async Task Publish(InventorySource kind, int schema, InventoryEntry item, long generation)
-            {
-                InventoryEntry[] items = [item];
-                (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items);
-                InventoryChunk chunk = new(schema, Guid.CreateVersion7(), now, Guid.CreateVersion7(), generation, kind, now,
-                    InventoryOutcome.Complete, 0, 1, 1, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
-                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-                InventoryStaging.Result? staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
-                Assert.AreEqual(InventoryStaging.Disposition.Ready, staged.Disposition);
-                await InventoryPublication.FinishAsync(db, staged.State!, staged.Snapshot!, now, token);
-                await transaction.CommitAsync(token);
-                db.ChangeTracker.Clear();
-            }
         }, context.CancellationToken);
 
     [TestMethod]
@@ -492,7 +545,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.IsTrue(afterRiskFailure.Items.All(x => x.EpssProbability is null && x.KnownExploited is null));
             await Publish(InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
                 new InventoryEntry("host", "host", "6.1", "x64", OperatingSystem: "Linux", ProcessArchitecture: "x64",
-                    Runtime: ".NET 10", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "fedora", DistributionVersion: "41"), 2);
+                    Runtime: ".NET 10", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "alpine", DistributionVersion: "3.21"), 2);
             CurrentVulnerabilityPage? unsupported = await monitoring.GetCurrentAsync(owner.DeviceId, 1, null, null, token);
             Assert.AreEqual(VulnerabilityCoverageStatus.Unsupported, unsupported!.Status);
             Assert.IsEmpty(unsupported.Items);

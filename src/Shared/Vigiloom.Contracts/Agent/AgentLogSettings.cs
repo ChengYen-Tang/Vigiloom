@@ -5,6 +5,14 @@ using System.Text.Json.Serialization;
 
 namespace Vigiloom.Contracts.Agent;
 
+public sealed record WindowsLogCatalog(string[] Channels)
+{
+    public const int Limit = 4096;
+    public static bool ValidChannel(string? name) => name is { Length: > 0 and <= 512 } &&
+        !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl);
+    public bool IsValid() => Channels is { Length: <= Limit } && Channels.All(ValidChannel);
+}
+
 public enum AgentTextLogMode { SingleLine = 1, IndentedContinuation = 2 }
 
 /// <summary>A source configuration and its optimistic concurrency version.</summary>
@@ -44,7 +52,7 @@ public sealed record AgentLogSourceSetting(
         path.StartsWith("\\\\", StringComparison.Ordinal) && path.Length > 2;
 }
 
-/// <summary>Identity-independent, bounded desired log sources for one Agent.</summary>
+/// <summary>Identity-independent desired log sources for one Agent.</summary>
 public sealed record AgentLogSettingsSnapshot(
     [property: JsonRequired] int SchemaVersion,
     [property: JsonRequired] string Revision,
@@ -52,12 +60,11 @@ public sealed record AgentLogSettingsSnapshot(
     [property: JsonRequired] int MaxBatchRecords)
 {
     public const int CurrentSchema = 1;
-    public const int MaximumSources = 32;
 
     public static AgentLogSettingsSnapshot Create(IEnumerable<AgentLogSourceSetting> sources, int maxBatchRecords = AgentLogBatchCodec.MaximumItems)
     {
         ArgumentNullException.ThrowIfNull(sources);
-        AgentLogSourceSetting[]? ordered = sources.Take(MaximumSources + 1).OrderBy(x => x?.SourceId).ToArray();
+        AgentLogSourceSetting[] ordered = sources.OrderBy(x => x?.SourceId).ToArray();
         if (!ValidSources(ordered) || maxBatchRecords is < 1 or > AgentLogBatchCodec.MaximumItems) throw new ArgumentException("Invalid Agent log sources or batch limit.", nameof(sources));
         return new(CurrentSchema, ComputeRevision(ordered, maxBatchRecords), [.. ordered], maxBatchRecords);
     }
@@ -83,7 +90,6 @@ public sealed record AgentLogSettingsSnapshot(
 
     private static bool ValidSources(IReadOnlyCollection<AgentLogSourceSetting> sources)
     {
-        if (sources.Count > MaximumSources) return false;
         HashSet<Guid>? ids = new();
         foreach (AgentLogSourceSetting? source in sources)
             if (source is null || !source.IsValid() || !ids.Add(source.SourceId)) return false;

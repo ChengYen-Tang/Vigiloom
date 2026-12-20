@@ -58,13 +58,12 @@ public sealed class GitHubAgentReleases(HttpClient client)
     public Task DownloadInstallerAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken token) =>
         DownloadFileAsync(version, asset, InstallerName(asset.RuntimeIdentifier), destination, token);
 
-    public static string InstallerName(string runtimeIdentifier) => runtimeIdentifier switch
+    public static string InstallerName(string runtimeIdentifier)
     {
-        "win-x64" => "vigiloom-agent-win-x64.zip",
-        "win-x86" => "vigiloom-agent-win-x86.zip",
-        "linux-x64" => "vigiloom-agent-linux-x64.tar.gz",
-        _ => throw new ArgumentException("Unsupported Agent platform.", nameof(runtimeIdentifier))
-    };
+        if (!AgentPlatform.IsValid(runtimeIdentifier)) throw new ArgumentException("Unsupported Agent platform.", nameof(runtimeIdentifier));
+        string extension = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "zip" : "tar.gz";
+        return $"vigiloom-agent-{runtimeIdentifier}.{extension}";
+    }
 
     private async Task DownloadFileAsync(string version, AgentReleaseAsset asset, string name, string destination, CancellationToken cancellationToken)
     {
@@ -104,15 +103,11 @@ public sealed class GitHubAgentReleases(HttpClient client)
 
     private static AgentReleaseAsset? ToAgentAsset(Asset asset)
     {
-        string? rid = asset.Name switch
-        {
-            "agent-win-x64.zip" => "win-x64",
-            "agent-win-x86.zip" => "win-x86",
-            "agent-linux-x64.zip" => "linux-x64",
-            _ => null
-        };
+        if (asset.Name is not { Length: > 10 } name || !name.StartsWith("agent-", StringComparison.Ordinal) ||
+            !name.EndsWith(".zip", StringComparison.Ordinal)) return null;
+        string rid = name[6..^4];
         string? digest = asset.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
-        return rid is not null && asset.Size > 0 && PackageRules.IsHash(digest)
+        return AgentPlatform.IsValid(rid) && asset.Size > 0 && PackageRules.IsHash(digest)
             ? new(rid, asset.Size, digest!) : null;
     }
 

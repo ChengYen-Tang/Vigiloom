@@ -16,7 +16,6 @@ public sealed class DeviceDeletion(IDbContextFactory<ResourcesDbContext> context
 
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return DeviceResultStatus.Conflict;
         Device? device = await db.Devices.FromSql(
             $"SELECT * FROM resources.Devices WITH (XLOCK,HOLDLOCK) WHERE Id={id}").SingleOrDefaultAsync(token);
         if (device is null) return DeviceResultStatus.NotFound;

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Persistence;
@@ -13,7 +14,7 @@ using Vigiloom.Operations.LogAdmission;
 namespace Vigiloom.Operations.ApplicationLogs;
 
 /// <summary>Stores an authorized application Log scope and charges the shared quota atomically.</summary>
-public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, TimelineWriter timeline)
+public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, TimelineWriter timeline, ChangeSignals? changes = null)
 {
     public async Task<LogReceipt> ReserveAsync(ApplicationLogReservation input, CancellationToken token)
     {
@@ -105,6 +106,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         if (admission.Status != LogAdmissionStatus.Accepted)
             return Receipt(admission);
         await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Application | ChangeArea.Events);
         return new(LogReceiptStatus.Accepted);
     }
 

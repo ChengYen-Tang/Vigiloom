@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if (( $# != 3 )); then
-    printf '%s\n' 'Usage: bundle.sh <agent-publish-dir> <updater-publish-dir> <output-dir>' >&2
+if (( $# < 3 || $# > 4 )) || [[ -n ${4:-} && $4 != -compat ]]; then
+    printf '%s\n' 'Usage: bundle.sh <agent-publish-dir> <updater-publish-dir> <output-dir> [-compat]' >&2
     exit 2
 fi
 fail() { printf '%s\n' "$1" >&2; exit 1; }
@@ -16,7 +16,7 @@ done
 mkdir -p -- "$3"
 output=$(cd -- "$3" && pwd -P)
 case "$output/" in "$agent/"*|"$updater/"*) fail 'The output directory must be outside the published applications.' ;; esac
-artifact="$output/vigiloom-agent-linux-x64.tar.gz"
+artifact="$output/vigiloom-agent-linux-x64${4:-}.tar.gz"
 ( set -o noclobber; : > "$artifact" ) 2>/dev/null || fail 'The output archive already exists.'
 stage=
 complete=0

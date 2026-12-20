@@ -13,7 +13,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261210041421_FingerprintReviewedSignatureFiles";
+        public override string LastMigrationId => "20261220082730_YaraRuleLibrary";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -796,6 +796,12 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<Guid?>("YaraActor")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("YaraRuleId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
@@ -804,6 +810,8 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .IsUnique();
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
+
+                    b.HasIndex("YaraRuleId");
 
                     b.HasIndex("DeviceId", "RetiredAt");
 
@@ -2690,6 +2698,9 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.Property<DateTimeOffset>("LastEvaluatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("LastEvidenceRunId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("LastPackageSnapshotId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2892,6 +2903,55 @@ namespace Vigiloom.Security.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vigiloom.Security.Domain.YaraRuleSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<long>("RowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
+
+                    b.Property<string>("Rules")
+                        .IsRequired()
+                        .HasMaxLength(65536)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("RowId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
+
+                    b.ToTable("YaraRules", "security");
+                });
+
             modelBuilder.Entity("Vigiloom.Security.Domain.YaraScan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2900,11 +2960,19 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.Property<Guid>("AgentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ChangedKeysJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Directory")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("EngineVersion")
                         .HasMaxLength(64)
@@ -2943,6 +3011,10 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
+
+                    b.Property<string>("RuleName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
 
                     b.Property<string>("Rules")
                         .IsRequired()
@@ -3052,6 +3124,14 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .HasPrincipalKey("AgentId", "ScopeId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeSetting", b =>
+                {
+                    b.HasOne("Vigiloom.Security.Domain.YaraRuleSet", null)
+                        .WithMany()
+                        .HasForeignKey("YaraRuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeState", b =>

@@ -13,18 +13,35 @@ namespace Vigiloom.Identity.Application;
 public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Account> users,
     IAuthorizationService authorization, IOptions<IdentityOptions> options)
 {
-    public async Task<ApiCredentialPage> ListAsync(ClaimsPrincipal actor, int page = 1, CancellationToken token = default)
+    public async Task<ApiCredentialPage> ListAsync(ClaimsPrincipal actor, int page = 1, CancellationToken token = default,
+        CredentialFilter filter = CredentialFilter.All, Guid? selectedId = null)
     {
         await EnsureAdministratorAsync(actor);
         const int pageSize = 50;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, int.MaxValue / pageSize);
-        int count = await db.ApiCredentials.CountAsync(token);
-        ApiCredentialSummary[] credentials = await db.ApiCredentials.AsNoTracking().OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
-            .Select(x => new ApiCredentialSummary(x.Id, x.Name, x.CanWrite, x.CreatedAt, x.ExpiresAt, x.RevokedAt))
-            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(token);
-        return new(credentials, count, page, pageSize);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        IQueryable<ApiCredential> all = db.ApiCredentials.AsNoTracking();
+        IQueryable<ApiCredential> query = filter switch
+        {
+            CredentialFilter.Active => all.Where(x => x.RevokedAt == null && x.ExpiresAt > now),
+            CredentialFilter.Expired => all.Where(x => x.RevokedAt == null && x.ExpiresAt <= now),
+            CredentialFilter.Revoked => all.Where(x => x.RevokedAt != null),
+            CredentialFilter.All => all,
+            _ => throw new ArgumentOutOfRangeException(nameof(filter))
+        };
+        int count = await query.CountAsync(token);
+        page = Math.Min(page, Math.Max(0, count - 1) / pageSize + 1);
+        ApiCredentialSummary[] credentials = await Summaries(query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)).ToArrayAsync(token);
+        ApiCredentialSummary? selected = selectedId is Guid id
+            ? credentials.FirstOrDefault(x => x.Id == id) ?? await Summaries(all.Where(x => x.Id == id)).SingleOrDefaultAsync(token)
+            : null;
+        return new(credentials, count, page, pageSize, now, selected);
     }
+
+    private static IQueryable<ApiCredentialSummary> Summaries(IQueryable<ApiCredential> query) =>
+        query.Select(x => new ApiCredentialSummary(x.Id, x.Name, x.CanWrite, x.CreatedAt, x.ExpiresAt, x.RevokedAt));
 
     public async Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal actor, string name, bool canWrite, int days,
         string password, CancellationToken token = default)

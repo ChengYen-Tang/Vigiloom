@@ -190,6 +190,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.HasCount(2, hostSecond!.Items);
             Assert.IsNull(hostSecond.NextCursor);
             Assert.HasCount(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct());
+            string hostUrl = $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&facets=true";
+            HostLogPage? jumped = await client.GetFromJsonAsync<HostLogPage>($"{hostUrl}&page=2", token);
+            Assert.AreSequenceEqual(hostSecond.Items.Select(x => x.MessageId), jumped!.Items.Select(x => x.MessageId));
+            Assert.AreEqual(27L, jumped.Facets!.Levels.Sum(level => level.Count));
+            using (HttpResponseMessage invalidPage = await client.GetAsync($"{hostUrl}&page=0", token))
+                Assert.AreEqual(HttpStatusCode.BadRequest, invalidPage.StatusCode);
             DateTimeOffset oldTime = DateTimeOffset.UtcNow.AddDays(-30);
             Domain.Logs.LogContext oldContext = new() { ServiceId = appLog.ServiceId, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
             logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
@@ -207,6 +213,22 @@ public sealed class HostLogTests(TestContext context)
             }
             Assert.AreEqual(28, await logs.LogRecords.CountAsync(token));
             Assert.AreEqual(3, await logs.LogContexts.CountAsync(token));
+            // Cross a delete batch boundary, leaving live summaries of both sources untouched.
+            for (int i = 1; i <= 501; i++)
+                timeline.Set<TimelineRecord>().Add(new TimelineRecord
+                {
+                    MessageId = Guid.CreateVersion7(), LocalLogRowId = long.MaxValue - i,
+                    Source = i % 2 == 0 ? "host-log" : "service-log", Time = DateTimeOffset.UtcNow,
+                    ResourceId = input.DeviceId, ResourceKind = "device", Summary = "expired", Evidence = "", Link = "/devices"
+                });
+            await timeline.SaveChangesAsync(token);
+            timeline.ChangeTracker.Clear();
+            await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
+            {
+                TimelineLogCleanup cleanup = scope.ServiceProvider.GetRequiredService<TimelineLogCleanup>();
+                Assert.AreEqual(501L, await cleanup.RunAsync(token));
+                Assert.AreEqual(0L, await cleanup.RunAsync(token));
+            }
             await logs.LogRecords.ExecuteDeleteAsync(token);
             await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                 Assert.AreEqual(3L, await scope.ServiceProvider.GetRequiredService<TimelineLogCleanup>().RunAsync(token));
@@ -255,6 +277,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(windows.MessageId, process.MessageId);
             Assert.AreEqual(@"C:\test\run.exe", process.Summary);
             Assert.AreEqual("", process.Content);
+            HostLogPage? exact = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&facets=true&exact=true&channel=Operational", token);
+            Assert.IsEmpty(exact!.Items);
+            Assert.AreEqual(1L, exact.Facets!.Categories.Single(x => x.Channel == "example.service").Count);
+            HostLogPage? unit = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&facets=true&exact=true&channel=example.service&level=Error", token);
+            Assert.IsEmpty(unit!.Items);
+            Assert.AreEqual(1L, unit.Facets!.Levels.Single(x => x.Level == "Warning").Count);
             HostLogPage? warning = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&level=Warning", token);
             Assert.AreEqual("job=start", warning!.Items.Single().Summary);
             Assert.AreEqual("example.service", warning.Items.Single().Channel);

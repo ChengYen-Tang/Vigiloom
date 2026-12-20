@@ -29,7 +29,7 @@ internal static class WindowsAssessmentFence
         DateTimeOffset now = clock.GetUtcNow();
         if ((assessment.CatalogComplete is null) != (assessment.CatalogCheckedAt is null) ||
             assessment.CatalogCheckedAt > now || assessment.CatalogEvidence?.Any(x => x.ObservedAt > now || x.ObservedAt < now.AddDays(-1)) == true) return false;
-        WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, maximumAge, token);
+        HostInventoryEvidence? host = await HostInventory.LoadAsync(db, owner, now, maximumAge, token);
         WindowsPatchEvidence? quickFix = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsQuickFix, now, maximumAge, token);
         WindowsPatchEvidence? updates = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsUpdate, now, maximumAge, token);
         if (host?.SnapshotId != assessment.HostSnapshotId || MsrcWindowsProduct.ProductName(host?.Host) != assessment.Product ||

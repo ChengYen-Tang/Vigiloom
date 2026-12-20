@@ -36,9 +36,14 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
+        await Assertions.Expect(page.Locator(".run-history tbody tr")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".run-history tbody a")).ToHaveCountAsync(0);
+        await AssertSpeedChartAsync(page, canReadDetails: false);
+        await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator(".run-history tbody a")).ToHaveCountAsync(2);
         ILocator rows = page.Locator("main table tbody tr");
         await Assertions.Expect(rows).ToHaveCountAsync(2);
         await AssertSpeedChartAsync(page);
@@ -47,13 +52,23 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("50");
         await page.GetByRole(AriaRole.Link, new() { Name = "上一頁" }).ClickAsync();
         await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("80");
+        await AssertSpeedChartAsync(page);
+
+        await page.RouteAsync("**/Components/TimeSeriesChart*.js", route => route.AbortAsync());
+        await page.ReloadAsync();
+        ILocator fallback = page.Locator(".time-series-chart");
+        await Assertions.Expect(fallback.GetByRole(AriaRole.Status)).ToHaveTextAsync("圖表暫時無法顯示", new() { Timeout = 30000 });
+        await fallback.Locator("summary").ClickAsync();
+        await Assertions.Expect(fallback.Locator("tbody tr")).ToHaveCountAsync(4);
     }, context.CancellationToken);
 
-    private static async Task AssertSpeedChartAsync(IPage page)
+    private static async Task AssertSpeedChartAsync(IPage page, bool canReadDetails = true)
     {
         await Assertions.Expect(page.Locator("main table")).ToHaveCountAsync(1);
         ILocator table = page.GetByRole(AriaRole.Table);
-        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "UTC", "下載 (Mbps)", "上傳 (Mbps)", "結果", "明細" });
+        string[] headers = ["時間", "下載 (Mbps)", "上傳 (Mbps)", "結果"];
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(canReadDetails ? [.. headers, "明細"] : headers);
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").First).ToContainTextAsync("UTC");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
@@ -65,8 +80,11 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                 const [download, upload] = options.series;
                 return options.xAxis.length === 1 && options.yAxis.length === 1
                     && download.name === '下載' && upload.name === '上傳'
+                    && download.data.every((point, i) => point[0] === upload.data[i][0])
                     && download.data[0][1] === 80 && upload.data[0][1] === 20
                     && download.data[1][1] === null && upload.data[1][1] === null
+                    && download.data[2][1] === 50 && upload.data[2][1] === null
+                    && download.data[3][1] === 70 && upload.data[3][1] === 30
                     && !download.connectNulls && !upload.connectNulls;
             }
             """);
@@ -79,8 +97,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         {
             SpeedRunSummary[] items = [new(Guid.CreateVersion7(), now, now, now, true, SpeedTestState.Success, "central", "speedtest.example", 80, 20, 4, 1024, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(1), now, now, true, SpeedTestState.NoServer, "central", "speedtest.example", null, null, null, null, false),
-                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 50, 10, 4, 1024, false),
-                new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 70, 30, 4, 1024, false)];
+                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 50, null, 4, 1024, false),
+                new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 70, 30, 4, 1024, false)];
             SpeedRunSummary[] selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
             return Task.FromResult(new SpeedHistoryPage(selected.Skip((query.Page - 1) * 2).Take(2).ToArray(), selected.Length, query.Page, 2, selected, false, now));
         }

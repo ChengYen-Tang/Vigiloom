@@ -34,7 +34,7 @@ internal static class HostLogSettingsEndpoints
                 try { return SourceResult(await settings.CreateAsync(deviceId, input, actor, token), deviceId, true); }
                 catch (ArgumentException) { return Invalid(); }
             }, allowApiCredential: false);
-        }).Produces<HostLogSourceView>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(429);
+        }).Produces<HostLogSourceView>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         admin.MapPut("/{sourceId:guid}", async (Guid deviceId, Guid sourceId, HostLogSourceUpdate input, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -76,6 +76,15 @@ internal static class HostLogSettingsEndpoints
             try { return Results.Ok(await settings.RetireAsync(deviceId, sourceId, command.Version, command.Actor, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         });
+        app.MapPost("/api/v1/agent/log-settings/channels", async (HttpContext context, WindowsLogCatalog catalog, LogChannelCache cache, CancellationToken token) =>
+        {
+            if (!catalog.IsValid()) return Results.BadRequest();
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            await cache.SaveAsync(identity.DeviceId, identity.AgentId, catalog.Channels, token);
+            return Results.NoContent();
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024 * 1024));
+        app.MapGet(root + "/channels/{agentId:guid}", async (Guid deviceId, Guid agentId, LogChannelCache cache, CancellationToken token) =>
+            Results.Ok(await cache.ReadAsync(deviceId, agentId, token)));
         app.MapGet("/api/v1/agent/log-settings", async (HttpContext context, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, CancellationToken token) =>
         {
             RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
@@ -100,7 +109,6 @@ internal static class HostLogSettingsEndpoints
             : Results.Ok(source),
         HostLogConfigurationStatus.NotFound => Results.NotFound(),
         HostLogConfigurationStatus.Conflict => Results.Problem(statusCode: 409, title: "Source settings changed; reload and try again."),
-        HostLogConfigurationStatus.LimitReached => Results.Problem(statusCode: 409, title: "The device source limit has been reached."),
         _ => throw new InvalidOperationException("Unknown source configuration result.")
     };
 }

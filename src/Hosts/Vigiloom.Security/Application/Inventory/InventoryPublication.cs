@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Security.Domain.Inventory;
@@ -12,7 +14,8 @@ namespace Vigiloom.Security.Application.Inventory;
 internal static class InventoryPublication
 {
     internal static async Task FinishAsync(SecurityAnalysisDbContext db, InventorySourceState state,
-        InventorySnapshot snapshot, DateTimeOffset now, CancellationToken cancellationToken, IDetectionTimelineWriter? timeline = null)
+        InventorySnapshot snapshot, DateTimeOffset now, CancellationToken cancellationToken, IDetectionTimelineWriter? timeline = null,
+        EventOutbox? events = null)
     {
         if (state.AgentId != snapshot.AgentId || state.Source != snapshot.Source ||
             state.ActiveGeneration != snapshot.Generation || snapshot.Status != InventorySnapshotStatus.Staging ||
@@ -58,6 +61,11 @@ internal static class InventoryPublication
                 await InventoryStaging.DeleteChunksAsync(db, old, cancellationToken);
                 await WriteChangesAsync(changes);
                 db.InventorySnapshots.Remove(old);
+            }
+            if (events is not null && state.Source == InventorySource.HostNetwork)
+            {
+                AgentNetworkReported report = new(snapshot.DeviceId, snapshot.AgentId, snapshot.DeviceGeneration, snapshot.Generation);
+                await events.WriteAsync(new(Guid.CreateVersion7(), nameof(AgentNetworkReported), JsonSerializer.Serialize(report)), db, cancellationToken);
             }
             state.CurrentGeneration = snapshot.Generation;
             state.LastCompleteAt = snapshot.ObservedAt;
@@ -108,7 +116,7 @@ internal static class InventoryPublication
         }
     }
 
-    private static async Task<InventoryChunk[]?> ReadVerifiedAsync(SecurityAnalysisDbContext db,
+    internal static async Task<InventoryChunk[]?> ReadVerifiedAsync(SecurityAnalysisDbContext db,
         InventorySnapshot snapshot, CancellationToken cancellationToken)
     {
         IAsyncEnumerable<byte[]> payloads = db.InventoryChunks.AsNoTracking().Where(x => x.AgentId == snapshot.AgentId &&
@@ -123,7 +131,7 @@ internal static class InventoryPublication
                 return null;
             foreach (InventoryEntry? item in chunk!.Items)
             {
-                members += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
+                members += item.MemberCount;
                 if (members > InventoryChunkCodec.MaximumSnapshotMembers) return null;
             }
             chunks.Add(chunk);

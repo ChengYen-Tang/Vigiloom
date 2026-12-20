@@ -1,0 +1,32 @@
+@using Vigiloom.Web.Components.Pages
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<SettingsDialog Title="@Title" CloseUrl="@Back" Background="@(FromTrend ? Trend : null)">
+    <h1>@Title</h1>
+    <nav class="tabs" aria-label="@Title">
+        <a href="@Link(Path)" aria-current="@(!Retention ? "page" : null)">@ScheduleLabel</a>
+        <a href="@Link(Path + "/retention")" aria-current="@(Retention ? "page" : null)">@RetentionLabel</a>
+    </nav>
+    <TabbedEditor Current="@Current">@ChildContent(Back)</TabbedEditor>
+</SettingsDialog>
+
+@code {
+    [Parameter] public bool SpeedTest { get; set; }
+    [Parameter] public bool Retention { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<string> ChildContent { get; set; } = default!;
+    [SupplyParameterFromQuery] private int? Hours { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+
+    internal static string ScheduleLabel => T("排程", "调度", "Schedule");
+    internal static string RetentionLabel => T("資料保存", "数据保留", "Data retention");
+    internal static string PingTitle => T("Ping 排程與保存", "Ping 调度与保留", "Ping scheduling and retention");
+    internal static string SpeedTitle => T("測速排程與保存", "测速调度与保留", "Speed test scheduling and retention");
+    private string Title => SpeedTest ? SpeedTitle : PingTitle;
+    private string Path => SpeedTest ? "/settings/speed" : "/settings/ping";
+    private bool FromTrend => SpeedTest && Hours.HasValue;
+    private string Back => FromTrend ? Link("/speed-tests") : SettingsDialog.Home(SettingsSearch);
+    private string Current => Link(Retention ? Path + "/retention" : Path);
+    private string Link(string path) => FromTrend ? $"{path}?hours={Hours}&page={Page ?? 1}" : SettingsDialog.Link(path, SettingsSearch);
+    private RenderFragment Trend => @<Speed Hours="Hours" PageNumber="Page" IsDialogBackground="true" />;
+}

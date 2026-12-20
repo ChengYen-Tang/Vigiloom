@@ -83,7 +83,7 @@ public sealed class SpeedJourneyTests
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Heading, new() { Name = "測速排程", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "測速排程與保存", Exact = true }).WaitForAsync();
             IDbContextFactory<NetworkDbContext> contexts = network.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
             await using (NetworkDbContext db = await contexts.CreateDbContextAsync(token))
                 await db.Database.ExecuteSqlRawAsync("UPDATE network.SpeedSettings SET NextAutomaticAt = DATEADD(minute,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE Name=N'central'", token);
@@ -110,10 +110,13 @@ public sealed class SpeedJourneyTests
             await page.GotoAsync(baseUrl + "/speed-tests/" + id.ToString("D"));
             await page.GetByRole(AriaRole.Dialog).GetByText("已完成", new() { Exact = true }).WaitForAsync();
             Assert.Contains("Example", await page.Locator("main").InnerTextAsync());
-            await page.GotoAsync(baseUrl + "/speed-tests");
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
             ILocator row = page.Locator("main table tbody tr").First;
             await row.WaitForAsync();
             Assert.Contains(id.ToString("D"), (await row.GetByRole(AriaRole.Link).GetAttributeAsync("href"))!);
+            Assert.EndsWith($"#run-{id:D}", page.Url);
+            await Assertions.Expect(row.GetByRole(AriaRole.Link)).ToBeInViewportAsync();
         }
     }, outerToken), TestContext.CancellationToken);
 }

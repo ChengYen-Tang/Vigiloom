@@ -27,4 +27,7 @@
   <data xml:space="preserve" name="無資料">
     <value>无数据</value>
   </data>
+  <data xml:space="preserve" name="圖表暫時無法顯示">
+    <value>图表暂时无法显示</value>
+  </data>
 </root>

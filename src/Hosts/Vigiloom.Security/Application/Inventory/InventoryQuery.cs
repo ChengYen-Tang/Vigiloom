@@ -1,12 +1,37 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Security.Persistence;
+using Vigiloom.Security.Domain.Inventory;
+using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Security.Application.Inventory;
 
 /// <summary>Reads private, bounded inventory data for a resolved device and Agent identity.</summary>
 public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> contexts)
 {
+    public async Task<NetworkInventorySnapshot?> GetNetworkAsync(Guid deviceId, Guid agentId, long deviceGeneration, CancellationToken token)
+    {
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        InventorySnapshot? snapshot = await db.InventorySnapshots.AsNoTracking()
+            .Where(item => item.DeviceId == deviceId && item.AgentId == agentId && item.DeviceGeneration == deviceGeneration &&
+                item.Source == InventorySource.HostNetwork && item.Status == InventorySnapshotStatus.Complete)
+            .OrderByDescending(item => item.Generation).FirstOrDefaultAsync(token);
+        if (snapshot is null) return null;
+        InventoryChunk[] chunks = await InventoryPublication.ReadVerifiedAsync(db, snapshot, token)
+            ?? throw new InvalidOperationException("Could not read a complete network inventory.");
+        IEnumerable<InventoryEntry> entries = chunks.SelectMany(chunk => chunk.Items);
+        ILookup<string?, string> addresses = entries.Where(entry => entry.ResourceType == "address")
+            .ToLookup(entry => entry.ParentKey, entry => entry.Address!, StringComparer.Ordinal);
+        const string prefix = "interface:";
+        NetworkAdapterInfo[] adapters = entries.Where(entry => entry.ResourceType == "interface" && entry.HardwareType != "Loopback" &&
+                entry.Key.StartsWith(prefix, StringComparison.Ordinal) && entry.Key.Length - prefix.Length is > 0 and <= 256)
+            .Select(entry => new NetworkAdapterInfo(entry.Key[prefix.Length..], entry.Name, entry.MacAddress,
+                addresses[entry.Key].Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()))
+            .OrderBy(adapter => adapter.Id, StringComparer.Ordinal).ToArray();
+        return new(snapshot.Generation, adapters);
+    }
+
     public async Task<InventorySoftwarePage> GetSoftwareAsync(Guid deviceId, Guid agentId, InventorySource? source,
         string? search, int page, CancellationToken token)
     {
@@ -48,17 +73,24 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
         if (deviceId.Version != 7 || agentId.Version != 7) throw new ArgumentException("Invalid patch inventory query.");
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<byte[]> payloads = from state in db.InventorySources.AsNoTracking()
+            join snapshot in db.InventorySnapshots.AsNoTracking() on
+                new { state.AgentId, state.Source, Generation = state.LastAttemptGeneration } equals
+                new { snapshot.AgentId, snapshot.Source, Generation = (long?)snapshot.Generation }
             join chunk in db.InventoryChunks.AsNoTracking() on
-                new { state.AgentId, state.Source, state.CurrentGeneration } equals
-                new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
+                new { snapshot.AgentId, snapshot.Source, snapshot.Generation } equals
+                new { chunk.AgentId, chunk.Source, chunk.Generation }
             where state.AgentId == agentId && state.DeviceId == deviceId && state.Source == InventorySource.WindowsUpdate
+                && snapshot.DeviceId == state.DeviceId && snapshot.DeviceGeneration == state.DeviceGeneration
+                && (snapshot.Generation == state.CurrentGeneration ||
+                    snapshot.Status == Domain.Inventory.InventorySnapshotStatus.Partial && snapshot.Outcome == InventoryOutcome.Partial)
             select chunk.Payload;
         int? count = null;
         await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
         {
             if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
                 throw new InvalidDataException("The saved patch inventory chunk is invalid.");
-            count = count.GetValueOrDefault() + chunk.Items.Count(item => item.UpdateInstalled == false);
+            if (chunk.Items.Count > 0)
+                count = count.GetValueOrDefault() + chunk.Items.Count(item => item.UpdateInstalled == false);
         }
         return count;
     }

@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Web.Workspace;
 using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.AgentVersions;
@@ -134,6 +136,13 @@ builder.Services.AddHttpClient<Vigiloom.Web.Groups.RemoteGroupManagement>((servi
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IGroupManagement>(services => services.GetRequiredService<Vigiloom.Web.Groups.RemoteGroupManagement>());
+builder.Services.AddHttpClient<Vigiloom.Web.Events.RemoteResourceNames>((services, client) =>
+{
+    string? url = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"];
+    if (!string.IsNullOrWhiteSpace(url)) client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(3);
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.Events.EventTimelineReader>();
 builder.Services.AddScoped<Vigiloom.Web.Operations.AuditQueryReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteAuditQuery>((services, client) =>
@@ -219,6 +228,8 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentAssignments
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IAgentAssignments>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>());
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.YaraScanAccess>();
+builder.Services.AddHttpClient("yara-public", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient("security", (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";
@@ -408,6 +419,7 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
 
+builder.Services.AddChangeSignals(builder.Configuration, listen: true);
 WebApplication? app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(app.Configuration["Services:Network:Url"]) && string.IsNullOrWhiteSpace(app.Configuration["Services:Resources:Url"]))
@@ -419,6 +431,7 @@ if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 // Shared monitoring pages can contain account-specific or revocable publication data.
 app.Use(async (HttpContext context, RequestDelegate next) =>
 {
+    Vigiloom.Web.Components.Layout.StreamingPanel.IdentifyRefresh(context);
     if (context.Request.Path == "/" || context.Request.Path == "/workspace" ||
         context.Request.Path.StartsWithSegments("/devices") || context.Request.Path.StartsWithSegments("/services") ||
         context.Request.Path.StartsWithSegments("/status"))
@@ -477,7 +490,18 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseAntiforgery();
+app.Use(async (HttpContext context, RequestDelegate next) =>
+{
+    await next(context);
+    if (!HttpMethods.IsPost(context.Request.Method) || context.Response.StatusCode is < 200 or >= 400 ||
+        !context.User.IsInRole(WorkspaceAccess.Administrator)) return;
+    ChangeArea area = WorkspaceChanges.EditedArea(context.Request.Path);
+    // Schedule saves redirect. Validation failures and retention previews render the form again.
+    if (area is ChangeArea.PingSettings or ChangeArea.SpeedSettings && context.Response.StatusCode < 300) return;
+    if (area != ChangeArea.None) context.RequestServices.GetRequiredService<ChangeSignals>().Mark(area);
+});
 
 // Resolve storage only for an authorized Dashboard request; liveness and public assets do not depend on SQL.
 ((IApplicationBuilder)app).Map("/admin/jobs", dashboard =>
@@ -504,8 +528,8 @@ app.MapPublicationEndpoints();
 app.MapGet("/status", (HttpRequest request) => Results.LocalRedirect("/" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/devices", (HttpRequest request) => Results.LocalRedirect("/devices" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/services", (HttpRequest request) => Results.LocalRedirect("/services" + request.QueryString)).AllowAnonymous();
-app.MapGet("/status/devices/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
-    Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/devices" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
+app.MapGet("/status/devices/{id:guid}", (Guid id, HttpRequest request) =>
+    Results.LocalRedirect($"/devices/{id:D}" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/services/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
     Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
 app.MapAgentEndpoints();
@@ -527,15 +551,19 @@ app.MapHealthTargetEndpoints();
 app.MapLogQuotaEndpoints();
 app.MapOperationAuditEndpoints();
 app.MapPlatformStatusEndpoints();
+app.MapGet("/api/v1/workspace/changes", WorkspaceChanges.Stream)
+    .RequireAuthorization(AccessPolicies.MonitoringRead).ExcludeFromDescription();
+app.MapGet("/api/v1/workspace/session", BrowserSession.Read)
+    .RequireAuthorization(AccessPolicies.MonitoringRead).ExcludeFromDescription();
 app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceIdentityService service, CancellationToken token) =>
     (await service.GetAsync(context.User, token)) is { } identity ? Results.Ok(identity) : Results.Unauthorized())
     .RequireAuthorization(AccessPolicies.MonitoringRead).Produces<WorkspaceIdentity>().ProducesProblem(401).ProducesProblem(403)
     .WithSummary("Get the current monitoring user's identity");
-app.MapGet("/api/v1/workspace/overview", async (Guid? groupId, HttpContext context, Vigiloom.Web.Workspace.WorkspaceOverviewReader overview, CancellationToken token) =>
+app.MapGet("/api/v1/workspace/overview", async (Guid? groupId, bool? includeGroups, HttpContext context, Vigiloom.Web.Workspace.WorkspaceOverviewReader overview, CancellationToken token) =>
     {
         context.Response.Headers.CacheControl = "no-store";
         if (groupId is Guid id && id.Version != 7) return Results.BadRequest();
-        return Results.Ok(await overview.ReadAsync(token, groupId));
+        return Results.Ok(await overview.ReadAsync(token, groupId, includeGroups ?? true));
     }).RequireAuthorization(AccessPolicies.MonitoringRead).RequireRateLimiting("api-client").Produces<WorkspaceOverview>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
     .WithSummary("Get the monitoring workspace overview");
 app.MapGet("/api/v1/access", (HttpContext context) => TypedResults.Ok(new ApiClientAccessResponse(
@@ -543,7 +571,8 @@ app.MapGet("/api/v1/access", (HttpContext context) => TypedResults.Ok(new ApiCli
     context.User.FindAll("scope").Select(claim => claim.Value).ToArray())))
     .RequireAuthorization("ApiClientRead").RequireRateLimiting("api-client")
     .ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).WithSummary("Inspect the authenticated API client's scopes");
-app.MapStaticAssets();
+// Only public build assets bypass the session lookup. Pages and APIs still run the full pipeline.
+app.MapStaticAssets().ShortCircuit();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()

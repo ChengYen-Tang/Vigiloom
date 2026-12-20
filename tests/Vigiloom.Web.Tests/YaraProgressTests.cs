@@ -64,12 +64,80 @@ public sealed class YaraProgressTests(TestContext context)
         Assert.AreEqual("Completed", rows["/finished"].QuerySelector("td:nth-child(3)")!.TextContent);
         Assert.Contains($"scan={jobs[2].Id:D}", rows["/finished"].QuerySelector("td a")!.GetAttribute("href")!);
         Assert.IsNull(rows["/pending"].QuerySelector("form"));
+
+        string list = $"/devices/{device:D}/yara-scans?group={group:D}";
+        async Task<AngleSharp.Dom.IElement> DialogAsync(HttpClient client, string path)
+        {
+            using HttpResponseMessage page = await client.GetAsync(path, token);
+            page.EnsureSuccessStatusCode();
+            AngleSharp.Html.Dom.IHtmlDocument dom = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Dom.IElement dialog = dom.QuerySelector("dialog[data-workspace-dialog]")!;
+            Assert.IsNull(dialog.QuerySelector("[role=dialog]"));
+            return dialog;
+        }
+
+        AngleSharp.Dom.IElement denied = await DialogAsync(reader, list + "&create=true");
+        Assert.IsNull(denied.QuerySelector("textarea, .scan-cancel"));
+        AngleSharp.Dom.IElement result = await DialogAsync(reader, rows["/finished"].QuerySelector("td a")!.GetAttribute("href")!);
+        Assert.Contains("YARA scan result", result.TextContent);
+        Assert.IsNull(result.QuerySelector("table, .scan-cancel"));
+        Assert.AreEqual(list, result.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+
+        using HttpClient admin = PingTestSite.Client(factory);
+        await PingTestSite.LoginAsync(admin, "admin", token);
+        AngleSharp.Dom.IElement quick = await DialogAsync(admin, list + "&create=true");
+        Assert.IsNotNull(quick.QuerySelector("select[name=rule]"));
+        Assert.IsNotNull(quick.QuerySelector("input[name=path]"));
+        async Task SubmitAsync(string mode, Dictionary<string, string> input)
+        {
+            string url = list + "&create=true&mode=" + mode;
+            AngleSharp.Dom.IElement setup = await DialogAsync(admin, url);
+            foreach (AngleSharp.Dom.IElement field in setup.QuerySelectorAll("form input[type=hidden][name]"))
+                input[field.GetAttribute("name")!] = field.GetAttribute("value") ?? "";
+            using HttpResponseMessage saved = await admin.PostAsync(url, new FormUrlEncodedContent(input), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.Contains(mode == "rules" ? "mode=quick" : "mode=auto", saved.Headers.Location!.OriginalString);
+        }
+        await SubmitAsync("rules", new() { ["action"] = "save", ["name"] = "Demo", ["rules"] = "rule demo { condition: false }" });
+        await SubmitAsync("auto", new() { ["rule"] = agent.ToString("D") });
+        AngleSharp.Dom.IElement editor = await DialogAsync(admin, list + "&create=true&mode=custom");
+        Assert.IsNotNull(editor.QuerySelector("textarea[name='Input.Rules']"));
+        Assert.IsNull(editor.QuerySelector("table"));
+        Assert.AreEqual(list, editor.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+        string runningPath = list + $"&scan={jobs[1].Id:D}";
+        AngleSharp.Dom.IElement running = await DialogAsync(admin, runningPath);
+        Assert.IsNull(running.QuerySelector("table"));
+        AngleSharp.Dom.IElement cancel = running.QuerySelector(".scan-cancel form")!;
+        Dictionary<string, string> fields = cancel.QuerySelectorAll("input[type=hidden][name]")
+            .ToDictionary(field => field.GetAttribute("name")!, field => field.GetAttribute("value") ?? "");
+        Assert.AreEqual($"yara-cancel-{jobs[1].Id:D}", fields["_handler"]);
+        using HttpResponseMessage cancelled = await admin.PostAsync(runningPath, new FormUrlEncodedContent(fields), token);
+        Assert.AreEqual(HttpStatusCode.Redirect, cancelled.StatusCode);
+        Assert.IsTrue(cancelled.Headers.Location!.OriginalString.EndsWith(runningPath, StringComparison.Ordinal));
     }, context.CancellationToken);
 
     private sealed class ScanHandler(Func<YaraScanJob[]> jobs) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(jobs()) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            YaraScanJob[] items = jobs();
+            if (request.Method == HttpMethod.Post)
+            {
+                if (request.RequestUri!.Segments[^1] is "rules" or "scopes")
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                Assert.AreEqual($"/internal/v1/yara-scans/devices/{items[1].DeviceId:D}/{items[1].Id:D}/cancel", request.RequestUri!.AbsolutePath);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            }
+            if (request.RequestUri!.Segments[^1] == "rules")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraRule(items[0].AgentId, "Test", null, "V1") }) });
+            if (request.RequestUri.Segments[^1] == "scopes")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraScope(items[0].Id, "/srv", null, "V1") }) });
+            Guid id = Guid.Parse(request.RequestUri!.Segments[^1]);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = id == items[0].DeviceId ? JsonContent.Create(items) : JsonContent.Create(items.Single(job => job.Id == id))
+            });
+        }
     }
     private sealed class DeviceHandler(Guid id) : HttpMessageHandler
     {

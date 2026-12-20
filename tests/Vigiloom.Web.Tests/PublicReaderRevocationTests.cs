@@ -14,7 +14,7 @@ public sealed class PublicReaderRevocationTests
     public async Task DeviceStatusRechecksPublicationBeforeReturning(bool revoke)
     {
         Guid id = Guid.CreateVersion7();
-        PublishedDevicePolicy policy = new(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
+        PublishedDevicePolicy policy = new(id, "Public device", "private.example", true, null, "v1");
         int resourceCalls = 0;
         using HttpClient resources = Client(request =>
         {
@@ -42,8 +42,8 @@ public sealed class PublicReaderRevocationTests
     public async Task GroupMembersAreHiddenWhenPolicyChangesDuringStatusRead(bool revokeGroup)
     {
         Guid id = Guid.CreateVersion7(); Guid group = Guid.CreateVersion7();
-        PublishedDevicePolicy original = new(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
-        PublishedDevicePolicy stricter = original with { ShowLatency = false, Version = "v2" };
+        PublishedDevicePolicy original = new(id, "Public device", "private.example", true, null, "v1");
+        PublishedDevicePolicy stricter = original with { Enabled = false, Version = "v2" };
         PublishedGroupPolicy groupPolicy = new(group, "Public group", "v1");
         int pageCalls = 0; int groupCalls = 0;
         using HttpClient resources = Client(request =>

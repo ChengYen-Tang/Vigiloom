@@ -52,7 +52,7 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
             .Select(s => new GroupService(s.Id, s.DisplayName, s.Environment,
                 groupId != null && db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id)));
 
-    private static IQueryable<ApplicationService> Filter(ResourcesDbContext db, Guid? groupId, bool ungrouped, bool? member,
+    internal static IQueryable<ApplicationService> Filter(ResourcesDbContext db, Guid? groupId, bool ungrouped, bool? member,
         string? search, bool excludeSelf)
     {
         search = search?.Trim();

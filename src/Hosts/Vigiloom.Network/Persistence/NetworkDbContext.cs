@@ -54,6 +54,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         run.HasIndex(x => new { x.RequestedBy, x.RequestId }).IsUnique().HasFilter(null);
         run.HasIndex(x => new { x.RequestedAt, x.RowId });
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingSample> sample = modelBuilder.Entity<PingSample>();
+        sample.Property(x => x.AdapterId).HasMaxLength(256).UseCollation("Latin1_General_100_BIN2");
         sample.ToTable("PingSamples");
         sample.HasKey(x => x.RowId).IsClustered();
         sample.Property(x => x.RowId).UseIdentityColumn();
@@ -66,12 +67,14 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         sample.HasIndex(x => x.RowId).HasFilter("[Aggregated] = 0").HasDatabaseName("IX_PingSamples_Unaggregated");
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingRollup> rollup = modelBuilder.Entity<PingRollup>();
+        rollup.Property(x => x.AdapterId).HasMaxLength(256).UseCollation("Latin1_General_100_BIN2");
         rollup.ToTable("PingRollups");
         rollup.HasKey(x => x.RowId).IsClustered();
         rollup.Property(x => x.RowId).UseIdentityColumn();
         rollup.Property(x => x.Target).HasMaxLength(253);
         rollup.Property(x => x.Location).HasMaxLength(256).IsRequired();
-        rollup.HasIndex(x => new { x.DeviceId, x.WindowStart, x.Target, x.Location }).IsUnique().HasFilter(null);
+        rollup.HasIndex(x => new { x.DeviceId, x.WindowStart, x.Target, x.Location, x.AdapterId })
+            .HasDatabaseName("IX_PingRollups_DeviceId_WindowStart_Target_Location").IsUnique().HasFilter(null);
         rollup.HasIndex(x => new { x.WindowStart, x.RowId });
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingSetting> setting = modelBuilder.Entity<PingSetting>();
@@ -91,6 +94,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         setting.Property(x => x.Version).IsRowVersion();
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingTargetState> state = modelBuilder.Entity<PingTargetState>();
+        state.Property(x => x.AdapterId).HasMaxLength(256).UseCollation("Latin1_General_100_BIN2");
         state.ToTable("PingTargets");
         state.HasKey(x => new { x.DeviceId, x.Target }).IsClustered();
         state.Property(x => x.Target).HasMaxLength(253);
