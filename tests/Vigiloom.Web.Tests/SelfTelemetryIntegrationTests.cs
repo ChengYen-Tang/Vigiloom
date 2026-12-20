@@ -575,6 +575,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             idleBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             { ["Services:Observability:Url"] = observationAddress, ["Vigiloom:SelfTelemetry:Enabled"] = "true" });
             idleBuilder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+            // The test posts health reports explicitly. Keep the metrics exporter, but avoid a competing startup report.
+            RemoveWorkers(idleBuilder.Services);
             using System.Diagnostics.Metrics.Meter meter = new("Microsoft.AspNetCore.Hosting");
             System.Diagnostics.Metrics.Histogram<double> duration = meter.CreateHistogram<double>("http.server.request.duration", "s");
             System.Diagnostics.Metrics.Counter<long> diagnostic = meter.CreateCounter<long>("vigiloom.test.diagnostic");
@@ -817,7 +819,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
+            (item.ImplementationType?.Name is "SelfHealthReporter" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
              item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true ||
              item.ImplementationFactory?.Method.Name.Contains("AddVigiloomEventReceiver", StringComparison.Ordinal) == true)).ToArray())
             services.Remove(descriptor);
