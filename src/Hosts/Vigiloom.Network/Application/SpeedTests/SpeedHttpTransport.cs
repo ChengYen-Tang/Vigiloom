@@ -64,9 +64,13 @@ internal static class SpeedHttpTransport
     internal sealed class DownloadBatchResponses : IProgress<RequestDiagnostic>
     {
         private int missing, other, ioFailures;
+        private string? firstFailure;
+        public string? FirstFailure => Volatile.Read(ref firstFailure);
         public void Report(RequestDiagnostic request)
         {
-            if (request.Outcome == RequestOutcome.Failed && request.FailureType == nameof(IOException))
+            if (request.Outcome != RequestOutcome.Failed) return;
+            Interlocked.CompareExchange(ref firstFailure, request.FailureType ?? "unspecified", null);
+            if (request.FailureType is nameof(IOException) or nameof(HttpIOException))
                 Interlocked.Increment(ref ioFailures);
         }
         public bool OnlyIoFailures(int failures) => failures > 0 && Volatile.Read(ref ioFailures) == failures;

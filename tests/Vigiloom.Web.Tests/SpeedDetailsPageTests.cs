@@ -99,7 +99,7 @@ public sealed class SpeedDetailsPageTests(TestContext context)
             Assert.Contains("25.033, 121.5654", await Coordinate(populated));
             string partialDetails = await Coordinate(partialRun);
             Assert.Contains("取樣時間不足", partialDetails);
-            Assert.Contains("不列入趨勢圖", partialDetails);
+            Assert.Contains("趨勢圖保留已測得的數值", partialDetails);
             Assert.DoesNotContain("short_sample", partialDetails);
             string noServer = await Coordinate(missing);
             Assert.DoesNotContain("測速伺服器座標", noServer);

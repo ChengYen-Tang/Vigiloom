@@ -25,10 +25,13 @@
     </div>
     @if (result is { } history)
     {
+        SpeedRunSummary? recent = history.TrendTruncated ? history.LatestSuccessfulRun : history.Trend.LastOrDefault(HasMeasurement);
+        string measuredAt = ConsoleText.Time(recent?.CompletedAt ?? recent?.RequestedAt);
+        if (recent?.State == SpeedTestState.Partial) measuredAt += $" · {ResultLabel(recent.State)}";
         <div class="cards">
-            <StatCard Title="@Download" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.DownloadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" />
-            <StatCard Title="@Upload" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.UploadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" Tone="blue" />
-            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
+            <StatCard Title="@Download" Value="@ConsoleText.Number(recent?.DownloadMbps, "Mbps")" Detail="@measuredAt" />
+            <StatCard Title="@Upload" Value="@ConsoleText.Number(recent?.UploadMbps, "Mbps")" Detail="@measuredAt" Tone="blue" />
+            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(recent?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
             <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
         </div>
         <section class="card">
@@ -98,7 +101,7 @@
                 </div>
                 @if (selected.Summary.State == SpeedTestState.Partial)
                 {
-                    <p class="warn">@PartialReason(selected.DiagnosticCode)@T("，數值僅供參考，不列入趨勢圖。", "，数值仅供参考，不计入趋势图。", ". Values are for reference only and excluded from the trend chart.")</p>
+                    <p class="warn">@PartialReason(selected.DiagnosticCode)@T("，趨勢圖保留已測得的數值，僅供參考。", "，趋势图保留已测得的数值，仅供参考。", ". Available readings are included in the chart for reference.")</p>
                 }
                 <div class="cards">
                     <StatCard Title="@Download" Value="@ConsoleText.Number(selected.Summary.DownloadMbps, "Mbps")" />
@@ -156,15 +159,21 @@
     private static string TrendTitle => T("上下傳趨勢", "上下传趋势", "Upload and download trends");
     private int Range => Hours is int hours && Ranges.Contains(hours) ? hours : 24;
 
+    private static bool HasMeasurement(SpeedRunSummary run) =>
+        run.State is SpeedTestState.Success or SpeedTestState.Partial &&
+        (run.DownloadMbps.HasValue || run.UploadMbps.HasValue);
+
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         DateTimeOffset until = Clock.GetUtcNow();
         result = await SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
-        points = result.Trend.OrderBy(item => item.CompletedAt ?? item.RequestedAt).Select(item => new TimeSeriesPoint(
-            item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
-            item.State == SpeedTestState.Success ? item.DownloadMbps : null,
-            item.State == SpeedTestState.Success ? item.UploadMbps : null)).ToArray();
+        points = result.Trend.OrderBy(item => item.CompletedAt ?? item.StartedAt ?? item.RequestedAt).Select(item =>
+        {
+            bool measured = HasMeasurement(item);
+            return new TimeSeriesPoint(item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
+                measured ? item.DownloadMbps : null, measured ? item.UploadMbps : null);
+        }).ToArray();
         details = !IsDialogBackground && (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
     }
 

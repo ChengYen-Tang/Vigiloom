@@ -97,11 +97,14 @@ public sealed class SpeedtestNetProbeTests
     }
 
     [TestMethod]
-    [DataRow(1, SpeedTestState.Success)]
-    [DataRow(int.MaxValue, SpeedTestState.Partial)]
-    public async Task Download_RetriesOneInterruptedBatchOnly(int interruptions, SpeedTestState expected)
+    [DataRow(1, false, SpeedTestState.Success)]
+    [DataRow(int.MaxValue, false, SpeedTestState.Partial)]
+    [DataRow(1, true, SpeedTestState.Success)]
+    [DataRow(int.MaxValue, true, SpeedTestState.Partial)]
+    public async Task Download_RetriesOneInterruptedBatchOnly(int interruptions, bool prematureEnd, SpeedTestState expected)
     {
-        ControlledPhaseHandler handler = new(downloadDelayMs: 20, uploadDelayMs: 20, downloadInterruptions: interruptions);
+        ControlledPhaseHandler handler = new(downloadDelayMs: 20, uploadDelayMs: 20,
+            downloadInterruptions: interruptions, prematureEnd: prematureEnd);
         SpeedtestNetProbe probe = new(new ControlledPhaseFactory(handler), 150, 4);
         SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 512, 10),
             TestContext.CancellationToken);

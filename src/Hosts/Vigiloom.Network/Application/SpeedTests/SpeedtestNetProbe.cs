@@ -29,7 +29,10 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
     private readonly int parallelRequests;
     private readonly bool defaultMultiServer;
 
-    public SpeedtestNetProbe(IHttpMessageHandlerFactory handlerFactory) : this(handlerFactory, DefaultTargetMilliseconds, DefaultParallelRequests, true) { }
+    private readonly ILogger<SpeedtestNetProbe>? logger;
+
+    public SpeedtestNetProbe(IHttpMessageHandlerFactory handlerFactory, ILogger<SpeedtestNetProbe>? logger = null)
+        : this(handlerFactory, DefaultTargetMilliseconds, DefaultParallelRequests, true) => this.logger = logger;
     internal SpeedtestNetProbe(IHttpMessageHandlerFactory handlerFactory, int targetMilliseconds, int parallelRequests, bool defaultMultiServer = false)
     {
         this.handlerFactory = handlerFactory;
@@ -137,6 +140,9 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 download is not null && upload is not null && down.Failures == 0 && up.Failures == 0 &&
                 !down.TimedOut && !up.TimedOut && sufficientDuration
                 ? SpeedTestState.Success : download is not null || upload is not null ? SpeedTestState.Partial : SpeedTestState.Failed;
+            if (state == SpeedTestState.Partial && sufficientDuration && (down.Failures > 0 || up.Failures > 0))
+                logger?.LogWarning("Speed test {RunId} incomplete. Download: {DownMs} ms, {DownFailures} failures ({DownReason}). Upload: {UpMs} ms, {UpFailures} failures ({UpReason})",
+                    lease.Id, down.Milliseconds, down.Failures, down.FirstFailure, up.Milliseconds, up.Failures, up.FirstFailure);
             return Result(state, state == SpeedTestState.Success ? null : down.TimedOut || up.TimedOut ? "phase_timeout" : sufficientDuration ? "measurement_incomplete" : "short_sample");
         }
 
@@ -184,6 +190,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
             long total = 0, milliseconds = 0;
             List<(long Bytes, long Milliseconds)> rateSamples = new();
             int failures = 0;
+            string? firstFailure = null;
             bool timedOut = false, downloadStable = false, retried = false;
             int batchMiB = 1;
             int maximumDownloadSize = 4000;
@@ -319,9 +326,11 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 }
                 milliseconds += Math.Max(0, sample.ElapsedMilliseconds);
                 failures += sample.RequestsFailed;
+                if (sample.RequestsFailed > 0) firstFailure ??= responses?.FirstFailure ?? "unspecified";
                 if (sample.RequestsSucceeded == 0 || sample.ElapsedMilliseconds < 0 || transferred <= 0)
                 {
-                    failures++;
+                    if (sample.RequestsFailed == 0) failures++;
+                    firstFailure ??= "no usable transfer";
                     if (rateSamples.Count > 0) update(SpeedMeasurementMath.CalculateTrimmedRate(rateSamples));
                     break;
                 }
@@ -341,7 +350,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                     downloadConcurrency = SpeedMeasurementMath.NextDownloadConcurrency(downloadConcurrency, downloadServers.Length, transferred, sample.ElapsedMilliseconds);
                 batchMiB = SpeedMeasurementMath.NextBatchMiB(batchMiB, transferred, sample.ElapsedMilliseconds, milliseconds, phaseLimit - total, targetMilliseconds);
             }
-            return new(total, milliseconds, failures, timedOut, downloadStable);
+            return new(total, milliseconds, failures, timedOut, downloadStable, firstFailure);
         }
 
         SpeedMeasurement Result(SpeedTestState state, string? diagnostic)

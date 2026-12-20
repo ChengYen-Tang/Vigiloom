@@ -68,6 +68,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                     && download.name === '下載' && upload.name === '上傳'
                     && download.data[0][1] === 80 && upload.data[0][1] === 20
                     && download.data[1][1] === null && upload.data[1][1] === null
+                    && download.data[2][1] === 50 && upload.data[2][1] === null
+                    && download.data[3][1] === 70 && upload.data[3][1] === 30
                     && !download.connectNulls && !upload.connectNulls;
             }
             """);
@@ -80,8 +82,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         {
             SpeedRunSummary[] items = [new(Guid.CreateVersion7(), now, now, now, true, SpeedTestState.Success, "central", "speedtest.example", 80, 20, 4, 1024, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(1), now, now, true, SpeedTestState.NoServer, "central", "speedtest.example", null, null, null, null, false),
-                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 50, 10, 4, 1024, false),
-                new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 70, 30, 4, 1024, false)];
+                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 50, null, 4, 1024, false),
+                new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 70, 30, 4, 1024, false)];
             SpeedRunSummary[] selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
             return Task.FromResult(new SpeedHistoryPage(selected.Skip((query.Page - 1) * 2).Take(2).ToArray(), selected.Length, query.Page, 2, selected, false, now));
         }
