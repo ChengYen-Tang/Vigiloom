@@ -87,7 +87,27 @@ public sealed record InventoryEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? UpdateServerSelection = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UpdateServiceId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? UpdateSupersededIds = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MacAddress = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MacAddress = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RpmSecurityUpdate>? RpmUpdates = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RpmRelease = null)
+{
+    [JsonIgnore]
+    public int MemberCount => (Members?.Count ?? 0) + (UpdateCves?.Count ?? 0) + (UpdateKbs?.Count ?? 0) +
+        (UpdateSupersededIds?.Count ?? 0) + (RpmUpdates?.Count ?? 0);
+}
+
+/// <summary>DNF security erratum applicable to an installed name and architecture, as reported by the local repositories.</summary>
+public sealed record RpmSecurityUpdate(string Advisory, string Severity, string FixedVersion)
+{
+    public static string? Prefix(string? distribution) => distribution switch
+    {
+        "fedora" => "FEDORA-",
+        "rhel" => "RHSA-",
+        "rocky" => "RLSA-",
+        "almalinux" => "ALSA-",
+        _ => null
+    };
+}
 
 /// <summary>Bounds the uncompressed snapshot envelope before staging or durable queueing.</summary>
 public static class InventoryChunkCodec
@@ -98,6 +118,7 @@ public static class InventoryChunkCodec
     public const int WindowsReleaseSchemaVersion = 8;
     public const int WindowsUpdateSchemaVersion = 9;
     public const int WindowsUpdateRelationshipsSchemaVersion = 10;
+    public const int RpmUpdateSchemaVersion = 14;
     public const string MaskedArgumentsSuffix = " [arguments hidden]";
     public const int MaximumItemsPerChunk = 100;
     public const int MaximumChunks = 1024;
@@ -168,6 +189,11 @@ public static class InventoryChunkCodec
                 !ValidText(item.ResourceType, 128, true) || !ValidText(item.ParentKey, 2048, true) ||
                 !ValidText(item.Address, 256, true) || item.CapacityBytes is < 0 ||
                 !ValidText(item.HardwareType, 128, true) ||
+                (chunk.SchemaVersion == RpmUpdateSchemaVersion) != (item.RpmUpdates is not null) ||
+                (item.RpmUpdates is null ? item.RpmRelease is not null : !ValidText(item.RpmRelease, 256, false)) ||
+                item.RpmUpdates is { } updates && (updates.Count > MaximumMembers ||
+                    updates.Any(update => update is null || !ValidText(update.Advisory, 256, false) ||
+                        !ValidText(update.Severity, 64, false) || !ValidText(update.FixedVersion, MaximumEntryTextLength, false))) ||
                 item.MacAddress is not null && (chunk.Source != InventorySource.HostNetwork ||
                     item.ResourceType != "interface" || !ValidText(item.MacAddress, 64, false)) ||
                 !ValidText(item.RunAs, 256, true) || !ValidText(item.ExecutablePath, 2048, true) ||
@@ -201,7 +227,7 @@ public static class InventoryChunkCodec
                 item.UpdateCves?.Any(member => !ValidText(member, MaximumMemberLength, false)) == true ||
                 item.UpdateKbs?.Any(member => !ValidText(member, MaximumMemberLength, false)) == true ||
                 !ValidForSource(chunk.Source, item)) return false;
-            memberCount += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
+            memberCount += item.MemberCount;
             if (memberCount > MaximumSnapshotMembers) return false;
         }
         return true;
@@ -212,6 +238,7 @@ public static class InventoryChunkCodec
 
     private static bool VersionMatchesSource(int version, InventorySource source) => source switch
     {
+        InventorySource.LinuxRpm => version is SchemaVersion or RpmUpdateSchemaVersion,
         InventorySource.LinuxDpkg => version is SchemaVersion or DpkgSourceSchemaVersion,
         InventorySource.HostSystem => version is SchemaVersion or WindowsReleaseSchemaVersion or WindowsUpdateSchemaVersion,
         InventorySource.WindowsUpdate => version is WindowsUpdateSchemaVersion or WindowsUpdateRelationshipsSchemaVersion,

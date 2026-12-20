@@ -226,7 +226,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 versionCommand.Transaction = transaction;
                 versionCommand.CommandText = "PRAGMA user_version";
                 int currentVersion = Convert.ToInt32(versionCommand.ExecuteScalar());
-                int requiredVersion = inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion ? 10 : inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateSchemaVersion ? 9 : inventory.SchemaVersion == InventoryChunkCodec.WindowsReleaseSchemaVersion ? 8 : inventory.SchemaVersion == InventoryChunkCodec.DpkgSourceSchemaVersion ? 7 : inventory.Source > InventorySource.HostVolumes ? 5 : 4;
+                int requiredVersion = inventory.SchemaVersion == InventoryChunkCodec.RpmUpdateSchemaVersion ? 11 : inventory.SchemaVersion;
                 // A format-7 queue must retain the format-6 integrity tables even when
                 // no integrity batch has been queued yet, so missing tables fail closed.
                 if (requiredVersion >= 7) EnsureIntegrityOutstandingTable(connection, transaction);
@@ -250,6 +250,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                     8 => "INSERT INTO inventory_retained_v8(batch_id) VALUES ($id)",
                     9 => "INSERT INTO inventory_retained_v9(batch_id) VALUES ($id)",
                     10 => "INSERT INTO inventory_retained_v10(batch_id) VALUES ($id)",
+                    11 => "INSERT INTO inventory_retained_v11(batch_id) VALUES ($id)",
                     _ => null
                 };
                 if (retainedVersionSql is not null)
@@ -580,43 +581,28 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
             long version = (long)command.ExecuteScalar()!;
-            if (version is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10)) throw new InvalidDataException("The Agent transport database format is not supported by this version.");
-            if (version is 4 or 5 or 6 or 7 or 8 or 9 or 10)
+            if (version is < 0 or > 11) throw new InvalidDataException("The Agent transport database format is not supported by this version.");
+            if (version >= 4)
             {
                 command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('inventory_outstanding', 'inventory_outstanding_batches', 'inventory_retained_batches')";
                 if (Convert.ToInt64(command.ExecuteScalar()) != 3) throw new InvalidDataException("The Agent inventory queue format is incomplete.");
             }
-            if (version is 5 or 6 or 7 or 8 or 9 or 10)
+            if (version >= 5)
             {
                 command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v5')";
                 if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent inventory version fence is incomplete.");
             }
-            if (version is 6 or 7 or 8 or 9 or 10)
+            if (version >= 6)
             {
                 command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('integrity_outstanding', 'integrity_outstanding_batches', 'integrity_retained_v6', 'integrity_generations', 'integrity_gap_state')";
                 if (Convert.ToInt64(command.ExecuteScalar()) != 5) throw new InvalidDataException("The Agent integrity queue format is incomplete.");
             }
-            if (version is 7 or 8 or 9 or 10)
+            for (int format = 7; format <= version; format++)
             {
-                command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v7')";
-                if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent dpkg inventory version fence is incomplete.");
+                command.CommandText = $"SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v{format}')";
+                if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent inventory version fence is incomplete.");
             }
-            if (version is 8 or 9 or 10)
-            {
-                command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v8')";
-                if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent Windows inventory version fence is incomplete.");
-            }
-            if (version is 9 or 10)
-            {
-                command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v9')";
-                if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent update inventory version fence is incomplete.");
-            }
-            if (version == 10)
-            {
-                command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v10')";
-                if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent update relationship inventory version fence is incomplete.");
-            }
-            if (version is 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10)
+            if (version >= 1)
             {
                 command.CommandText = "SELECT agent_id FROM queue_state WHERE singleton = 1";
                 if (!string.Equals(command.ExecuteScalar() as string, agentId.ToString("D"), StringComparison.Ordinal))
@@ -661,9 +647,9 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 if (!reader.Read()) return false;
                 if (isVersion)
                 {
-                    if (reader.TokenType == JsonTokenType.Number) return reader.TryGetInt32(out int version) && version is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
+                    if (reader.TokenType == JsonTokenType.Number) return reader.TryGetInt32(out int version) && version is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or InventoryChunkCodec.RpmUpdateSchemaVersion or IntegrityChunkCodec.SchemaVersion;
                     return reader.TokenType == JsonTokenType.String &&
-                        int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
+                        int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or InventoryChunkCodec.RpmUpdateSchemaVersion or IntegrityChunkCodec.SchemaVersion;
                 }
                 reader.Skip();
             }

@@ -11,6 +11,11 @@ public sealed record InventoryCycleResult(InventoryCycleKind Kind, InventorySour
 /// <summary>Coordinates one source generation; the caller must hold the inventory producer lease.</summary>
 public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvider clock)
 {
+    internal static InventoryReadResult<InventoryEntry> WithoutRpmUpdates(InventoryReadResult<InventoryEntry> read) =>
+        read.Items.Any(x => x.RpmUpdates is not null)
+            ? read with { Items = read.Items.Select(x => x with { RpmUpdates = null, RpmRelease = null }).ToArray() }
+            : read;
+
     public async Task<InventoryCycleResult> RunAsync(IdentityVault vault, Uri server, InventorySource source,
         Func<InventorySource, CancellationToken, Task<InventoryReadResult<InventoryEntry>>> collect, CancellationToken token,
         AgentSettingsOwner? expectedOwner = null,
@@ -60,6 +65,8 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
         if (source == InventorySource.HostSystem && !afterRead.SupportsWindowsUpdate && read.Items.Any(x => x.WindowsInstallationType is not null))
             read = read with { Items = read.Items.Select(x => x with { WindowsInstallationType = null }).ToArray() };
         // Only downgrade newly collected evidence; never rewrite a durable queued batch.
+        if (source == InventorySource.LinuxRpm && !afterRead.SupportsRpmUpdates)
+            read = WithoutRpmUpdates(read);
         if (source == InventorySource.LinuxDpkg && !afterRead.SupportsDpkgSource &&
             read.Items.Any(x => x.SourcePackageName is not null || x.SourcePackageVersion is not null))
             read = read with { Items = read.Items.Select(x => x with { SourcePackageName = null, SourcePackageVersion = null }).ToArray() };

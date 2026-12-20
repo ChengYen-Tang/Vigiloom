@@ -6,12 +6,12 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
-internal sealed record WindowsHostEvidence(InventoryEntry Host, Guid SnapshotId, DateTimeOffset ObservedAt);
+internal sealed record HostInventoryEvidence(InventoryEntry Host, Guid SnapshotId, DateTimeOffset ObservedAt, long Generation);
 
 /// <summary>Loads the current, verified host snapshot for a resolved Agent owner.</summary>
-internal static class WindowsHostInventory
+internal static class HostInventory
 {
-    internal static async Task<WindowsHostEvidence?> LoadAsync(SecurityAnalysisDbContext db, InventoryOwner owner,
+    internal static async Task<HostInventoryEvidence?> LoadAsync(SecurityAnalysisDbContext db, InventoryOwner owner,
         DateTimeOffset now, TimeSpan maximumAge, CancellationToken token)
     {
         InventorySourceState? state = await db.InventorySources.AsNoTracking().SingleOrDefaultAsync(x => x.AgentId == owner.AgentId && x.DeviceId == owner.DeviceId &&
@@ -27,6 +27,6 @@ internal static class WindowsHostInventory
         if (data is null || !InventoryChunkCodec.TryRead(data, out InventoryChunk? chunk) || chunk!.ChunkIndex != 0 ||
             !InventoryManifest.Matches(snapshot, owner, chunk) || !SnapshotVerification.IsComplete([chunk]) ||
             chunk.Items.Count != 1 || chunk.Items[0].OperatingSystemFamily is null) return null;
-        return new(chunk.Items[0], snapshot.SnapshotId, snapshot.ObservedAt);
+        return new(chunk.Items[0], snapshot.SnapshotId, snapshot.ObservedAt, generation);
     }
 }

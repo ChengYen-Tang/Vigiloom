@@ -11,7 +11,7 @@ namespace Vigiloom.Agent.Core.Inventory;
 public enum InventoryStatusResultKind { Success, NotRegistered, ServerMismatch, Unauthorized, Unavailable, Invalid, OwnerChanged }
 public sealed record InventoryStatusResult(InventoryStatusResultKind Kind, IReadOnlyList<InventorySourceStatus>? Sources = null,
     AgentSettingsOwner? Owner = null, bool SupportsProcessSources = false, bool SupportsWindowsUpdate = false,
-    bool SupportsDpkgSource = false, bool SupportsWindowsRelease = false, bool SupportsWindowsUpdateRelationships = false);
+    bool SupportsDpkgSource = false, bool SupportsWindowsRelease = false, bool SupportsWindowsUpdateRelationships = false, bool SupportsRpmUpdates = false);
 
 /// <summary>Reads an authenticated central generation fence before allocating new inventory work.</summary>
 public sealed class InventoryStatusClient(HttpClient http, TimeProvider clock)
@@ -67,7 +67,8 @@ public sealed class InventoryStatusClient(HttpClient http, TimeProvider clock)
                 return new(InventoryStatusResultKind.Invalid);
             return new(InventoryStatusResultKind.Success, sources,
                 new AgentSettingsOwner(identity.AgentId!.Value, expected.AbsoluteUri, vault.StateDirectory), supportsProcessSources, supportsWindowsUpdate,
-                schemas.Contains("7"), schemas.Contains("8"), supportsWindowsUpdate && schemas.Contains("10"));
+                schemas.Contains("7"), schemas.Contains("8"), supportsWindowsUpdate && schemas.Contains("10"),
+                schemas.Contains("14"));
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(InventoryStatusResultKind.Unavailable); }
         catch (HttpRequestException) { return new(InventoryStatusResultKind.Unavailable); }

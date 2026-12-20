@@ -37,7 +37,7 @@ internal static class SnapshotVerification
                     updateServiceId = item.UpdateServiceId;
                     updateSourceSeen = true;
                 }
-                memberCount += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
+                memberCount += item.MemberCount;
                 if (memberCount > InventoryChunkCodec.MaximumSnapshotMembers) return false;
             }
             (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(chunk.Items);

@@ -53,7 +53,7 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
                     InventoryOwner? owner = await resolver.ResolveAsync(item.DeviceId, token);
                     if (owner is null || owner.AgentId != item.AgentId || owner.DeviceGeneration != item.DeviceGeneration) continue;
                     now = clock.GetUtcNow();
-                    WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, MaximumAge, token);
+                    HostInventoryEvidence? host = await HostInventory.LoadAsync(db, owner, now, MaximumAge, token);
                     if (host is null || MsrcWindowsProduct.ProductName(host.Host) is null) continue;
                     Domain.Vulnerabilities.VulnerabilityCoverage? coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == source.Id, token);
                     if (coverage is not null && coverage.AgentId == owner.AgentId && coverage.DeviceGeneration == owner.DeviceGeneration &&

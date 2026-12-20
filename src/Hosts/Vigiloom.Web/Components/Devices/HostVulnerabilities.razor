@@ -16,7 +16,7 @@
     else
     {
     <section class="card">
-        <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
+        <div class="heading"><h2>@(page?.Rpm is null ? T("漏洞紀錄", "漏洞记录", "Findings") : T("待套用的安全更新", "待应用的安全更新", "Pending security updates"))</h2>
             <form class="actions" method="get">
                 <InventoryFields />
                 @if (Timeline is string timeline) { <input type="hidden" name="timeline" value="@timeline" /> }
@@ -52,7 +52,33 @@
                     </AuthorizeView>
                 }
             }
-            @if (view.Items.Count > 0)
+            @if (view.Rpm is { } rpm)
+            {
+                <p class="muted">@rpm.Distribution · @T("本機 DNF 安全更新快取", "本机 DNF 安全更新缓存", "Local DNF security update cache") @rpm.ObservedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'")</p>
+                @if (rpm.Items.Count > 0)
+                {
+                    <div class="table record-table"><table>
+                        <thead><tr><th>@Advisory</th><th>@Severity</th><th>@Package</th><th>@Installed</th><th>@Fixed</th></tr></thead>
+                        <tbody>@foreach (RpmUpdateRow update in rpm.Items)
+                        {
+                            <tr>
+                                <td data-label="@Advisory">@update.Advisory</td>
+                                <td data-label="@Severity">@(update.Severity == "None" ? "—" : update.Severity)</td>
+                                <td data-label="@Package">@(update.Package).@update.Architecture</td>
+                                <td data-label="@Installed">@(update.InstalledVersion ?? T("多個版本", "多个版本", "Multiple versions"))</td>
+                                <td data-label="@Fixed">@update.FixedVersion</td>
+                            </tr>
+                        }</tbody>
+                    </table></div>
+                }
+                else if (view.Status == VulnerabilityCoverageStatus.UpdatesOnly)
+                {
+                    <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
+                        ? T("本機快取未列出待套用的安全更新", "本机缓存未列出待应用的安全更新", "No pending security updates listed in the local cache")
+                        : T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching records"))</p>
+                }
+            }
+            else if (view.Items.Count > 0)
             {
             <div class="table record-table"><table>
                 <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
@@ -84,7 +110,7 @@
                 }</tbody>
             </table></div>
             }
-            @if (view.Items.Count == 0 && Notice(view) is null)
+            @if (view.Rpm is null && view.Items.Count == 0 && Notice(view) is null)
             {
                 <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
                     ? T("已完成評估，未發現漏洞", "已完成评估，未发现漏洞", "Assessment complete. No vulnerabilities found.")
@@ -124,12 +150,20 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private DeviceDetails? device;
     private CurrentVulnerabilityPage? page;
+    private static string Advisory => T("安全公告", "安全公告", "Security advisory");
+    private static string Package => T("套件", "软件包", "Package");
+    private static string Installed => T("目前版本", "当前版本", "Installed");
+    private static string Fixed => T("修補版本", "修复版本", "Fixed");
     private static string Severity => T("嚴重度", "严重程度", "Severity");
     private static string SeverityLabel(CurrentVulnerability row) => row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—";
     private static string RemediationTone(CurrentVulnerability row) => row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral";
     private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
     internal static string? Notice(CurrentVulnerabilityPage view) => view switch
     {
+        { Rpm: not null, Status: VulnerabilityCoverageStatus.Missing } =>
+            T("缺少安全更新資料，請確認 Agent 版本及 DNF 公告快取。", "缺少安全更新数据，请确认 Agent 版本及 DNF 公告缓存。", "Security update data unavailable. Check the Agent version and DNF advisory cache."),
+        { Rpm: not null, Status: VulnerabilityCoverageStatus.UpdatesOnly } =>
+            T("僅列出本機快取中的安全更新，可能缺少最新公告。", "仅列出本机缓存中的安全更新，可能缺少最新公告。", "Only cached security updates are shown. Recent advisories may be missing."),
         { Status: VulnerabilityCoverageStatus.Unsupported } => T("不支援此作業系統", "不支持此操作系统", "Unsupported operating system"),
         { RankingChanged: true } => T("情報已變更，請重新查詢", "情报已变更，请重新查询", "Intelligence changed. Refresh the results."),
         { Windows.InventoryStatus: InventoryOutcome.PermissionDenied } => T("Windows Update 盤點權限不足，漏洞評估未完成", "Windows Update 盘点权限不足，漏洞评估未完成", "Windows Update access denied. Assessment incomplete."),

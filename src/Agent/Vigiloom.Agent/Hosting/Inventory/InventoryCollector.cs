@@ -154,7 +154,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
             switch (source)
             {
                 case InventorySource.LinuxDpkg: return Software(await Linux.DpkgReader.ReadAsync(token));
-                case InventorySource.LinuxRpm: return Software(await Linux.RpmReader.ReadAsync(token));
+                case InventorySource.LinuxRpm: return await Linux.DnfReader.EnrichAsync(Software(await Linux.RpmReader.ReadAsync(token)), token);
                 case InventorySource.LinuxAccounts: return Principals(await Linux.LocalPrincipalReader.ReadAccountsAsync(token), false);
                 case InventorySource.LinuxGroups: return Principals(await Linux.LocalPrincipalReader.ReadGroupsAsync(token), true);
             }

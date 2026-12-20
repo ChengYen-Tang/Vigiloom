@@ -54,7 +54,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
             CatalogComplete = assessment.CatalogComplete, CatalogCheckedAt = assessment.CatalogCheckedAt });
         db.VulnerabilityInventoryEvidence.AddRange(
             new VulnerabilityInventoryEvidence { RunId = runId, Source = InventorySource.HostSystem, SnapshotId = hostId, Outcome = InventoryOutcome.Complete,
-                ObservedAt = (await WindowsHostInventory.LoadAsync(db, owner, now, maximumAge, token))!.ObservedAt },
+                ObservedAt = (await HostInventory.LoadAsync(db, owner, now, maximumAge, token))!.ObservedAt },
             Observation(InventorySource.WindowsQuickFix, assessment.QuickFix), Observation(InventorySource.WindowsUpdate, assessment.Updates));
         await db.SaveChangesAsync(token);
         VulnerabilityCoverage? previous = await db.VulnerabilityCoverage.AsNoTracking()

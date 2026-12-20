@@ -27,6 +27,7 @@ public sealed partial class DurableBatchQueue
             CREATE TABLE IF NOT EXISTS inventory_retained_v8 (batch_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS inventory_retained_v9 (batch_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS inventory_retained_v10 (batch_id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS inventory_retained_v11 (batch_id TEXT PRIMARY KEY);
             """;
         command.ExecuteNonQuery();
     }
@@ -135,53 +136,29 @@ public sealed partial class DurableBatchQueue
         command.Transaction = transaction;
         command.CommandText = "PRAGMA user_version";
         long version = Convert.ToInt64(command.ExecuteScalar());
-        if (version == 10)
+        // Formats 7–11 protect the queue from older Agents until all associated batches drain.
+        while (version is >= 7 and <= 11)
         {
-            command.CommandText = "DELETE FROM inventory_retained_v10 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v10)";
+            command.CommandText = $"""
+                DELETE FROM inventory_retained_v{version}
+                    WHERE batch_id NOT IN (SELECT batch_id FROM batches)
+                      AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches);
+                SELECT EXISTS(SELECT 1 FROM inventory_retained_v{version})
+                """;
             if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
-            command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v9')";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent update inventory version fence is incomplete.");
-            version = 9;
-            command.CommandText = "PRAGMA user_version = 9";
-            command.ExecuteNonQuery();
-        }
-        if (version == 9)
-        {
-            command.CommandText = "DELETE FROM inventory_retained_v9 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v9)";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
-            command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v8')";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent Windows inventory version fence is incomplete.");
-            version = 8;
-            command.CommandText = "PRAGMA user_version = 8";
-            command.ExecuteNonQuery();
-        }
-        if (version == 8)
-        {
-            command.CommandText = "DELETE FROM inventory_retained_v8 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v8)";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
-            command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inventory_retained_v7')";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 1) throw new InvalidDataException("The Agent inventory version fence is incomplete.");
-            version = 7;
-            command.CommandText = "PRAGMA user_version = 7";
-            command.ExecuteNonQuery();
-        }
-        if (version == 7)
-        {
-            command.CommandText = "DELETE FROM inventory_retained_v7 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v7)";
-            if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
-            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('integrity_outstanding', 'integrity_outstanding_batches', 'integrity_retained_v6', 'integrity_generations', 'integrity_gap_state')";
-            int integrityTables = Convert.ToInt32(command.ExecuteScalar());
-            if (integrityTables != 5) throw new InvalidDataException("The Agent integrity queue format is incomplete.");
-            version = 6;
+            version--;
             command.CommandText = $"PRAGMA user_version = {version}";
             command.ExecuteNonQuery();
         }
-        if (version is not (4 or 5 or 6)) return;
         if (version == 6)
         {
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('integrity_outstanding', 'integrity_outstanding_batches', 'integrity_retained_v6', 'integrity_generations', 'integrity_gap_state')";
+            int integrityTables = Convert.ToInt32(command.ExecuteScalar());
+            if (integrityTables != 5) throw new InvalidDataException("The Agent integrity queue format is incomplete.");
             command.CommandText = "DELETE FROM integrity_retained_v6 WHERE batch_id NOT IN (SELECT batch_id FROM batches); SELECT EXISTS(SELECT 1 FROM integrity_outstanding) OR EXISTS(SELECT 1 FROM integrity_retained_v6)";
             if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
         }
+        if (version is not (4 or 5 or 6)) return;
         command.CommandText = "CREATE TABLE IF NOT EXISTS inventory_retained_v5 (batch_id TEXT PRIMARY KEY); DELETE FROM inventory_retained_batches WHERE batch_id NOT IN (SELECT batch_id FROM batches); DELETE FROM inventory_retained_v5 WHERE batch_id NOT IN (SELECT batch_id FROM batches)";
         command.ExecuteNonQuery();
         command.CommandText = "SELECT EXISTS(SELECT 1 FROM inventory_outstanding WHERE source > 12) OR EXISTS(SELECT 1 FROM inventory_retained_v5)";

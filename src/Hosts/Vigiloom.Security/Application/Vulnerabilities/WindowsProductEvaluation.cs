@@ -27,7 +27,7 @@ internal sealed class WindowsProductEvaluation(IDbContextFactory<SecurityAnalysi
     {
         if (maximumAge <= TimeSpan.Zero || maximumAge > TimeSpan.FromDays(30)) throw new ArgumentOutOfRangeException(nameof(maximumAge));
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
-        WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, clock.GetUtcNow(), maximumAge, token);
+        HostInventoryEvidence? host = await HostInventory.LoadAsync(db, owner, clock.GetUtcNow(), maximumAge, token);
         if (host is null) return new(WindowsEvaluationStatus.InventoryUnavailable);
         string? product = MsrcWindowsProduct.ProductName(host.Host);
         if (product is null) return new(WindowsEvaluationStatus.Unsupported);
@@ -81,7 +81,7 @@ internal sealed class WindowsProductEvaluation(IDbContextFactory<SecurityAnalysi
                     DateTimeOffset checkedAt = batch.Evidence.Count == 0 ? clock.GetUtcNow() : batch.Evidence.Min(x => x.ObservedAt);
                     assessment = assessment with { CatalogEvidence = batch.Evidence, CatalogComplete = batch.Complete, CatalogCheckedAt = checkedAt };
                 }
-                WindowsHostEvidence? currentHost = await WindowsHostInventory.LoadAsync(db, owner, clock.GetUtcNow(), maximumAge, token);
+                HostInventoryEvidence? currentHost = await HostInventory.LoadAsync(db, owner, clock.GetUtcNow(), maximumAge, token);
                 WindowsPatchEvidence? currentQuickFix = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsQuickFix, clock.GetUtcNow(), maximumAge, token);
                 WindowsPatchEvidence? currentUpdates = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsUpdate, clock.GetUtcNow(), maximumAge, token);
                 if (currentHost?.SnapshotId != host.SnapshotId || result.Evidence is null ||
