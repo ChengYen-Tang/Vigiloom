@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Network.Application;
+using Vigiloom.Network.Application.PingHistory;
 using Vigiloom.Network.Persistence;
 
 namespace Vigiloom.Network;
@@ -30,22 +31,29 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
         return new(id, policy.Name, state, latency, target.MeasuredAt, policy.PublicSince.HasValue, reason);
     }
 
+    public async Task<PingHistoryPage?> PageAsync(PingHistoryQuery query, PingHistoryReader history, CancellationToken token)
+    {
+        PublishedDevicePolicy? policy = await PolicyAsync(query.DeviceId, token);
+        if (policy?.PublicSince is not { } since) return null;
+        PingHistoryQuery scoped = query with { Target = policy.Target, Location = "central", AdapterId = null };
+        PingHistoryPage page = await history.QueryPublishedAsync(scoped, since, token);
+        return policy == await PolicyAsync(query.DeviceId, token) ? page : null;
+    }
+
     public async Task<PublicDeviceHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
         PublishedDevicePolicy? policy = await PolicyAsync(id, token);
         if (policy?.PublicSince is not { } since) return null;
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        DateTimeOffset earliest = now.AddDays(-7);
-        DateTimeOffset start = since > earliest ? since : earliest;
-        if (from > start) start = from;
+        DateTimeOffset start = since > from ? since : from;
         DateTimeOffset end = to < now ? to : now;
         PublicDeviceHistoryPoint[] points = await ReadBucketsAsync(db, id, policy.Target, start, end, token);
         return policy == await PolicyAsync(id, token) ? new(points, now) : null;
     }
 
     public Task<PublicDeviceHistory?> PreviewAsync(Guid id, CancellationToken token) =>
-        HistoryAsync(id, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, token);
+        HistoryAsync(id, DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.MaxValue, token);
 
     private static async Task<PublicDeviceHistoryPoint[]> ReadBucketsAsync(NetworkDbContext db, Guid id, string target,
         DateTimeOffset start, DateTimeOffset end, CancellationToken token)

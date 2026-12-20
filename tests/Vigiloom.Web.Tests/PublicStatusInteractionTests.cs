@@ -1,4 +1,7 @@
+using System.Net.Http.Json;
 using System.Text.Json;
+using Vigiloom.Contracts.Network;
+using Vigiloom.Web.Network;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -23,11 +26,15 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
+            builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Identity:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IPublicStatusClient>();
                 services.AddSingleton<IPublicStatusClient>(status);
+                services.AddHttpClient<RemotePingHistory>().ConfigurePrimaryHttpMessageHandler(() => new PublishedHistory());
             });
         });
         web.UseKestrel(0);
@@ -43,16 +50,16 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             if (device is null) await route.FulfillAsync(new() { Status = 404 });
             else await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(device) });
         });
-        await page.RouteAsync($"**{devicePath}/history?*", async route =>
-        {
-            PublicDeviceHistory? history = await status.DeviceHistoryAsync(status.DeviceId, default, default, token);
-            if (history is null) await route.FulfillAsync(new() { Status = 404 });
-            else await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(history) });
-        });
+        bool checkRevocation = false;
         TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource revoke = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await page.RouteAsync($"**{devicePath}/events", async route =>
         {
+            if (!checkRevocation)
+            {
+                await route.FulfillAsync(new() { ContentType = "text/event-stream", Body = ": ok\n\n" });
+                return;
+            }
             connected.TrySetResult();
             await revoke.Task.WaitAsync(token);
             await route.FulfillAsync(new() { ContentType = "text/event-stream", Body = "event: unavailable\ndata: {}\n\n" });
@@ -98,7 +105,11 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await filters.GetByRole(AriaRole.Link, new() { Name = "全部" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Public network" })).ToBeVisibleAsync();
             await CheckMobileLayoutAsync("devices");
-            await page.GetByRole(AriaRole.Link, new() { Name = "Public network", Exact = true }).ClickAsync();
+            ILocator view = page.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true });
+            Assert.AreEqual(await page.GetByRole(AriaRole.Link, new() { Name = "Public network", Exact = true }).GetAttributeAsync("href"),
+                await view.GetAttributeAsync("href"));
+            await view.ClickAsync();
+            await Assertions.Expect(page.Locator(".tabs [aria-current=page]")).ToHaveTextAsync("設備詳情");
             await Assertions.Expect(page.Locator("main.host-workspace h1")).ToHaveTextAsync("Public network");
             await Assertions.Expect(page.Locator("main.host-workspace")).ToContainTextAsync("12 ms");
             await Assertions.Expect(page.Locator("main.host-workspace")).Not.ToContainTextAsync("主要目標");
@@ -106,7 +117,10 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史" }).ClickAsync();
             await Assertions.Expect(page.Locator("main.host-workspace .time-series-chart")).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("input[name=from]")).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator("select[name=target], dialog[open]")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("select[name=target], dialog[open], main.host-workspace th:text-is('IP')")).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("main.host-workspace tbody")).ToContainTextAsync("成功");
+            await page.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.Locator("main.host-workspace tbody")).ToContainTextAsync("逾時");
             await page.GotoAsync(new Uri(address, $"/services?group={status.GroupId:D}").ToString());
             await filters.GetByRole(AriaRole.Link, new() { Name = "異常或警告 2" }).ClickAsync();
             await Assertions.Expect(page.Locator(".directory-table tbody tr")).ToHaveCountAsync(2);
@@ -118,21 +132,21 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await filters.GetByRole(AriaRole.Link, new() { Name = "異常或警告 2" }).ClickAsync();
             await CheckMobileLayoutAsync("services");
             await page.SetViewportSizeAsync(1280, 720);
+            checkRevocation = true;
             await page.GotoAsync(new Uri(address, $"/status/devices/{status.DeviceId:D}").ToString());
-            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices?history={status.DeviceId:D}").ToString());
-            await Assertions.Expect(page.GetByRole(AriaRole.Columnheader, new() { Name = "主要目標" })).ToHaveCountAsync(0);
-            await Assertions.Expect(page.Locator("[data-runtime='Server']").GetByRole(AriaRole.Heading, new() { Name = "Public network" })).ToBeVisibleAsync(new() { Timeout = 30_000 });
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices/{status.DeviceId:D}").ToString());
+            await Assertions.Expect(page.Locator("main.host-workspace [data-runtime='Server']")).ToHaveCountAsync(1, new() { Timeout = 30_000 });
             await AssertRevocationAsync();
 
             status.ShowDevice = true;
             connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
             revoke = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await page.ReloadAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "查看歷史", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
             await gate.ReleaseAsync();
             await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
             await page.ReloadAsync();
-            await Assertions.Expect(page.Locator("[data-runtime='WebAssembly']").GetByRole(AriaRole.Heading, new() { Name = "Public network" })).ToBeVisibleAsync(new() { Timeout = 30_000 });
+            await Assertions.Expect(page.Locator("main.host-workspace [data-runtime='WebAssembly']")).ToHaveCountAsync(1, new() { Timeout = 30_000 });
             await AssertRevocationAsync();
             await page.GotoAsync(new Uri(address, "/status/devices").ToString());
             await Assertions.Expect(page.GetByText("Public network", new() { Exact = true })).ToHaveCountAsync(0);
@@ -157,6 +171,25 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Public network" })).ToHaveCountAsync(0);
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, "/devices").ToString());
             await Assertions.Expect(page.GetByText("Public network", new() { Exact = true })).ToHaveCountAsync(0);
+        }
+    }
+
+    private sealed class PublishedHistory : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("/internal/v1/public-ping/history", request.RequestUri!.AbsolutePath);
+            PingHistoryQuery? query = await request.Content!.ReadFromJsonAsync<PingHistoryQuery>(token);
+            Assert.IsNotNull(query);
+            DateTimeOffset at = query.From.AddHours(1);
+            PingHistorySample sample = query.Page == 1
+                ? new(at, at, PingOutcome.Success, true, 12, null)
+                : new(query.From, query.From, PingOutcome.Timeout, false, null, null);
+            PingHistoryBucket bucket = new(at, 1, 1, 0, 0, 0, 0, 0, 0, 12, 12, 12, false, at);
+            return new(System.Net.HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new PingHistoryPage([], false, [sample], query.Page, 1, 2, [bucket], false, at))
+            };
         }
     }
 

@@ -345,10 +345,43 @@ public sealed class NetworkHostTests(TestContext context)
             response.EnsureSuccessStatusCode();
             PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.IsNotNull(history);
-            Assert.AreEqual(allowedBucket.AddDays(-6), Assert.ContainsSingle(history.Points).From);
+            Assert.AreSequenceEqual([allowedBucket.AddDays(-7), allowedBucket.AddDays(-6)], history.Points.Select(point => point.From));
+        }
+        await using (NetworkDbContext samples = new(networkOptions))
+        {
+            DateTimeOffset measured = allowedBucket.AddDays(-7).AddSeconds(10);
+            samples.PingSamples.Add(new(id, "example.org", "192.0.2.1", "central", 2, measured, measured, PingOutcome.Success, 3));
+            await samples.SaveChangesAsync(token);
+        }
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping/history",
+            new PingHistoryQuery(id, allowedBucket.AddDays(-8), allowedBucket.AddDays(-5), "untrusted.example", "central"), token))
+        {
+            response.EnsureSuccessStatusCode();
+            PingHistoryPage? page = await response.Content.ReadFromJsonAsync<PingHistoryPage>(cancellationToken: token);
+            Assert.IsNotNull(page);
+            Assert.IsEmpty(page.Options);
+            Assert.HasCount(2, page.Buckets);
+            PingHistorySample sample = Assert.ContainsSingle(page.Items);
+            Assert.AreEqual(3d, sample.LatencyMilliseconds);
+            Assert.IsNull(sample.Target);
+            Assert.IsNull(sample.ResolvedAddress);
         }
         publishedSince = allowedBucket.AddMinutes(-2);
+        PingHistoryQuery oldRange = new(id, allowedBucket.AddDays(-8), allowedBucket.AddDays(-5), null, "central");
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping/history", oldRange, token))
+        {
+            response.EnsureSuccessStatusCode();
+            PingHistoryPage? page = await response.Content.ReadFromJsonAsync<PingHistoryPage>(cancellationToken: token);
+            Assert.IsNotNull(page);
+            Assert.IsEmpty(page.Items);
+            Assert.IsEmpty(page.Buckets);
+            Assert.AreEqual(0L, page.Total);
+            Assert.IsNull(page.LastObservedAt);
+        }
         narrowDuringRead = true;
+        policyReads = 0;
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping/history", oldRange, token))
+            Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
         policyReads = 0;
         using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);

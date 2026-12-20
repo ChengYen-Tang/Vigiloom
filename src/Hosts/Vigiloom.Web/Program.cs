@@ -526,8 +526,8 @@ app.MapPublicationEndpoints();
 app.MapGet("/status", (HttpRequest request) => Results.LocalRedirect("/" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/devices", (HttpRequest request) => Results.LocalRedirect("/devices" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/services", (HttpRequest request) => Results.LocalRedirect("/services" + request.QueryString)).AllowAnonymous();
-app.MapGet("/status/devices/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
-    Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/devices" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
+app.MapGet("/status/devices/{id:guid}", (Guid id, HttpRequest request) =>
+    Results.LocalRedirect($"/devices/{id:D}" + request.QueryString)).AllowAnonymous();
 app.MapGet("/status/services/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
     Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
 app.MapAgentEndpoints();

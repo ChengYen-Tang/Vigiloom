@@ -82,7 +82,6 @@
         }
         else
         {
-            bool showActions = canRead || rows.Any(row => row.HasPublicHistory);
             @if (rows.Length == 0)
             {
                 <p class="muted" role="status">@(Number > 1 || Filter.HasValue || !string.IsNullOrWhiteSpace(Search)
@@ -97,7 +96,7 @@
                         @if (canRead) { <th>@T("主要目標", "主要目标", "Primary target")</th> }
                         <th>@T("類型", "类型", "Type")</th>
                         @if (!Archived) { <th>Ping</th><th>@T("最近量測", "最近测量", "Last measured") (UTC)</th> }
-                        @if (showActions) { <th>@T("操作", "操作", "Actions")</th> }</tr></thead>
+                        <th>@T("操作", "操作", "Actions")</th></tr></thead>
                     <tbody>
                     @foreach (DeviceRow device in rows)
                     {
@@ -113,23 +112,13 @@
                                 </td>
                                 <td><span class="mobile-field">@T("最近量測", "最近测量", "Last measured") UTC </span>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
                             }
-                            @if (showActions)
-                            {
-                                <td class="resource-actions"><div class="actions">
-                                    @if (canRead)
-                                    {
-                                        <a class="button" href="@DetailLink(device.Id)">@T("查看", "查看", "View")</a>
-                                        @if (!Archived)
-                                        {
-                                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@Link(Number, form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
-                                        }
-                                    }
-                                    else if (device.HasPublicHistory)
-                                    {
-                                        <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), device.Id)">@T("查看歷史", "查看历史", "View history")</a>
-                                    }
-                                </div></td>
-                            }
+                            <td class="resource-actions"><div class="actions">
+                                <a class="button" href="@DetailLink(device.Id)">@T("查看", "查看", "View")</a>
+                                @if (canRead && !Archived)
+                                {
+                                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@Link(Number, form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
+                                }
+                            </div></td>
                         </tr>
                     }
                     </tbody></table>
@@ -155,10 +144,6 @@
         </AuthorizeView>
     }
 </main>
-@if (historyId is Guid publishedId)
-{
-    <PublicHistoryDialog Id="publishedId" Device="true" Days="Days" CloseUri="@Link(Number)" />
-}
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -168,15 +153,12 @@
     [Parameter] public bool IsDialogBackground { get; set; }
     [SupplyParameterFromQuery] private string? Form { get; set; }
     [Parameter, SupplyParameterFromQuery] public string? Status { get; set; }
-    [SupplyParameterFromQuery] private Guid? History { get; set; }
-    [SupplyParameterFromQuery] private int? Days { get; set; }
     private DeviceRow[] rows = [];
     private (WorkspaceSection Ping, WorkspaceSection Agents)? overview;
     private bool canRead;
     private bool failed;
     private int total;
     private bool hasMore;
-    private Guid? historyId;
     private int Number => Math.Clamp(Page ?? 1, 1, PublicReader.MaximumPage);
     private Reachability? Filter { get; set; }
     private bool Archived => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/devices/archived", StringComparison.OrdinalIgnoreCase);
@@ -197,22 +179,13 @@
         canRead = HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
         rows = [];
         overview = null;
-        historyId = null;
         total = 0;
         hasMore = false;
         failed = false;
         try
         {
-            if (canRead)
-            {
-                await ReadInventoryAsync(token);
-                if (History is Guid id && (Group is null || rows.Any(item => item.Id == id)) &&
-                    (await Published.DeviceAsync(id, token))?.HasPublicHistory == true) historyId = id;
-            }
-            else
-            {
-                await ReadPublishedAsync(token);
-            }
+            if (canRead) await ReadInventoryAsync(token);
+            else await ReadPublishedAsync(token);
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
@@ -229,12 +202,11 @@
         overview = (new WorkspaceSection(data.Length, data.Length - reachable, []) { Healthy = reachable, Affected = offline }, new(0, 0, []));
         const int size = 50;
         DeviceRow[] found = data.Where(item => string.IsNullOrWhiteSpace(Search) || item.Name.Contains(Search, StringComparison.OrdinalIgnoreCase))
-            .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, PublicState(item), item.ObservedAt, item.HasPublicHistory))
+            .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, PublicState(item), item.ObservedAt))
             .Where(item => Filter is null || item.Reachability == Filter).ToArray();
         total = found.Length;
         rows = found.Skip((Number - 1) * size).Take(size).ToArray();
         hasMore = Number * size < total;
-        if (History is Guid id && data.Any(item => item.Id == id && item.HasPublicHistory)) historyId = id;
     }
 
     private async Task ReadInventoryAsync(CancellationToken token)
@@ -321,7 +293,7 @@
 
     private static DeviceRow ToRow(Guid id, string name, string address, bool deepMonitoring, bool enabled, PingOverviewStatus? state) =>
         new(id, name, address, deepMonitoring, enabled, state?.State ?? Reachability.Unknown,
-            state?.MeasuredAt, false, state?.Target == address ? null : state?.Target);
+            state?.MeasuredAt, state?.Target == address ? null : state?.Target);
 
     internal static PingDeviceSnapshot ToSnapshot(DeviceDetails item) =>
         new(item.Id, Convert.FromBase64String(item.Version), [item.Address, .. item.AdditionalTargets]);
@@ -347,5 +319,5 @@
     };
 
     private sealed record DeviceRow(Guid Id, string Name, string? Address, bool DeepMonitoring, bool Enabled,
-        Reachability Reachability, DateTimeOffset? MeasuredAt, bool HasPublicHistory, string? OtherTarget = null);
+        Reachability Reachability, DateTimeOffset? MeasuredAt, string? OtherTarget = null);
 }

@@ -104,7 +104,7 @@
 @if (showHistory && History is Guid id)
 {
     string close = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["history"] = null, ["kind"] = null, ["days"] = null });
-    <PublicHistoryDialog Id="id" Device="@(Kind == "device")" Days="Days" CloseUri="@close" />
+    <PublicHistoryDialog Id="id" Days="Days" CloseUri="@close" />
 }
 
 @code {
@@ -128,7 +128,7 @@
     private string RangeLabel => Duration == 1 ? T("過去 1 小時", "过去 1 小时", "Last hour") : T("過去 24 小時", "过去 24 小时", "Last 24 hours");
     private string GroupName => groupName ?? (Group is not null ? T("所選群組", "所选群组", "Selected group")
         : ConsoleText.GroupScope(canRead));
-    private string ActionLabel => canRead ? T("查看詳情", "查看详情", "View details") : T("查看歷史", "查看历史", "View history");
+    private static string ActionLabel => T("查看詳情", "查看详情", "View details");
     private static string Title => T("監控總覽", "监控总览", "Overview");
     private static string DeviceLabel => T("設備離線", "设备离线", "Device offline");
     private static string ServiceLabel => T("服務異常", "服务异常", "Application affected");
@@ -151,11 +151,10 @@
         {
             if (canRead)
             {
-                if (History is Guid requested && Kind is "device" or "service")
+                if (History is Guid requested && Kind == "service")
                 {
                     IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
-                    showHistory = Kind == "device" ? (await published.DeviceAsync(requested, token))?.HasPublicHistory == true
-                        : (await published.ServiceAsync(requested, token))?.HasPublicHistory == true;
+                    showHistory = (await published.ServiceAsync(requested, token))?.HasPublicHistory == true;
                 }
                 Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
@@ -184,8 +183,7 @@
                 await Task.WhenAll(devices, services);
                 publishedDevices = await devices;
                 publishedServices = await services;
-                showHistory = History is Guid id && (Kind == "device" && publishedDevices.Any(item => item.Id == id && item.HasPublicHistory) ||
-                    Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory));
+                showHistory = History is Guid id && Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory);
                 if (Detail is "devices" or "services" && Group is Guid groupId)
                     groupName = (await published.GroupAsync(groupId, token))?.Name;
                 PublicStatusSummary summary = PublicStatusSummary.From(publishedDevices, publishedServices);
@@ -205,7 +203,7 @@
                     item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "service") : null, ServiceLabel, T("服務", "服务", "Service")))
                     .Concat(publishedDevices.Where(PublicStatusSummary.IsOffline).Select(item => new Change(
                         new(item.Id, item.Name, T("Ping 無回應", "Ping 无响应", "No Ping response"), "離線", item.ObservedAt, 0),
-                        item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "device") : null, DeviceLabel, "Ping")))
+                        Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping")))
                     .OrderByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
             }
         }

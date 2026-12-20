@@ -22,6 +22,10 @@
     else
     {
         Reachability? state = published is null ? primary?.State : DeviceList.PublicState(published);
+        @if (published is not null)
+        {
+            <PublicVisibilityWatch @rendermode="InteractiveAuto" Id="Id" Device="true" CloseUri="@Back" />
+        }
         <div class="heading workstation-heading">
             <div>
                 <small>@if (groupName is not null) { <span>@groupName / </span> }<a href="@Back">@(Inventory.Archived ? DeviceList.ArchiveTitle : T("設備與主機", "设备与主机", "Devices & hosts"))</a></small>

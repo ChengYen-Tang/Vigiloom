@@ -8,5 +8,18 @@ internal sealed class PublicHistoryAdmission : IDisposable
     internal SemaphoreSlim Gate { get; } = new(2, 2);
     internal TimeSpan Timeout { get; }
     internal TimeProvider Clock { get; }
+    internal async Task<T?> ReadAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken token) where T : class
+    {
+        if (!await Gate.WaitAsync(0, token)) throw new InvalidOperationException("Public history is busy.");
+        try
+        {
+            using CancellationTokenSource timeout = new(Timeout, Clock);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+            return await read(deadline.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException("Public history timed out."); }
+        finally { Gate.Release(); }
+    }
+
     public void Dispose() => Gate.Dispose();
 }

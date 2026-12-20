@@ -1,7 +1,6 @@
 @using System.Globalization
 @using Vigiloom.Contracts.Network
 @using Vigiloom.Web.Client.Components
-@using Vigiloom.Contracts.Publishing
 @inject IServiceProvider Services
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
@@ -38,13 +37,13 @@
     </form>
     @if (error is not null) { <p role="alert" class="bad">@error</p> }
     else if (loading) { <LoadingPanel /> }
-    else if (data is null && !publishedHistory)
+    else if (data is null)
     {
         <p role="status">@T("找不到設備", "找不到设备", "Device not found")</p>
     }
     else
     {
-        @if (data?.RollupsPending == true)
+        @if (data.RollupsPending)
         {
             <small role="status">@T("部分量測尚未計入趨勢", "部分测量尚未计入趋势", "Some samples are still being processed for the chart")</small>
         }
@@ -52,18 +51,14 @@
         {
             <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
         }
-        @if (data is null)
+        @if (data.Items.Count > 0)
         {
-            @if (points.Length == 0) { <p role="status">@T("此時段沒有 Ping 紀錄", "此时段没有 Ping 记录", "No Ping records in this range")</p> }
-        }
-        else if (data.Items.Count > 0)
-        {
-            <div class="table"><table><thead><tr><th>UTC</th><th>IP</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
+            <div class="table"><table><thead><tr><th>UTC</th>@if (!PublicOnly) { <th>IP</th> }<th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
             <tbody>@foreach (PingHistorySample sample in data.Items)
             {
                 <tr>
                     <td>@ConsoleText.Time(sample.OccurredAt)</td>
-                    <td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td>
+                    @if (!PublicOnly) { <td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td> }
                     <td class="@(sample.Succeeded ? null : "warn")">@OutcomeLabel(sample)</td>
                     <td>@ConsoleText.Number(sample.LatencyMilliseconds)</td>
                 </tr>
@@ -79,7 +74,7 @@
         {
             <p role="status">@T("此頁沒有量測紀錄", "此页没有测量记录", "No samples on this page")</p>
         }
-        @if (data is not null && (data.Page > 1 || data.Total > data.PageSize))
+        @if (data.Page > 1 || data.Total > data.PageSize)
         {
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
                 @if (data.Page > 1) { <a class="button" href="@PageLink(data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
@@ -93,7 +88,6 @@
 
 @code {
     [Parameter] public bool PublicOnly { get; set; }
-    private bool publishedHistory;
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<string> Targets { get; set; } = [];
@@ -116,7 +110,6 @@
     protected override async Task OnParametersSetAsync()
     {
         data = null;
-        publishedHistory = false;
         points = [];
         error = null;
         CancellationToken token = HttpContext.RequestAborted;
@@ -141,13 +134,6 @@
         try
         {
             loading = true;
-            if (PublicOnly)
-            {
-                PublicDeviceHistory? history = await Services.GetRequiredService<IPublicStatusClient>().DeviceHistoryAsync(Id, from, to, token);
-                publishedHistory = history is not null;
-                points = history?.Points.Select(item => new TimeSeriesPoint(item.From, item.AverageLatencyMilliseconds)).ToArray() ?? [];
-                return;
-            }
             data = await Services.GetRequiredService<IPingHistoryClient>().QueryAsync(request, token);
             points = data?.Buckets.Select(item => new TimeSeriesPoint(item.Start, item.AverageMilliseconds)).ToArray() ?? [];
         }
