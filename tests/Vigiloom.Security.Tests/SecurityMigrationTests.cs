@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
+using Vigiloom.Security.Domain;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Domain.Inventory;
 using Vigiloom.Security.Persistence;
@@ -41,7 +42,7 @@ public sealed class SecurityMigrationTests(TestContext context)
                 await db.SaveChangesAsync(token);
                 await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA agent", token);
                 await db.Database.ExecuteSqlRawAsync("SELECT TOP (0) * INTO agent.YaraScans FROM security.YaraScans", token);
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE agent.YaraScans DROP COLUMN StartedAt", token);
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE agent.YaraScans DROP COLUMN StartedAt, RuleName, Directory, ChangedKeysJson", token);
                 string filePath = "/tmp/test";
                 string rules = "rule test { condition: true }";
                 string output = "match";
@@ -56,8 +57,12 @@ public sealed class SecurityMigrationTests(TestContext context)
                 Assert.IsTrue(await db.IntelligenceSources.AnyAsync(x => x.Id == sourceId && x.Key == "migration-test", token));
                 Assert.IsTrue(await db.IntelligenceActivations.AnyAsync(x => x.SourceId == sourceId && x.RevisionId == revisionId, token));
                 Assert.IsTrue(await db.InventorySources.AnyAsync(x => x.AgentId == owner.AgentId && x.DeviceId == owner.DeviceId && x.DeviceGeneration == 2, token));
-                Assert.IsTrue(await db.YaraScans.AnyAsync(x => x.Id == scanId && x.AgentId == owner.AgentId && x.DeviceId == owner.DeviceId && x.Output == "match", token));
-                Assert.IsNull((await db.YaraScans.SingleAsync(x => x.Id == scanId, token)).StartedAt);
+                YaraScan migrated = await db.YaraScans.SingleAsync(x => x.Id == scanId, token);
+                Assert.AreEqual(owner.AgentId, migrated.AgentId);
+                Assert.AreEqual(owner.DeviceId, migrated.DeviceId);
+                Assert.AreEqual("match", migrated.Output);
+                Assert.IsNull(migrated.StartedAt);
+                Assert.IsFalse(migrated.Directory);
             }
             await Assert.ThrowsAsync<InvalidOperationException>(() => SecurityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, false, token));
         }, outer), context.CancellationToken);
