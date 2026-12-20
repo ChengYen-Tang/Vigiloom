@@ -1,5 +1,7 @@
 # Vigiloom 安裝與部署手冊
 
+繁體中文 · [English](installation.en.md)
+
 本手冊以 Server `0.1.0-preview.3` 為例，適用於全新安裝。若選用其他版本，請一併替換範例中的標籤、映像版本與檔名。兩種方式都使用已編譯的服務，無須安裝 .NET SDK。已有平台帳號的使用者可直接看[管理員操作手冊](administrator.md)。
 
 | 部署情境 | 選擇 | 需要準備 |

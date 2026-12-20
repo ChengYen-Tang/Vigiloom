@@ -1,5 +1,7 @@
 # Vigiloom
 
+繁體中文 · [English](README.en.md)
+
 **你的設備、伺服器與應用服務，都在同一個地方掌握。**
 
 [![CI](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml)

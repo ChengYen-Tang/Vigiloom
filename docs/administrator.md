@@ -1,5 +1,7 @@
 # Vigiloom 管理員操作手冊
 
+繁體中文 · [English](administrator.en.md)
+
 第一次使用時，請先向 IT 取得平台網址。若尚未建立第一位管理員，請依[安裝手冊的首次設定](installation.md#setup)完成。開啟平台後，從頁面上方選擇 **登入**，使用 Administrator 帳號。
 
 登入後，先在 **監控總覽** 右上角選群組和時間範圍。「全部群組（不含 Self）」用來看受監控的對象。要檢查 Vigiloom 自己的服務，請切換到 **Self**。
