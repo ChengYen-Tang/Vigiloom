@@ -178,7 +178,8 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(HttpStatusCode.Redirect, revoke.StatusCode);
                 string message = await admin.GetStringAsync(revoke.Headers.Location, token);
                 IDocument result = await new HtmlParser().ParseDocumentAsync(message, token);
-                Assert.Contains("憑證已撤銷", result.QuerySelector("dialog [role=status]")!.TextContent);
+                Assert.Contains(status => status.TextContent.Contains("憑證已撤銷", StringComparison.Ordinal),
+                    result.QuerySelectorAll("dialog [role=status]"));
                 Assert.AreEqual(1, result.QuerySelectorAll("dialog tbody tr").Length);
             }
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", first);
