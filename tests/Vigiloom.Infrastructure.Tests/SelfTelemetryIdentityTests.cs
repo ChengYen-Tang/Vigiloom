@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Net;
 using System.Net.Http.Json;
@@ -13,6 +14,22 @@ namespace Vigiloom.Infrastructure.Tests;
 public sealed class SelfTelemetryIdentityTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public void SelfTelemetry_FrameworkErrorsAreEnabledWithoutExporterFeedback()
+    {
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Configuration["Vigiloom:SelfTelemetry:Enabled"] = "true";
+        builder.AddVigiloomSelfTelemetry("Vigiloom.Web");
+        using ServiceProvider services = builder.Services.BuildServiceProvider();
+        ILoggerFactory logs = services.GetRequiredService<ILoggerFactory>();
+        Assert.IsTrue(logs.CreateLogger("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware").IsEnabled(LogLevel.Error));
+        Assert.IsTrue(logs.CreateLogger("System.Net.Http.HttpClient").IsEnabled(LogLevel.Warning));
+        Assert.IsFalse(logs.CreateLogger("Microsoft.EntityFrameworkCore.Database.Command").IsEnabled(LogLevel.Information));
+        Assert.IsFalse(logs.CreateLogger("OpenTelemetry.Exporter").IsEnabled(LogLevel.Error));
+    }
+
     [TestMethod]
     public async Task ReporterSendsItsOwnReadinessAndInstanceIdentity()
     {

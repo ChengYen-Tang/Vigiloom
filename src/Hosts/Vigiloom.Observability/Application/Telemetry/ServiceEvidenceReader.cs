@@ -1,4 +1,6 @@
+using System.Text;
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Proto.Common.V1;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain.Telemetry;
@@ -46,22 +48,22 @@ public sealed class ServiceEvidenceReader(IApplicationLogHistory remoteLogs,
             return new(original.Items.Select(ToEvidence).ToArray(), original.HasMore, original.Truncated) { Incomplete = incomplete };
         }
 
-        // Fetch only the legacy prefix that can contribute to this merged page.
-        List<ServiceLogEvidence> legacy = [];
-        bool legacyMore;
+        // Merge incident context with the central log prefix that can contribute to this page.
+        List<ServiceLogEvidence> central = [];
+        bool centralMore;
         bool truncated = false;
         for (int current = 1; ; current++)
         {
             TelemetryPage<TelemetryLog, TelemetryContext> previous =
                 await remoteLogs.LogsAsync(serviceId, from, to, current, traceBytes, token, instanceId);
-            legacy.AddRange(previous.Items.Select(ToEvidence));
-            legacyMore = previous.HasMore;
+            central.AddRange(previous.Items.Select(ToEvidence));
+            centralMore = previous.HasMore;
             truncated |= previous.Truncated;
-            if (legacy.Count >= take || !legacyMore || current == MaxLogPage) break;
+            if (central.Count >= take || !centralMore || current == MaxLogPage) break;
         }
-        ServiceLogEvidence[] items = archive.Concat(legacy).OrderByDescending(x => x.OccurredAt)
+        ServiceLogEvidence[] items = archive.Concat(central).OrderByDescending(x => x.OccurredAt)
             .Skip(skip).Take(LogPageSize).ToArray();
-        bool hasMore = archive.Count + legacy.Count > page * LogPageSize || legacyMore;
+        bool hasMore = archive.Count + central.Count > page * LogPageSize || centralMore;
         return new(items, hasMore && page < MaxLogPage, truncated || hasMore && page == MaxLogPage) { Incomplete = incomplete };
     }
 
@@ -93,8 +95,8 @@ public sealed class ServiceEvidenceReader(IApplicationLogHistory remoteLogs,
                 (DateTimeOffset, long, int) rank = (occurred, batch.RowId, ordinal);
                 if (newest.Count == take && newest.TryPeek(out _, out (DateTimeOffset, long, int) oldest) &&
                     rank.CompareTo(oldest) <= 0) continue;
-                (string body, bool shortened) = LogBodyFormatter.Format(log.Body);
-                ServiceLogEvidence item = new(occurred, receipt, received, observed, batch.InstanceId, log.SeverityText,
+                (string body, bool shortened) = FormatMessage(log);
+                ServiceLogEvidence item = new(occurred, receipt, received, observed, batch.InstanceId, Severity(log),
                     body, shortened, log.TraceId.IsEmpty ? null : Convert.ToHexStringLower(log.TraceId.Span),
                     log.SpanId.IsEmpty ? null : Convert.ToHexStringLower(log.SpanId.Span)) { ReceivedTimeApproximate = approximate };
                 if (newest.Count == take) newest.EnqueueDequeue(item, rank);
@@ -110,9 +112,31 @@ public sealed class ServiceEvidenceReader(IApplicationLogHistory remoteLogs,
     private static ServiceLogEvidence ToEvidence(TelemetryLog item)
     {
         OtlpLog log = OtlpLog.Parser.ParseFrom(item.Record);
-        (string text, bool truncated) = LogBodyFormatter.Format(log.Body);
+        (string text, bool truncated) = FormatMessage(log);
         return new(item.OccurredAt, item.ReceivedAt, item.UsedReceivedTime, item.UsedObservedTime, item.InstanceId,
-            log.SeverityText, text, truncated, item.TraceId, item.SpanId);
+            Severity(log), text, truncated, item.TraceId, item.SpanId);
+    }
+
+    private static string Severity(OtlpLog log) => string.IsNullOrWhiteSpace(log.SeverityText) &&
+        log.SeverityNumber != 0 ? log.SeverityNumber.ToString() : log.SeverityText;
+
+    private static (string Text, bool Truncated) FormatMessage(OtlpLog log)
+    {
+        (string body, bool truncated) = LogBodyFormatter.Format(log.Body);
+        if (!LogRetention.HasException(log)) return (body, truncated);
+        StringBuilder text = new();
+        if (log.Body is not null) text.Append(body);
+        foreach (KeyValue field in log.Attributes)
+        {
+            if (field.Key is not (LogRetention.CountKey or LogRetention.FirstKey) &&
+                !LogRetention.IsExceptionField(field)) continue;
+            (string value, bool shortened) = LogBodyFormatter.Format(field.Value);
+            if (text.Length + field.Key.Length + value.Length + 4 > 8192) return (text.ToString(), true);
+            if (text.Length > 0) text.AppendLine();
+            text.Append(field.Key).Append(" = ").Append(value);
+            truncated |= shortened;
+        }
+        return (text.Length == 0 ? log.EventName : text.ToString(), truncated);
     }
 
     /// <summary>Formats one retained OTLP log body with the same bounds as service evidence.</summary>

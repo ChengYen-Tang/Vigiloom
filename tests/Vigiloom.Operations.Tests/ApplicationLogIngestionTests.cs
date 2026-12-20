@@ -115,6 +115,9 @@ public sealed class ApplicationLogIngestionTests(TestContext context)
             ApplicationLogItem item = new(DateTimeOffset.UtcNow, false, false, null, null, [1]);
             ApplicationLogSubmission submission = new(source, service, null, [], [], "", "", [item]);
             ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
+            ApplicationLogScope scope = new(service, null, [], "", [item]);
+            ApplicationLogBatch mixed = new(source, [new([], "", [scope])]) { AdditionalRecordCount = 1 };
+            Assert.AreEqual(LogReceiptStatus.BatchTooLarge, (await ingestion.ReceiveGroupedAsync(mixed, token)).Status);
             Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveAsync(submission, token)).Status);
             await using (LogAdmissionDbContext db = new(quotaOptions))
                 await db.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(hour, 1, SYSDATETIMEOFFSET())", token);

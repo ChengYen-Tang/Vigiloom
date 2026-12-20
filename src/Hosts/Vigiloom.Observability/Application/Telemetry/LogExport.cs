@@ -67,7 +67,8 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         DateTimeOffset received = authorization.ReceivedAt;
         int accepted = 0;
         bool serviceNotAuthorized = false;
-        Dictionary<ResourceLogs, List<ApplicationLogScope>>? remoteGroups = new(ReferenceEqualityComparer.Instance);
+        Dictionary<ResourceLogs, List<ApplicationLogScope>> remoteGroups = new(ReferenceEqualityComparer.Instance);
+        int stored = 0;
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
         StabilityOptions? policy = authorization.Policy;
         foreach (Group group in groups)
@@ -82,33 +83,36 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }
-            if (diagnostics is not null)
+            accepted += group.Scope.LogRecords.Count;
+            (IReadOnlyList<ApplicationLogItem> items, ScopeLogs? recent) =
+                LogRetention.Split(group.Scope, received, diagnostics is not null);
+            if (recent is not null)
             {
                 ExportLogsServiceRequest payload = new()
                 {
                     ResourceLogs = { new ResourceLogs { Resource = group.Resource.Resource,
-                        SchemaUrl = group.Resource.SchemaUrl, ScopeLogs = { group.Scope } } }
+                        SchemaUrl = group.Resource.SchemaUrl, ScopeLogs = { recent } } }
                 };
                 buffered.Add((binding.ServiceId, new(DiagnosticSignal.Log, instance.InstanceId, payload.ToByteArray())));
-                accepted += group.Scope.LogRecords.Count;
-                continue;
             }
+            if (items.Count == 0) continue;
             if (!remoteGroups.TryGetValue(group.Resource, out List<ApplicationLogScope>? scopes))
                 remoteGroups.Add(group.Resource, scopes = []);
             scopes.Add(new ApplicationLogScope(binding.ServiceId, instance.InstanceId, group.Scope.Scope?.ToByteArray() ?? [],
-                group.Scope.SchemaUrl, group.Scope.LogRecords.Select(log => LogIngestion.ToItem(log, received)).ToArray()));
-            accepted += group.Scope.LogRecords.Count;
+                group.Scope.SchemaUrl, items));
+            stored += items.Count;
         }
         if (accepted > 0)
         {
             LogReceipt receipt;
-            if (diagnostics is not null)
+            if (stored == 0)
                 receipt = await delivery.ReserveAsync(new(authenticatedSourceId, accepted), token);
             else
             {
                 ApplicationLogResource[] resources = remoteGroups.Select(entry => new ApplicationLogResource(entry.Key.Resource.ToByteArray(),
                     entry.Key.SchemaUrl, entry.Value)).ToArray();
-                receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources), token);
+                receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources)
+                    { AdditionalRecordCount = accepted - stored }, token);
             }
             if (receipt.Status != LogReceiptStatus.Accepted)
                 return receipt.Status switch

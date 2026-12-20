@@ -38,12 +38,14 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         ApplicationLogSubmission[] submissions = batch.Resources.SelectMany(resource => resource.Scopes.Select(scope =>
             new ApplicationLogSubmission(batch.SourceId, scope.ServiceId, scope.InstanceId, resource.ResourcePayload,
                 scope.ScopePayload, resource.ResourceSchemaUrl, scope.ScopeSchemaUrl, scope.Items))).ToArray();
-        return ReceiveBatchAsync(submissions, token);
+        return ReceiveBatchAsync(submissions, token, batch.AdditionalRecordCount);
     }
 
-    public async Task<LogReceipt> ReceiveBatchAsync(IReadOnlyList<ApplicationLogSubmission> submissions, CancellationToken token)
+    public async Task<LogReceipt> ReceiveBatchAsync(IReadOnlyList<ApplicationLogSubmission> submissions, CancellationToken token,
+        int additionalRecordCount = 0)
     {
-        if (submissions is not { Count: > 0 and <= 256 } || submissions[0] is null) return new(LogReceiptStatus.Invalid);
+        if (submissions is not { Count: > 0 and <= 256 } || submissions[0] is null ||
+            additionalRecordCount is < 0 or >= 10000) return new(LogReceiptStatus.Invalid);
         Guid sourceId = submissions[0].SourceId;
         int count = 0;
         long bytes = 0;
@@ -58,7 +60,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
             if (resources.Add(submission.ResourcePayload)) bytes += submission.ResourcePayload.Length;
             bytes += submission.ScopePayload.Length;
             count += submission.Items.Count;
-            if (count > 10000) return new(LogReceiptStatus.BatchTooLarge);
+            if (count + additionalRecordCount > 10000) return new(LogReceiptStatus.BatchTooLarge);
             foreach (ApplicationLogItem? item in submission.Items)
             {
                 if (item is null || item.OccurredAt == default || item.OccurredAt.Offset != TimeSpan.Zero ||
@@ -94,7 +96,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
                 db.LogRecords.Add(log);
             }
         }
-        if (logs.Count == 0) return new(LogReceiptStatus.Accepted);
+        if (logs.Count == 0 && additionalRecordCount == 0) return new(LogReceiptStatus.Accepted);
         await db.SaveChangesAsync(token);
         IEnumerable<(EventTimelineEntry, long RowId)> entries = logs.Select(item => (new EventTimelineEntry("service-log", item.OccurredAt, item.ServiceId, "service",
             "應用程式日誌", item.TraceId is { Length: > 0 } ? $"Trace {Convert.ToHexStringLower(item.TraceId)}" :
@@ -102,7 +104,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         await timeline.AppendLocalAsync(entries, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         // Take the shared quota lock only when the transaction is ready to commit.
         LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Application, sourceId), logs.Count, token);
+            new(LogSourceKind.Application, sourceId), logs.Count + additionalRecordCount, token);
         if (admission.Status != LogAdmissionStatus.Accepted)
             return Receipt(admission);
         await transaction.CommitAsync(token);
