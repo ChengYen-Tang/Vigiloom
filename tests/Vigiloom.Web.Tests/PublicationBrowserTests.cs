@@ -51,18 +51,16 @@ public sealed class PublicationBrowserTests(TestContext context)
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Administrator_CanSelectTemplateAndRevokePublication() => PublicationTestSite.ExecuteAsync(async (factory, resources, token) =>
+    public Task Administrator_CanPreviewPublishAndRevokeDevice() => PublicationTestSite.ExecuteAsync(async (factory, resources, token) =>
     {
         factory.UseKestrel(0);
         factory.StartServer();
         DateTimeOffset now = DateTimeOffset.UtcNow;
         Device device = new("Router", "router.example", false, now);
-        PublicTemplate template = new("Network template", true, false, now);
         IDbContextFactory<ResourcesDbContext> contexts = resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
         await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
         {
             db.Devices.Add(device);
-            db.PublicTemplates.Add(template);
             await db.SaveChangesAsync(token);
         }
 
@@ -75,11 +73,9 @@ public sealed class PublicationBrowserTests(TestContext context)
         await OpenPublicationAsync(page, publicationUrl);
         await page.GotoAsync($"{deviceUrl}?tab=device&edit=true");
         ILocator editor = page.Locator("form.device-editor");
-        ILocator templateSelect = editor.Locator("select[name='Input.Template']");
-        Assert.IsFalse(await templateSelect.IsVisibleAsync());
+        await Assertions.Expect(editor.Locator("select[name='Input.Template']")).ToHaveCountAsync(0);
         await editor.Locator("#device-name").FillAsync("Router north");
         await editor.Locator(".device-visibility").SelectOptionAsync("public");
-        await templateSelect.SelectOptionAsync(template.Id.ToString("D"));
         await editor.GetByRole(AriaRole.Button, new() { Name = "預覽" }).ClickAsync();
         await editor.GetByText("Router north", new() { Exact = true }).WaitForAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(1);
@@ -89,7 +85,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         await Assertions.Expect(preview).ToHaveCountAsync(0);
         await editor.Locator("#device-name").FillAsync("Router north");
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).WaitForAsync();
-        Assert.AreEqual(template.Id.ToString("D"), await templateSelect.InputValueAsync());
+        await Assertions.Expect(editor.Locator(".device-visibility")).ToHaveValueAsync("public");
         await using (ResourcesDbContext pending = await contexts.CreateDbContextAsync(token))
             Assert.IsFalse(await pending.Devices.AnyAsync(x => x.IsPublic, token));
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
@@ -97,7 +93,7 @@ public sealed class PublicationBrowserTests(TestContext context)
 
         await page.GotoAsync(publicationUrl);
         Assert.IsTrue(await page.GetByLabel("公開", new() { Exact = true }).IsCheckedAsync());
-        Assert.AreEqual(template.Id.ToString("D"), await page.Locator("form.visibility-form select").InputValueAsync());
+        await Assertions.Expect(page.Locator("form.visibility-form select")).ToHaveCountAsync(0);
         await page.GetByLabel("公開", new() { Exact = true }).UncheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
         await page.WaitForURLAsync(deviceUrl);
@@ -106,7 +102,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         Device saved = await verify.Devices.SingleAsync(x => x.Id == device.Id, token);
         Assert.IsFalse(saved.IsPublic);
         Assert.AreEqual("Router north", saved.Name);
-        Assert.AreEqual(template.Id, saved.PublicTemplateId);
+        Assert.IsNull(saved.PublicSince);
     }, context.CancellationToken);
 
     private static async Task OpenPublicationAsync(IPage page, string url)

@@ -16,7 +16,6 @@ public static class DevicePublicationPeriod
         {
             await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
             await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-            if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return null;
             Device? row = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
             if (row is null || row.IsArchived || !row.IsPublic || row.PublicSince != Device.PendingPublicSince ||
                 !row.Version.AsSpan().SequenceEqual(publishedVersion)) return null;

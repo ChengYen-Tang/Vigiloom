@@ -1,8 +1,7 @@
 namespace Vigiloom.Contracts.Publishing;
 
 /// <summary>Internal policy and target needed to build public device status; never return directly to anonymous clients.</summary>
-public sealed record PublishedDevicePolicy(Guid Id, string Name, string Target, bool Enabled, bool ShowLatency, bool ShowObservedAt,
-    DateTimeOffset? PublicSince, int HistoryDays, DateTimeOffset? HistorySince, string Version, string? TemplateVersion);
+public sealed record PublishedDevicePolicy(Guid Id, string Name, string Target, bool Enabled, DateTimeOffset? PublicSince, string Version);
 
 /// <summary>Currently authorized public application fields and history boundary.</summary>
 public sealed record PublishedServicePolicy(Guid Id, string Name, string PolicyVersion, DateTimeOffset? PublicSince, string Version);

@@ -57,8 +57,6 @@ public sealed class DeviceChangeMessagingTests
                 builder.Services.AddScoped<ApplicationLifecycle>();
                 builder.Services.AddScoped<ApplicationCatalog>();
                 builder.Services.AddScoped<AgentAssignments>();
-                builder.Services.AddScoped<PublicTemplates>();
-                builder.Services.AddScoped<TemplateChanges>();
                 builder.Services.AddScoped<PublishedPolicies>();
                 builder.Services.AddScoped<PublicationSettingsManager>();
                 builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
@@ -226,42 +224,13 @@ public sealed class DeviceChangeMessagingTests
                     Assert.IsNotNull(await channel.BasicGetAsync(agentQueue, autoAck: true, cancellationToken: token));
                     Assert.IsNotNull(await channel.BasicGetAsync(auditQueue, autoAck: true, cancellationToken: token));
                     Guid actor = Guid.CreateVersion7();
-                    PublicationTemplateItem template;
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateOperationResult<PublicationTemplateItem> created = await scope.ServiceProvider.GetRequiredService<PublicTemplates>().CreateAsync(new CreatePublicationTemplate("Default", true, false, 3), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Success, created.Status);
-                        Assert.IsNotNull(created.Value);
-                        template = created.Value;
-                        Assert.IsTrue(template.HistoryReady);
-                    }
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        PublicTemplates templates = scope.ServiceProvider.GetRequiredService<PublicTemplates>();
-                        TemplateOperationResult<PublicationTemplateItem> result = await templates.SetDefaultAsync(template.Id, new SetDefaultPublicationTemplate(template.Version), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Success, result.Status);
-                        Assert.IsNotNull(result.Value);
-                        template = result.Value;
-                        Assert.IsTrue((await templates.GetAsync(null, true, token))?.IsDefault);
-                    }
-                    using (CancellationTokenSource auditTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
-                    {
-                        auditTimeout.CancelAfter(TimeSpan.FromSeconds(20));
-                        for (int i = 0; i < 2; i++)
-                        {
-                            TestWorkMessage? message;
-                            while ((message = await channel.BasicGetAsync(auditQueue, autoAck: true, cancellationToken: auditTimeout.Token)) is null)
-                                await Task.Delay(100, auditTimeout.Token);
-                            Assert.Contains(template.Id.ToString("D"), System.Text.Encoding.UTF8.GetString(message.Body.Span));
-                        }
-                    }
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
                         PublicationSettingsManager settings = scope.ServiceProvider.GetRequiredService<PublicationSettingsManager>();
                         PublicationSettings? current = await settings.GetAsync(PublicationResourceKind.Device, id, token);
                         Assert.IsNotNull(current);
                         PublicationSaveResult result = await settings.SetAsync(PublicationResourceKind.Device, id,
-                            new PublicationChange(true, PublicationPolicy.TemplateVersion, current.Version, template.Id, template.Version), actor, token);
+                            new PublicationChange(true, PublicationPolicy.BaselineVersion, current.Version), actor, token);
                         Assert.AreEqual(PublicationSaveStatus.Updated, result.Status);
                     }
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
@@ -279,62 +248,10 @@ public sealed class DeviceChangeMessagingTests
                         Assert.AreEqual("Host", publicDevice?.Name);
                         Assert.AreEqual("host.example", publicDevice?.Target);
                         Assert.IsTrue(publicDevice?.Enabled);
-                        Assert.IsTrue(publicDevice?.ShowLatency);
-                        Assert.IsFalse(publicDevice?.ShowObservedAt);
                         Assert.IsNotNull(publicDevice?.PublicSince);
                         PublicPage<PublishedDevicePolicy> publishedDevices = await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DevicesAsync("Host", 1, null, token);
                         Assert.AreEqual(id, publishedDevices.Items.Single().Id);
                         Assert.IsEmpty((await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DevicesAsync("missing", 1, null, token)).Items);
-                    }
-                    PublicationTemplateUpdatePreview updatePreview;
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateOperationResult<PublicationTemplateUpdatePreview> preview = await scope.ServiceProvider.GetRequiredService<TemplateChanges>()
-                            .PreviewUpdateAsync(template.Id, new PublicationTemplateUpdate("Updated", true, true, 3), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Success, preview.Status);
-                        Assert.IsNotNull(preview.Value);
-                        updatePreview = preview.Value;
-                        Assert.AreEqual(1, updatePreview.Impact.Count);
-                    }
-                    await using (ResourcesDbContext db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-                    {
-                        Device device = await db.Devices.SingleAsync(d => d.Id == id, token);
-                        device.Rename("Updated host", DateTimeOffset.UtcNow);
-                        await db.SaveChangesAsync(token);
-                    }
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateChanges changes = scope.ServiceProvider.GetRequiredService<TemplateChanges>();
-                        TemplateOperationResult<PublicationTemplateItem> stale = await changes.ConfirmUpdateAsync(template.Id, new ConfirmPublicationTemplateUpdate(updatePreview.Confirmation), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Conflict, stale.Status);
-                        TemplateOperationResult<PublicationTemplateUpdatePreview> refreshed = await changes.PreviewUpdateAsync(template.Id, new PublicationTemplateUpdate("Updated", true, true, 3), actor, token);
-                        Assert.IsNotNull(refreshed.Value);
-                        updatePreview = refreshed.Value;
-                    }
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateOperationResult<PublicationTemplateItem> updated = await scope.ServiceProvider.GetRequiredService<TemplateChanges>()
-                            .ConfirmUpdateAsync(template.Id, new ConfirmPublicationTemplateUpdate(updatePreview.Confirmation), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Success, updated.Status);
-                        Assert.AreEqual("Updated", updated.Value?.Name);
-                    }
-                    PublicationTemplateRetirementPreview retirePreview;
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateOperationResult<PublicationTemplateRetirementPreview> preview = await scope.ServiceProvider.GetRequiredService<TemplateChanges>()
-                            .PreviewRetireAsync(template.Id, new PublicationTemplateRetirement(null, null), actor, token);
-                        Assert.AreEqual(TemplateOperationStatus.Success, preview.Status);
-                        Assert.IsNotNull(preview.Value);
-                        retirePreview = preview.Value;
-                        Assert.AreEqual(1, retirePreview.Impact.PublicCount);
-                    }
-                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
-                    {
-                        TemplateChanges changes = scope.ServiceProvider.GetRequiredService<TemplateChanges>();
-                        Assert.AreEqual(TemplateOperationStatus.Success,
-                            await changes.ConfirmRetireAsync(template.Id, new ConfirmPublicationTemplateRetirement(retirePreview.Confirmation), actor, token));
-                        Assert.AreEqual(TemplateOperationStatus.NotFound, (await changes.ImpactAsync(template.Id, 1, token)).Status);
-                        Assert.IsNull(await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DeviceAsync(id, token));
                     }
                     Group publicGroup = new("Internal group", DateTimeOffset.UtcNow);
                     await using (ResourcesDbContext db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))

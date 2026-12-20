@@ -461,8 +461,10 @@ public sealed class InternalApiTests
                 Assert.AreEqual(HttpStatusCode.OK, readerCookie.StatusCode);
                 using HttpResponseMessage deniedAgentManagement = await cookieClient.GetAsync($"/api/v1/agent-management/devices/{active.Id:D}", token);
                 Assert.AreEqual(HttpStatusCode.Forbidden, deniedAgentManagement.StatusCode);
-                using HttpResponseMessage deniedTemplates = await cookieClient.GetAsync("/api/v1/admin/publications/templates", token);
-                Assert.AreEqual(HttpStatusCode.Forbidden, deniedTemplates.StatusCode);
+                using HttpResponseMessage removedTemplates = await cookieClient.GetAsync("/api/v1/admin/publications/templates", token);
+                Assert.AreEqual(HttpStatusCode.NotFound, removedTemplates.StatusCode);
+                using HttpResponseMessage deniedPublication = await cookieClient.GetAsync($"/api/v1/admin/publications/devices/{active.Id:D}", token);
+                Assert.AreEqual(HttpStatusCode.Forbidden, deniedPublication.StatusCode);
                 identityHandler.Revoked = true;
                 using HttpResponseMessage revokedCookie = await cookieClient.GetAsync("/api/v1/devices/", token);
                 Assert.AreEqual(HttpStatusCode.Unauthorized, revokedCookie.StatusCode);

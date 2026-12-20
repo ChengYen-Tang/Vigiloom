@@ -10,66 +10,6 @@ internal static class PublicationEndpoints
     public static void MapPublicationEndpoints(this WebApplication app)
     {
         RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
-        admin.MapPost("/templates", async (CreatePublicationTemplate input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteResult(await remote.CreateAsync(input, actor, token)), allowApiCredential: false);
-        }).Produces<PublicationTemplateItem>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(409)
-            .WithSummary("Create a publication template");
-        admin.MapPut("/templates/{id:guid}/default", async (Guid id, SetDefaultPublicationTemplate input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteResult(await remote.SetDefaultAsync(id, input, actor, token)), allowApiCredential: false);
-        }).Produces<PublicationTemplateItem>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Select the default publication template");
-        admin.MapGet("/templates", async (int? page, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return page is < 1 or > (int.MaxValue / 50) ? Results.BadRequest() : Results.Ok(await remote.TemplatesAsync(page ?? 1, token));
-        }).Produces<PublicationTemplatePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
-            .WithSummary("List publication templates");
-        admin.MapGet("/templates/default", async (RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await remote.DefaultAsync(token) is { } item ? Results.Ok(item) : Results.NotFound();
-        }).Produces<PublicationTemplateItem>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
-            .WithSummary("Get the current default publication template");
-        admin.MapGet("/templates/{id:guid}", async (Guid id, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await remote.TemplateAsync(id, token) is { } item ? Results.Ok(item) : Results.NotFound();
-        }).Produces<PublicationTemplateItem>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
-            .WithSummary("Get a publication template");
-        admin.MapPost("/templates/{id:guid}/update-preview", async (Guid id, PublicationTemplateUpdate input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteResult(await remote.PreviewUpdateAsync(id, input, actor, token)), allowApiCredential: false);
-        }).Produces<PublicationTemplateUpdatePreview>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Preview a publication template update");
-        admin.MapPut("/templates/{id:guid}", async (Guid id, ConfirmPublicationTemplateUpdate input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteResult(await remote.ConfirmUpdateAsync(id, input, actor, token)), allowApiCredential: false);
-        }).Produces<PublicationTemplateItem>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Confirm a publication template update");
-        admin.MapPost("/templates/{id:guid}/retirement-preview", async (Guid id, PublicationTemplateRetirement input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteResult(await remote.PreviewRetireAsync(id, input, actor, token)), allowApiCredential: false);
-        }).Produces<PublicationTemplateRetirementPreview>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Preview retirement of a publication template");
-        admin.MapPost("/templates/{id:guid}/retire", async (Guid id, ConfirmPublicationTemplateRetirement input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return await ApiMutation.ExecuteAsync(context, async actor => RemoteStatus((await remote.ConfirmRetireAsync(id, input, actor, token)).Status), allowApiCredential: false);
-        }).Produces(204).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Confirm retirement of a publication template");
-        admin.MapGet("/templates/{id:guid}/impact", async (Guid id, int? page, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return page is < 1 or > 42949672 ? Results.BadRequest() : RemoteResult(await remote.ImpactAsync(id, page ?? 1, token));
-        }).Produces<PublicationImpact>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
-            .WithSummary("Preview devices assigned to a publication template");
         admin.MapGet("/{kind}/{id:guid}", async (string kind, Guid id, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -204,18 +144,6 @@ internal static class PublicationEndpoints
         catch (Exception exception) when (exception is TimeoutException or InvalidOperationException)
         { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
     }
-
-    private static IResult RemoteResult<T>(TemplateOperationResult<T> result) => result.Status switch
-    {
-        TemplateOperationStatus.Success => Results.Ok(result.Value), TemplateOperationStatus.NotFound => Results.NotFound(),
-        TemplateOperationStatus.Invalid => Results.BadRequest(), _ => Results.Conflict()
-    };
-
-    private static IResult RemoteStatus(TemplateOperationStatus status) => status switch
-    {
-        TemplateOperationStatus.Success => Results.NoContent(), TemplateOperationStatus.NotFound => Results.NotFound(),
-        TemplateOperationStatus.Invalid => Results.BadRequest(), _ => Results.Conflict()
-    };
 
     internal static bool TryKind(string text, out PublicationResourceKind kind)
     {

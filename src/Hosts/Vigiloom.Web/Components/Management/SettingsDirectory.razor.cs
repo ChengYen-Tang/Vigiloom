@@ -105,7 +105,6 @@ public partial class SettingsDirectory
             (T("操作稽核", "操作审计", "Audit log"), "/settings/audit")]),
         new("/services", T("資源與對外展示", "资源与对外展示", "Resources and publication"), [
             (T("群組與成員", "群组与成员", "Groups and members"), "/groups"),
-            (T("公開範本與預覽", "公开模板与预览", "Public templates and preview"), "/settings/publication"),
             (DeviceList.ArchiveTitle, "/devices/archived")]),
         new("account", T("帳號與接入", "账号与接入", "Accounts and access"), [
             (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),

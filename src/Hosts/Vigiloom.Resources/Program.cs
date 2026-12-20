@@ -108,8 +108,6 @@ builder.Services.AddHttpClient<IHostAgentVersion, HostAgentVersion>().ConfigureP
 builder.Services.AddScoped<AgentAssignments>();
 builder.Services.AddScoped<AgentPackageAccess>();
 builder.Services.AddScoped<AgentRegistration>();
-builder.Services.AddScoped<PublicTemplates>();
-builder.Services.AddScoped<TemplateChanges>();
 builder.Services.AddScoped<PublishedPolicies>();
 builder.Services.AddScoped<PublicationSettingsManager>();
 builder.Services.AddHttpClient<GitHubAgentReleases>(client =>
@@ -226,7 +224,7 @@ app.MapDeviceManagement();
 app.MapGroupManagement();
 app.MapAgentEnrollment();
 app.MapAgentManagement();
-app.MapPublicTemplateManagement();
+app.MapPublicationManagement();
 app.Run();
 
 public partial class Program;

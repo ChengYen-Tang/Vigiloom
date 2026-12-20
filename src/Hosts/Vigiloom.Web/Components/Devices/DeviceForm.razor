@@ -73,16 +73,7 @@
                         <option value="public">Public · @T("公開", "公开", "Public")</option>
                     </InputSelect>
                 </label>
-                <div class="device-template actions">
-                    <label>@T("公開範本", "公开模板", "Public template")
-                        <InputSelect @bind-Value="Input.Template">
-                            <option value="">@T("基本狀態", "基本状态", "Basic status")</option>
-                            @foreach (PublicationTemplateItem item in templates)
-                            {
-                                <option @key="item.Id" value="@item.Id">@item.Name</option>
-                            }
-                        </InputSelect>
-                    </label>
+                <div class="device-preview-action actions">
                     <button class="button" type="submit" name="preview" value="yes">@T("預覽", "预览", "Preview")</button>
                 </div>
             }
@@ -90,16 +81,11 @@
             {
                 <section class="device-preview" tabindex="-1" data-device-preview aria-labelledby="preview-title">
                     <h2 id="preview-title">@T("匿名畫面預覽", "匿名画面预览", "Anonymous preview")</h2>
-                    <small>@(SelectedTemplate?.Name ?? T("基本狀態", "基本状态", "Basic status"))</small>
                     <div class="heading"><strong>@Input.Name</strong>
                         <span>@(preview.State switch { "Operational" => T("可達", "可达", "Reachable"), "Unavailable" => T("離線", "离线", "Offline"), _ => T("未知", "未知", "Unknown") })</span>
                     </div>
-                    @if (SelectedTemplate?.ShowLatency != false) { <span>@ConsoleText.Number(preview.LatencyMilliseconds, "ms")</span> }
-                    @if (SelectedTemplate?.ShowObservedAt != false) { <small>@ConsoleText.Time(preview.ObservedAt) UTC</small> }
-                    @if (SelectedTemplate is { HistoryDays: > 0 } history)
-                    {
-                        <small>@T($"公開歷史上限：{history.HistoryDays} 天", $"公开历史上限：{history.HistoryDays} 天", $"Public history limit: {history.HistoryDays} days")</small>
-                    }
+                    <span>@ConsoleText.Number(preview.LatencyMilliseconds, "ms")</span>
+                    <small>@ConsoleText.Time(preview.ObservedAt) UTC</small>
                 </section>
             }
             @if (confirm)
@@ -119,8 +105,6 @@
     [SupplyParameterFromForm(FormName = "device-form")] private Values? Input { get; set; }
     private PublicationSettings? publication;
     private PublicationPreview? preview;
-    private readonly List<PublicationTemplateItem> templates = [];
-    private PublicationTemplateItem? SelectedTemplate => templates.FirstOrDefault(item => item.Id == Input?.Template);
     private DeviceDetails? device;
     private string? adapterError;
     private DeviceGroupOption[] options = [];
@@ -152,23 +136,13 @@
             TargetMode = device?.Follow is null ? "manual" : "adapters",
             AdapterIds = device?.Follow?.AdapterIds, IncludeIPv6 = device?.Follow?.IncludeIPv6 ?? false,
             Visibility = publication?.Public == true ? "public" : "private",
-            Template = publication?.Public == true ? publication.TemplateId : templates.FirstOrDefault(item => item.IsDefault)?.Id,
             Enabled = device?.Enabled ?? true, Version = device?.Version,
             Selected = options.Where(option => option.IsMember || device is null && option.Id == Group).Select(option => option.Id).ToArray()
         };
     }
 
-    private async Task ReadPublicationAsync(Guid deviceId, CancellationToken token)
-    {
+    private async Task ReadPublicationAsync(Guid deviceId, CancellationToken token) =>
         publication = await Publications.GetAsync("devices", deviceId, token);
-        if (publication is null) return;
-        for (int page = 1; ; page++)
-        {
-            PublicationTemplatePage result = await Publications.TemplatesAsync(page, token);
-            templates.AddRange(result.Items);
-            if (!result.HasMore || result.Items.Count == 0) break;
-        }
-    }
 
     private async Task SaveAsync()
     {
@@ -197,10 +171,9 @@
             }
         }
         bool makePublic = Input.Visibility == "public";
-        PublicationTemplateItem? template = makePublic ? SelectedTemplate : null;
-        if (makePublic && (publication is null || Input.Template.HasValue && template is null))
+        if (makePublic && publication is null)
         {
-            error = T("請重新選擇公開範本", "请重新选择公开模板", "Select a public template again");
+            error = T("無法讀取公開設定，請重新載入", "无法读取公开设置，请重新加载", "Reload to read visibility settings");
             return;
         }
         if ((await HttpContext.Request.ReadFormAsync(token)).TryGetValue("preview", out Microsoft.Extensions.Primitives.StringValues action))
@@ -211,9 +184,8 @@
                     : new("Unknown", null);
             return;
         }
-        PublicationChange? visibility = publication is null || publication.Public == makePublic && (!makePublic || publication.TemplateId == template?.Id)
-            ? null : new(makePublic, !makePublic ? null : template is null ? PublicationPolicy.BaselineVersion : PublicationPolicy.TemplateVersion,
-                Input.Version, template?.Id, template?.Version);
+        PublicationChange? visibility = publication is null || publication.Public == makePublic
+            ? null : new(makePublic, makePublic ? PublicationPolicy.BaselineVersion : null, Input.Version);
         string[] other = (Input.Targets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         string[] targets = [Input.Target.Trim(), .. other];
         bool changed = Input.AdapterIds is not { Length: > 0 } && (device is null || device.Follow is not null ||
@@ -255,7 +227,6 @@
         public bool IncludeIPv6 { get; set; }
         public Guid[]? Selected { get; set; }
         public string Visibility { get; set; } = "private";
-        public Guid? Template { get; set; }
         public bool Confirmed { get; set; }
     }
 }

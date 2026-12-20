@@ -14,8 +14,7 @@ public sealed class PublicStatusClientTests(TestContext context)
         Guid id = Guid.CreateVersion7();
         bool visible = false;
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        PublishedDevicePolicy policy = new(id, "Public network", "private.example", true, true, true,
-            now, 0, null, "version", "template");
+        PublishedDevicePolicy policy = new(id, "Public network", "private.example", true, now, "version");
         using HttpClient resources = new(new Handler(_ => visible ? Json(policy) : new(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://resources/") };
         using HttpClient network = new(new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/history", StringComparison.Ordinal)
             ? new(HttpStatusCode.NotFound) : Json(new PublicDevice(id, "Public network", "Operational", 2, now)))) { BaseAddress = new Uri("http://network/") };

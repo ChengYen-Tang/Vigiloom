@@ -17,7 +17,7 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219103701_AdapterPing";
+    public override string LastMigrationId => "20261220071222_RemoveDevicePublicationTemplates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -453,9 +453,6 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("PublicSince")
                     .HasColumnType("datetimeoffset");
 
-                b.Property<Guid?>("PublicTemplateId")
-                    .HasColumnType("uniqueidentifier");
-
                 PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
@@ -474,9 +471,6 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                 KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
-
-                b.HasIndex("PublicTemplateId")
-                    .HasFilter("[PublicTemplateId] IS NOT NULL");
 
                 IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
@@ -615,78 +609,6 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Groups", "resources", t =>
                     {
                         t.HasCheckConstraint("CK_Groups_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
-                    });
-            });
-
-        modelBuilder.Entity("Vigiloom.Resources.Domain.PublicTemplate", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<int>("HistoryDays")
-                    .HasColumnType("int");
-
-                b.Property<DateTimeOffset?>("HistorySince")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<bool>("IsDefault")
-                    .HasColumnType("bit");
-
-                b.Property<bool>("IsRetired")
-                    .HasColumnType("bit");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(256)
-                    .HasColumnType("nvarchar(256)")
-                    .UseCollation("Latin1_General_100_CI_AS_SC");
-
-                PropertyBuilder<long> rowId = b.Property<long>("RowId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint");
-
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
-
-                b.Property<bool>("ShowLatency")
-                    .HasColumnType("bit");
-
-                b.Property<bool>("ShowObservedAt")
-                    .HasColumnType("bit");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<byte[]>("Version")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("rowversion");
-
-                KeyBuilder key = b.HasKey("Id");
-
-                SqlServerKeyBuilderExtensions.IsClustered(key, false);
-
-                b.HasIndex("IsDefault")
-                    .IsUnique()
-                    .HasFilter("[IsDefault] = 1");
-
-                b.HasIndex("Name")
-                    .IsUnique()
-                    .HasFilter("[IsRetired] = 0");
-
-                IndexBuilder index = b.HasIndex("RowId")
-                    .IsUnique();
-
-                SqlServerIndexBuilderExtensions.IsClustered(index);
-
-                b.ToTable("PublicTemplates", "resources", t =>
-                    {
-                        t.HasCheckConstraint("CK_PublicTemplates_DefaultActive", "[IsDefault] = 0 OR [IsRetired] = 0");
-
-                        t.HasCheckConstraint("CK_PublicTemplates_HistoryPeriod", "([HistoryDays] = 0 AND [HistorySince] IS NULL) OR ([HistoryDays] BETWEEN 1 AND 7 AND [HistorySince] IS NOT NULL)");
                     });
             });
 

@@ -134,8 +134,7 @@ public sealed class NetworkHostTests(TestContext context)
         DateTimeOffset now = DateTimeOffset.UtcNow;
         TimeSpan bucket = TimeSpan.FromMinutes(5);
         DateTimeOffset allowedBucket = now.AddTicks(-(now.UtcTicks % bucket.Ticks)).AddMinutes(-10);
-        DateTimeOffset publishedSince = allowedBucket.AddMinutes(-12);
-        DateTimeOffset historySince = allowedBucket.AddMinutes(-2);
+        DateTimeOffset publishedSince = allowedBucket.AddMinutes(-2);
         WebApplicationBuilder resourceBuilder = WebApplication.CreateSlimBuilder();
         resourceBuilder.WebHost.UseUrls("http://127.0.0.1:0");
         await using WebApplication resources = resourceBuilder.Build();
@@ -146,8 +145,8 @@ public sealed class NetworkHostTests(TestContext context)
         {
             int read = Interlocked.Increment(ref policyReads);
             if (withdrawDuringRead && read == 2) published = false;
-            return deviceId == id && published ? Results.Ok(new PublishedDevicePolicy(id, "Public Example", "example.org", true, false, false,
-                publishedSince, narrowDuringRead && read == 2 ? 0 : 1, historySince, Convert.ToBase64String(version), "template")) : Results.NotFound();
+            return deviceId == id && published ? Results.Ok(new PublishedDevicePolicy(id, "Public Example", "example.org", true,
+                narrowDuringRead && read == 2 ? allowedBucket.AddMinutes(5) : publishedSince, Convert.ToBase64String(version))) : Results.NotFound();
         });
         await resources.StartAsync(token);
         string resourceAddress = resources.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -155,7 +154,7 @@ public sealed class NetworkHostTests(TestContext context)
         {
             db.PingTargets.Add(new PingTargetState { DeviceId = id, Target = "example.org", DeviceVersion = version,
                 Enabled = true, Successes = 1, DueAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
-            foreach (DateTimeOffset start in new[] { allowedBucket.AddMinutes(-5), allowedBucket })
+            foreach (DateTimeOffset start in new[] { allowedBucket.AddDays(-7), allowedBucket.AddDays(-6), allowedBucket.AddMinutes(-5), allowedBucket })
             {
                 PingRollup rollup = new(id, "example.org", "central", start);
                 rollup.Add(new PingSample(id, "example.org", null, "central", 1, start, start, PingOutcome.Success, 3));
@@ -320,8 +319,8 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.IsNotNull(result);
             Assert.AreEqual("Public Example", result.Name);
             Assert.IsTrue(result.HasPublicHistory);
-            Assert.IsNull(result.LatencyMilliseconds);
-            Assert.IsNull(result.ObservedAt);
+            Assert.AreEqual(1d, result.LatencyMilliseconds);
+            Assert.IsNotNull(result.ObservedAt);
         }
         string from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(-1).ToString("O"));
         string to = Uri.EscapeDataString(allowedBucket.AddMinutes(5).ToString("O"));
@@ -332,20 +331,23 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.IsNotNull(history);
             Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history.Points).From);
         }
-        publishedSince = allowedBucket.AddMinutes(-2);
-        historySince = allowedBucket.AddMinutes(-12);
-        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
-        {
-            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
-            Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history!.Points).From);
-        }
         string laterFrom = Uri.EscapeDataString(allowedBucket.AddMinutes(1).ToString("O"));
         using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={laterFrom}&to={to}", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.IsEmpty((await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token))!.Points);
         }
+        publishedSince = allowedBucket.AddDays(-10);
+        string past = Uri.EscapeDataString(allowedBucket.AddDays(-8).ToString("O"));
+        string until = Uri.EscapeDataString(allowedBucket.AddDays(-5).ToString("O"));
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={past}&to={until}", token))
+        {
+            response.EnsureSuccessStatusCode();
+            PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
+            Assert.IsNotNull(history);
+            Assert.AreEqual(allowedBucket.AddDays(-6), Assert.ContainsSingle(history.Points).From);
+        }
+        publishedSince = allowedBucket.AddMinutes(-2);
         narrowDuringRead = true;
         policyReads = 0;
         using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))

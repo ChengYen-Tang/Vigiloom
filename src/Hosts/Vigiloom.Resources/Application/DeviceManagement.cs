@@ -173,7 +173,6 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
@@ -208,7 +207,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (input.Publication is { } publication)
         {
             if (work is null) return new(DeviceResultStatus.Conflict);
-            PublicationSettingsManager.DeviceEdit edit = await PublicationSettingsManager.ApplyDeviceAsync(db, device, publication, actor, now, token);
+            PublicationSettingsManager.DeviceEdit edit = PublicationSettingsManager.ApplyDevice(device, publication, actor, now);
             if (edit.Status == PublicationSaveStatus.Invalid) return new(DeviceResultStatus.Invalid,
                 Errors: new Dictionary<string, string[]> { ["public"] = ["公開設定或設備名稱無效。"] });
             if (edit.Status != PublicationSaveStatus.Updated) return new(DeviceResultStatus.Conflict);
@@ -266,7 +265,6 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (!TryVersion(expectedVersion, out byte[]? version)) return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["version"] = ["請重新整理後再試。"] });
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived == archive) return new(DeviceResultStatus.Conflict);
@@ -301,7 +299,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Validation? result = new();
         result.Name = input.Name?.Trim() ?? "";
         if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(result.Name, out _)))
-            result.Errors["public"] = ["請確認設備名稱與公開範本，公開的設備名稱不能包含 IP 位址或控制字元。"];
+            result.Errors["public"] = ["請確認設備公開設定，公開的設備名稱不能包含 IP 位址或控制字元。"];
         if (result.Name.Length is 0 or > 256) result.Errors["name"] = ["請輸入 1 至 256 個字元的設備名稱。"];
         if (!TargetAddress.TryNormalize(input.Address, out string? address)) result.Errors["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"];
         result.Address = address;

@@ -29,31 +29,6 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
         return await history.ReadAsync(id, from, to, token);
     }
 
-    public async Task<PublicationTemplatePage> TemplatesAsync(int page, CancellationToken token)
-    { await ActorAsync(token); return await remote.TemplatesAsync(page, token); }
-    public async Task<PublicationTemplateItem?> TemplateAsync(Guid id, CancellationToken token)
-    { await ActorAsync(token); return await remote.TemplateAsync(id, token); }
-    public async Task<PublicationTemplateItem?> DefaultTemplateAsync(CancellationToken token)
-    { await ActorAsync(token); return await remote.DefaultAsync(token); }
-    public async Task<TemplateOperationResult<PublicationImpact>> TemplateImpactAsync(Guid id, int page, CancellationToken token)
-    {
-        await ActorAsync(token);
-        return await remote.ImpactAsync(id, page, token);
-    }
-
-    public async Task<TemplateOperationResult<PublicationTemplateItem>> CreateTemplateAsync(CreatePublicationTemplate input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.CreateAsync(input, actor, token); }
-    public async Task<TemplateOperationResult<PublicationTemplateItem>> SetDefaultTemplateAsync(Guid id, SetDefaultPublicationTemplate input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.SetDefaultAsync(id, input, actor, token); }
-    public async Task<TemplateOperationResult<PublicationTemplateUpdatePreview>> PreviewTemplateUpdateAsync(Guid id, PublicationTemplateUpdate input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.PreviewUpdateAsync(id, input, actor, token); }
-    public async Task<TemplateOperationResult<PublicationTemplateItem>> ConfirmTemplateUpdateAsync(Guid id, ConfirmPublicationTemplateUpdate input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.ConfirmUpdateAsync(id, input, actor, token); }
-    public async Task<TemplateOperationResult<PublicationTemplateRetirementPreview>> PreviewTemplateRetirementAsync(Guid id, PublicationTemplateRetirement input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.PreviewRetireAsync(id, input, actor, token); }
-    public async Task<TemplateOperationResult<bool>> ConfirmTemplateRetirementAsync(Guid id, ConfirmPublicationTemplateRetirement input, CancellationToken token)
-    { Guid actor = await ActorAsync(token); return await remote.ConfirmRetireAsync(id, input, actor, token); }
-
     public async Task<PublicationSaveResult> SaveAsync(string kind, Guid id, PublicationChange change, CancellationToken token)
     {
         Guid actor = await ActorAsync(token);

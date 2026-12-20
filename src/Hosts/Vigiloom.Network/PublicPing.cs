@@ -17,7 +17,7 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
         if (policy is null) return null;
         DevicePingStatus? status = policy.Enabled ? await ping.GetStatusAsync(id, [policy.Target], policy.Version, token) : null;
         if (policy != await PolicyAsync(id, token)) return null;
-        if (status is null) return new(id, policy.Name, "Unknown", null, null, HasPublicHistory(policy));
+        if (status is null) return new(id, policy.Name, "Unknown", null, null, policy.PublicSince.HasValue);
         PingTargetStatus? target = status.Targets[0];
         string state = target.State switch { Reachability.Reachable => "Operational", Reachability.Unreachable => "Unavailable", _ => "Unknown" };
         string? reason = target switch
@@ -27,34 +27,25 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
             _ => null
         };
         double? latency = target.State == Reachability.Reachable && target.LastOutcome == PingOutcome.Success && !target.Stale ? target.LatencyMilliseconds : null;
-        return new(id, policy.Name, state, policy.ShowLatency ? latency : null, policy.ShowObservedAt ? target.MeasuredAt : null, HasPublicHistory(policy), reason);
+        return new(id, policy.Name, state, latency, target.MeasuredAt, policy.PublicSince.HasValue, reason);
     }
-
-    private static bool HasPublicHistory(PublishedDevicePolicy policy) =>
-        policy.PublicSince.HasValue && policy.HistorySince.HasValue && policy.HistoryDays is >= 1 and <= 7;
 
     public async Task<PublicDeviceHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
-    {
-        PublishedDevicePolicy? policy = await PolicyAsync(id, token);
-        if (policy is null || !HasPublicHistory(policy)) return null;
-        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        DateTimeOffset start = new[] { from, policy.PublicSince!.Value, policy.HistorySince!.Value, now.AddDays(-policy.HistoryDays) }.Max();
-        DateTimeOffset end = to < now ? to : now;
-        PublicDeviceHistoryPoint[] points = await ReadBucketsAsync(db, id, policy.Target, start, end, token);
-        return policy == await PolicyAsync(id, token) ? new(points, now) : null;
-    }
-
-    public async Task<PublicDeviceHistory?> PreviewAsync(Guid id, CancellationToken token)
     {
         PublishedDevicePolicy? policy = await PolicyAsync(id, token);
         if (policy?.PublicSince is not { } since) return null;
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        DateTimeOffset start = since > now.AddDays(-7) ? since : now.AddDays(-7);
-        PublicDeviceHistoryPoint[] points = await ReadBucketsAsync(db, id, policy.Target, start, now, token);
+        DateTimeOffset earliest = now.AddDays(-7);
+        DateTimeOffset start = since > earliest ? since : earliest;
+        if (from > start) start = from;
+        DateTimeOffset end = to < now ? to : now;
+        PublicDeviceHistoryPoint[] points = await ReadBucketsAsync(db, id, policy.Target, start, end, token);
         return policy == await PolicyAsync(id, token) ? new(points, now) : null;
     }
+
+    public Task<PublicDeviceHistory?> PreviewAsync(Guid id, CancellationToken token) =>
+        HistoryAsync(id, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, token);
 
     private static async Task<PublicDeviceHistoryPoint[]> ReadBucketsAsync(NetworkDbContext db, Guid id, string target,
         DateTimeOffset start, DateTimeOffset end, CancellationToken token)

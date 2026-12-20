@@ -411,7 +411,6 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: var(--f
 }
 .settings-editor .form-grid + form { border-top: 1px solid var(--border); padding-top: 12px; }
 .validation-message { color: var(--bad); }
-.visibility-form:not(:has(.public-toggle:checked)) .public-fields { display: none; }
 
 .account-content { display: grid; justify-items: center; padding: clamp(32px, 12vh, 132px) 16px 24px; }
 .account-content .card { gap: 22px; width: min(100%, 440px); padding: 28px; }
@@ -784,8 +783,7 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
 .adapter-ips { display:block; font-variant-numeric:tabular-nums }
 .target-mode:has([value="adapters"]:checked) ~ .manual-target,
 .target-mode:has([value="manual"]:checked) ~ .adapter-field { display: none; }
-.device-editor:not(:has(.device-visibility option[value="public"]:checked)) .device-template { display:none }
-.device-template label { flex:1 }
+.device-editor:not(:has(.device-visibility option[value="public"]:checked)) .device-preview-action { display:none }
 .device-preview { display: grid; gap: 8px; padding: 14px; border-radius: var(--field-radius); background: var(--rail); }
 .device-preview h2 { font-size: 1rem; }
 .inventory-records { max-height: 55dvh; scrollbar-gutter: stable; }
