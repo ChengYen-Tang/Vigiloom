@@ -15,7 +15,7 @@
         <h1>@Title</h1>
         <div class="actions page-tools">
             <MonitoringFilters Path="/services" Group="Group" />
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(add: true)">@T("加入應用服務", "加入应用服务", "Add application")</a></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(Number, add: true)">@T("加入應用服務", "加入应用服务", "Add application")</a></AuthorizeView>
         </div>
     </div>
     <nav class="tabs" aria-label="@Title">
@@ -125,7 +125,7 @@
                                                 }
                                                 else
                                                 {
-                                                    <a class="button" href="@Link(Page, edit: service.Id)">@T("編輯", "编辑", "Edit")</a>
+                                                    <a class="button" aria-haspopup="dialog" href="@Link(Number, edit: service.Id)">@T("健康檢查", "健康检查", "Health checks")</a>
                                                 }
                                             </Authorized>
                                             <NotAuthorized><a class="button" href="@DetailLink(service.Id)">@T("查看", "查看", "View")</a></NotAuthorized>
@@ -156,7 +156,9 @@
     </section>
     @if (Edit is Guid serviceId)
     {
-        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="serviceId" Target="Target" Close="@Link(Page)" /></AuthorizeView>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+            <ApplicationHealthForm Id="serviceId" ServiceName="@rows.FirstOrDefault(row => row.Id == serviceId)?.Name" Target="Target" Close="@Link(Page)" />
+        </AuthorizeView>
     }
     else if (Add || new Uri(Navigation.Uri).AbsolutePath == "/services/discovery")
     {

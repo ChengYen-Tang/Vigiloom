@@ -36,7 +36,7 @@
                 <MonitoringFilters Path="/devices" Group="Group" />
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                     <a class="button" href="/devices/agent/install">@T("安裝 Agent", "安装 Agent", "Install Agent")</a>
-                    <a class="button primary" href="@Link(form: "new")">@T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device")</a>
+                    <a class="button primary" aria-haspopup="dialog" href="@Link(Number, form: "new")">@T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device")</a>
                 </AuthorizeView>
             </div>
         </div>
@@ -121,7 +121,7 @@
                                         <a class="button" href="@DetailLink(device.Id)">@T("查看", "查看", "View")</a>
                                         @if (!Archived)
                                         {
-                                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
+                                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@Link(Number, form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
                                         }
                                     }
                                     else if (device.HasPublicHistory)

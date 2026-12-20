@@ -488,6 +488,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 .directory-table td, .directory-table th { padding-block: 12px; }
 .directory-table :is(th, td):last-child { text-align: end; }
 .directory-table .resource-actions .actions { justify-content: flex-end; }
+@media (min-width: 701px) {
+    .directory-table .status-mark, .directory-table .button { white-space: nowrap; }
+    .directory-table td, .directory-table th { padding-inline: 8px; }
+    .directory-table .resource-name, .directory-table .resource-target { overflow-wrap: anywhere; }
+}
 .directory-table .resource-name small { display: block; font-weight: 400; }
 .directory-table .resource-name a { color: var(--text); }
 .directory-table .resource-name a:is(:hover, :focus-visible) { color: var(--accent); }

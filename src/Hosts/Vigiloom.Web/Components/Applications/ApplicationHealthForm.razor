@@ -5,10 +5,17 @@
 @inject HealthAdmin Health
 @inject NavigationManager Navigation
 
-<WorkspaceDialog TitleId="app-editor" Title="@T("編輯服務健康檢查", "编辑服务健康检查", "Edit application health checks")" CloseUrl="@Close">
+<WorkspaceDialog TitleId="app-editor" Title="@Title" CloseUrl="@Close">
     @if (message is not null) { <p class="bad" role="alert">@message</p> }
-    @if (targets.Count > 0)
+    @if (targets.Count > 1 || (targets.Count > 0 && target is null))
     {
+        @if (!NewCheck && Target is null)
+        {
+            <div class="heading">
+                <h3>@T("選擇要修改的檢查", "选择要修改的检查", "Select a check to edit")</h3>
+                <a class="button" href="@EditorLink(null)">@AddLabel</a>
+            </div>
+        }
         <ul class="list">
             @foreach (HealthTargetSnapshot item in targets)
             {
@@ -17,25 +24,36 @@
                         @if (item.Mode == HealthCollectionMode.Http) { <small>@item.Endpoint</small> }
                         @if (!item.Enabled) { <small>@T("已停用", "已停用", "Disabled")</small> }
                     </span>
-                    <a class="button" aria-current="@(Target == item.Id ? "true" : null)" href="@Navigation.GetUriWithQueryParameter("target", item.Id)">@T("編輯", "编辑", "Edit")</a>
+                    @if (target?.Id == item.Id)
+                    {
+                        <strong class="good" aria-current="true">@T("編輯中", "编辑中", "Editing")</strong>
+                    }
+                    else
+                    {
+                        <a class="button" href="@EditorLink(item.Id)">@T("編輯", "编辑", "Edit")</a>
+                    }
                 </li>
             }
         </ul>
     }
-    @if (Input is not null && Target.HasValue && target is null)
+    @if (Input is null)
+    {
+        <p role="status">@T("正在載入健康檢查…", "正在加载健康检查…", "Loading health checks…")</p>
+    }
+    else if (Target.HasValue && target is null)
     {
         <p role="alert">@T("找不到這項健康檢查", "找不到这项健康检查", "Health check not found")</p>
     }
-    else if (Input is not null)
+    else if (target is not null || NewCheck || targets.Count == 0)
     {
-        <EditForm Model="Input" FormName="application-health" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+        <EditForm Model="Input" FormName="application-health" method="post" action="@EditorLink(target?.Id)" OnValidSubmit="SaveAsync" class="form-grid">
             <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
             <div class="heading">
-                <h3>@(Target.HasValue ? T("修改檢查", "修改检查", "Edit check") : T("新增檢查", "新增检查", "Add check"))</h3>
-                @if (Target.HasValue) { <a href="@Navigation.GetUriWithQueryParameter("target", (Guid?)null)">@T("新增檢查", "新增检查", "Add check")</a> }
+                <h3>@(target is null ? AddLabel : T("修改檢查", "修改检查", "Edit check"))</h3>
+                @if (target is not null) { <a href="@EditorLink(null)">@AddLabel</a> }
             </div>
             <HealthModeFields Mode="Input.Mode" Endpoint="@Input.Endpoint" />
-            <div class="cards">
+            <div class="detail-fields">
                 <label>@T("間隔（秒）", "间隔（秒）", "Interval (s)")<InputNumber @bind-Value="Input.Interval" min="5" max="3600" required /></label>
                 <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.Timeout" min="1" max="60" required /></label>
                 <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.Failures" min="1" max="10" required /></label>
@@ -49,19 +67,34 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [Parameter] public string? ServiceName { get; set; }
     [Parameter, EditorRequired] public string Close { get; set; } = "";
     [Parameter] public Guid? Target { get; set; }
+    [SupplyParameterFromQuery] private bool NewCheck { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "application-health")] private Entry Input { get; set; } = default!;
     private IReadOnlyList<HealthTargetSnapshot> targets = [];
     private HealthTargetSnapshot? target;
     private string? message;
+    private static string AddLabel => T("新增檢查", "新增检查", "Add check");
+    private string Title => string.IsNullOrWhiteSpace(ServiceName)
+        ? T("編輯服務健康檢查", "编辑服务健康检查", "Edit application health checks")
+        : $"{ServiceName} · {T("健康檢查", "健康检查", "Health checks")}";
+
+    private string EditorLink(Guid? id) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+    {
+        ["target"] = id,
+        ["newCheck"] = id is null ? true : null
+    });
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         targets = await Health.ListTargetsAsync(Id, 1, token);
-        target = Target is Guid id ? await Health.GetTargetAsync(id, token) : null;
+        // Only infer a target when opening the dialog. A submitted edit is bound to its original ID.
+        target = Target is Guid id
+            ? targets.FirstOrDefault(item => item.Id == id) ?? await Health.GetTargetAsync(id, token)
+            : !NewCheck && targets.Count == 1 && HttpMethods.IsGet(HttpContext.Request.Method) ? targets[0] : null;
         if (target?.ServiceId != Id) target = null;
         Input ??= target is null ? new() : new() { Endpoint = target.Endpoint, Mode = target.Mode, Version = target.Version,
             Enabled = target.Enabled, Interval = target.IntervalSeconds, Timeout = target.TimeoutSeconds, Failures = target.FailureThreshold, Recovery = target.RecoveryThreshold };

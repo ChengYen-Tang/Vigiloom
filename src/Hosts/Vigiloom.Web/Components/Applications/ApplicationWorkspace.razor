@@ -167,7 +167,7 @@
     }
     else if (!IsDialogBackground && data is not null && Edit)
     {
-        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="Id" Target="Target" Close="@Link(Active, Number)" /></AuthorizeView>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="Id" ServiceName="@data.Detail.Name" Target="Target" Close="@Link(Active, Number)" /></AuthorizeView>
     }
     else if (!IsDialogBackground && data is not null && Instance is Guid instance)
     {

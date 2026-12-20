@@ -106,6 +106,25 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await Assertions.Expect(editor).ToHaveCountAsync(0);
         Assert.AreEqual(HealthCollectionMode.Push, data.Saved?.Mode);
         Assert.AreEqual("", data.Saved?.Endpoint);
+
+        string editUrl = new Uri(web.ClientOptions.BaseAddress, $"/services/{id:D}?edit=true").AbsoluteUri;
+        data.Targets = [new(Guid.CreateVersion7(), id, null, "", 45, 6, 2, 3, true, "version-1", HealthCollectionMode.Push)];
+        await admin.GotoAsync(editUrl);
+        await Assertions.Expect(editor.GetByLabel("間隔（秒）")).ToHaveValueAsync("45");
+        await editor.GetByLabel("間隔（秒）").FillAsync("60");
+        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存" }).ClickAsync();
+        await Assertions.Expect(editor).ToHaveCountAsync(0);
+        Assert.AreEqual(60, data.Updated?.IntervalSeconds);
+        Assert.AreEqual("version-1", data.Updated?.Version);
+        Assert.AreEqual(HealthCollectionMode.Push, data.Updated?.Mode);
+
+        data.Targets = [.. data.Targets, new(Guid.CreateVersion7(), id, null, "https://example.org/health", 30, 5, 3, 2, true, "version-2")];
+        await admin.GotoAsync(editUrl);
+        await Assertions.Expect(editor.GetByText("選擇要修改的檢查")).ToBeVisibleAsync();
+        await Assertions.Expect(editor.GetByRole(AriaRole.Button, new() { Name = "儲存" })).ToHaveCountAsync(0);
+        await editor.GetByRole(AriaRole.Link, new() { Name = "新增檢查" }).ClickAsync();
+        await Assertions.Expect(endpoint).ToBeVisibleAsync();
+        await Assertions.Expect(endpoint).ToHaveValueAsync("");
     }, context.CancellationToken);
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
@@ -116,6 +135,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public Guid InstanceId { get; } = Guid.CreateVersion7();
         public int ProbeReads { get; private set; }
         public HealthTargetInput? Saved { get; private set; }
+        public HealthTargetSnapshot[] Targets { get; set; } = [];
+        public HealthTargetInput? Updated { get; private set; }
         public string? LastTraceId { get; private set; }
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
@@ -127,11 +148,16 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             Uri uri = request.RequestUri!;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            if (request.Method == HttpMethod.Put && Targets.Length > 0 && uri.AbsolutePath == $"/internal/v1/health-admin/targets/{Targets[0].Id:D}")
+            {
+                Updated = (await request.Content!.ReadFromJsonAsync<UpdateHealthTargetCommand>(cancellationToken: token))?.Input;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HealthTargetResult(HealthTargetStatus.Saved)) };
+            }
             if (uri.AbsolutePath == "/internal/v1/health-admin/targets")
             {
                 await Task.Yield();
                 if (request.Method == HttpMethod.Get)
-                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<HealthTargetSnapshot>()) };
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(Targets) };
                 CreateHealthTargetCommand? command = await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token);
                 Saved = command?.Input.Settings;
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HealthTargetResult(HealthTargetStatus.Saved)) };
