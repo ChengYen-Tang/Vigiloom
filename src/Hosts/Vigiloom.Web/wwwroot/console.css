@@ -165,6 +165,10 @@ body:has(dialog[open], .overlay) { overflow: hidden; }
     background: var(--lens); color: var(--accent); box-shadow: var(--lens-edge); font-weight: 600;
 }
 .rail-links hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.rail-links a.repository-link:not(:hover, :focus-visible) { color: var(--muted); }
+.repository-link svg { flex: none; }
+.repository-link svg:last-child { margin-inline-start: auto; }
+.repository-link small { display: block; overflow-wrap: anywhere; font-size: .8rem; }
 
 .platform-header, .account-toolbar {
     display: flex;

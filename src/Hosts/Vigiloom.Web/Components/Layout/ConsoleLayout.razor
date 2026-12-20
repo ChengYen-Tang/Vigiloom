@@ -56,6 +56,7 @@
         ("/services", T("應用服務", "应用服务", "Applications")), ("/events", T("事件", "事件", "Events")),
         ("/speed-tests", T("網路測速", "网络测速", "Network speed")), ("/security", T("安全監控", "安全监控", "Security"))];
     private WorkspaceIdentity? identity;
+    private bool signedIn;
     private bool canRead;
     private bool admin;
     private Guid? activeGroup;
@@ -82,7 +83,8 @@
         ClaimsPrincipal user = (await Authentication).User;
         admin = user.IsInRole(WorkspaceAccess.Administrator);
         canRead = admin || user.IsInRole(WorkspaceAccess.ReadOnly);
-        identity = user.Identity?.IsAuthenticated == true && user.Identity.Name is string userName
+        signedIn = user.Identity?.IsAuthenticated == true;
+        identity = signedIn && user.Identity?.Name is string userName
             ? new WorkspaceIdentity(userName, user.FindAll(ClaimTypes.Role).Select(role => role.Value).ToArray())
             : null;
         activeGroup = Guid.TryParse(HttpContext?.Request.Query["group"].ToString(), out Guid selected) ? selected : null;
@@ -108,12 +110,16 @@
             };
             <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)"><ConsoleIcon Name="@path" />@label</a>
         }
-        @if (admin)
+        @if (signedIn)
         {
-            bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
-                || Path is "/account/manage" or "/account/api-credentials" or "/account/otlp-credentials";
             <hr />
-            <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
+            @if (admin)
+            {
+                bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
+                    || Path is "/account/manage" or "/account/api-credentials" or "/account/otlp-credentials";
+                <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
+            }
+            <RepositoryLink />
         }
     </nav>;
 
