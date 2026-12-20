@@ -199,7 +199,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     private static bool ValidId(ByteString value, int length, bool optional) =>
         optional && value.Length == 0 || value.Length == length && value.Span.IndexOfAnyExcept((byte)0) >= 0;
 
-    private static bool TryTime(ulong nanos, out DateTimeOffset value)
+    internal static bool TryTime(ulong nanos, out DateTimeOffset value)
     {
         ulong ticks = nanos / 100;
         if (ticks > (ulong)(DateTimeOffset.MaxValue.Ticks - DateTimeOffset.UnixEpoch.Ticks)) { value = default; return false; }
