@@ -31,10 +31,12 @@
     {
         <p class="card warn" role="status">@T("暫時無法取得服務健康與效能資料", "暂时无法获取服务健康与性能数据", "Application health and performance are temporarily unavailable")</p>
     }
+    @{ bool allPartial = canRead && rows.Length > 0 && rows.All(row => row.Summary?.MetricsIncomplete == true); }
     @if (canRead && rows.Length > 1 && rows.Any(row => row.Summary?.ErrorRatio is not null || row.Summary?.P95Milliseconds is not null))
     {
         <details class="card comparison-panel">
             <summary>@T("服務效能比較", "服务性能比较", "Service performance comparison") <small>@T("本頁前 4 筆 · 依錯誤率、P95 排序", "本页前 4 条 · 按错误率、P95 排序", "Top 4 on this page by error rate, then P95")</small></summary>
+            @if (allPartial) { <small class="warn">@PartialHttp</small> }
             <div class="comparison" tabindex="0" role="region" aria-label="@T("服務效能比較", "服务性能比较", "Service performance comparison")">
                 <div class="compare-row"><small>@Title</small><small>@ErrorScale</small><small>@LatencyScale</small><small>@HealthyInstances</small></div>
                 @foreach (ApplicationRow row in rows.OrderByDescending(row => row.Summary?.ErrorRatio).ThenByDescending(row => row.Summary?.P95Milliseconds).Take(4))
@@ -46,12 +48,14 @@
                         ServiceHealthState.Degraded => "warn", _ => "muted"
                     };
                     <div class="compare-row @tone" @key="row.Id">
-                        <a href="@DetailLink(row.Id)">@row.Name</a>
+                        <div><a href="@DetailLink(row.Id)">@row.Name</a>
+                            @if (!allPartial && metric?.MetricsIncomplete == true) { <small class="warn">@PartialHttp</small> }
+                        </div>
                         <small class="mobile-field">@ErrorScale</small>
                         <AnalysisBar Value="metric?.ErrorRatio" Maximum="1" Text="@ConsoleText.Number(metric?.ErrorRatio * 100, "%")" Tone="@tone" />
                         <small class="mobile-field">@LatencyScale</small>
                         <AnalysisBar Value="metric?.P95Milliseconds" Maximum="1000" Text="@ConsoleText.Number(metric?.P95Milliseconds, "ms")" Tone="@tone" />
-                        <span><small class="mobile-field">@HealthyInstances </small>@(metric is { ActiveInstances: > 0, HealthyInstances: int healthy } ? $"{healthy} / {metric.ActiveInstances}" : "—") @MetricCoverage(metric)</span>
+                        <span><small class="mobile-field">@HealthyInstances </small>@(metric is { ActiveInstances: > 0, HealthyInstances: int healthy } ? $"{healthy} / {metric.ActiveInstances}" : "—")</span>
                     </div>
                 }
             </div>
@@ -62,6 +66,7 @@
             <div>
                 <h2>@T("應用服務清單", "应用服务清单", "Application inventory")</h2>
                 @if (canRead && rows.Length > 0) { <small>@T("HTTP 統計 · 最近 1 小時", "HTTP 统计 · 最近 1 小时", "HTTP statistics · Last hour")</small> }
+                @if (allPartial) { <small class="warn">@PartialHttp</small> }
             </div>
             @if (!EmptyScope)
             {
@@ -98,14 +103,15 @@
                         <td class="resource-name">
                             @if (canRead) { <a href="@DetailLink(service.Id)">@service.Name</a> <small>@service.Environment</small> }
                             else { @service.Name }
+                            @if (canRead && !allPartial && service.Summary?.MetricsIncomplete == true) { <small class="warn">@PartialHttp</small> }
                         </td>
                         <td class="resource-status"><span class="status-mark @status.Tone">@status.Text</span></td>
                         @if (canRead)
                         {
                             ApplicationListSummary? summary = service.Summary;
                             <td><span class="mobile-field">@T("健康實例", "健康实例", "Healthy instances") </span>@(summary is { ActiveInstances: > 0 } ? $"{summary.HealthyInstances?.ToString() ?? "—"} / {summary.ActiveInstances}" : "—")</td>
-                            <td><span class="mobile-field">@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate") </span>@ConsoleText.Number(summary?.ErrorRatio * 100, "%") @MetricCoverage(summary)</td>
-                            <td><span class="mobile-field">P95 </span>@ConsoleText.Number(summary?.P95Milliseconds, "ms") @MetricCoverage(summary)</td>
+                            <td><span class="mobile-field">@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate") </span>@ConsoleText.Number(summary?.ErrorRatio * 100, "%")</td>
+                            <td><span class="mobile-field">P95 </span>@ConsoleText.Number(summary?.P95Milliseconds, "ms")</td>
                         }
                         @if (showActions)
                         {
@@ -301,8 +307,7 @@
     private string Link(int? page = null, bool add = false, Guid? edit = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services",
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page is > 1 ? page.ToString() : null,
             ["add"] = add ? "true" : null, ["health"] = SelectedHealth, ["edit"] = edit?.ToString("D") });
-    private static RenderFragment MetricCoverage(ApplicationListSummary? summary) => @<text>@if (summary?.MetricsIncomplete == true)
-    { <small class="warn" title="@T("部分樣本缺失", "部分样本缺失", "Some samples are missing")">@T("部分", "部分", "Partial")</small> }</text>;
+    private static string PartialHttp => T("HTTP 統計不完整", "HTTP 统计不完整", "Partial HTTP data");
 
     private sealed record ApplicationRow(Guid Id, string Name, ServiceHealthState State, string? Environment = null, ApplicationListSummary? Summary = null,
         bool HasPublicHistory = false)
