@@ -17,7 +17,7 @@ internal static class HostLogDefaults
     internal static async Task EnsureAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity,
         string runtime, DateTimeOffset now, CancellationToken token)
     {
-        bool linux = runtime == "linux-x64";
+        bool linux = runtime.StartsWith("linux-", StringComparison.Ordinal);
         AgentLogSourceKind kind = linux ? AgentLogSourceKind.Journal : AgentLogSourceKind.WindowsEvent;
         string[] targets = linux ? ["local"] : WindowsChannels;
         Guid device = identity.DeviceId;

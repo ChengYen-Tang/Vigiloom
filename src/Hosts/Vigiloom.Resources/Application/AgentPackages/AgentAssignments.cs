@@ -28,20 +28,22 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         if (observation?.RecentReceipts is { Count: > 0 } receipts)
         {
             Guid[] ids = receipts.Select(item => item.UpdateId).ToArray();
-            Dictionary<Guid, string> versions = await db.AgentUpdateTargets.AsNoTracking()
+            Dictionary<Guid, AgentUpdateTarget> versions = await db.AgentUpdateTargets.AsNoTracking()
                 .Where(item => item.AgentId == agentId && ids.Contains(item.Id))
-                .ToDictionaryAsync(item => item.Id, item => item.Version, token);
+                .ToDictionaryAsync(item => item.Id, token);
             foreach (AgentUpdateReceiptView item in receipts)
-                if (versions.TryGetValue(item.UpdateId, out string? version))
-                    recent.Add(new(item.UpdateId, version, item.Result, item.OccurredAt, item.ReceivedAt, item.RetryAllowed, item.Failure));
+                if (versions.TryGetValue(item.UpdateId, out AgentUpdateTarget? target))
+                    recent.Add(new(item.UpdateId, target.Version, item.Result, item.OccurredAt, item.ReceivedAt, item.RetryAllowed, item.Failure)
+                        { RuntimeIdentifier = target.RuntimeIdentifier });
         }
         AgentUpdateResultView? latest = recent.FirstOrDefault() ?? observation?.LatestResult;
         if (row is null) return new(agentId, null, null, null, default, "", false,
-            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest) { RecentResults = recent };
+            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest)
+            { RecentResults = recent, CpuFeatures = observation?.CpuFeatures };
         return new(agentId, row.PackageId, row.Package?.Version, row.Package?.RuntimeIdentifier, row.AssignedAt,
             Convert.ToBase64String(row.Version), row.Package is not null && files.IsCached(row.Package.Sha256, row.Package.ManifestSha256),
             observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest)
-            { UpdateId = row.UpdateId, RecentResults = recent };
+            { UpdateId = row.UpdateId, RecentResults = recent, CpuFeatures = observation?.CpuFeatures };
     }
 
     public async Task<AgentVersionTarget?> GetTargetAsync(Guid agentId, CancellationToken token)
@@ -74,6 +76,7 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         try { expected = Convert.FromBase64String(request.Revision); }
         catch (Exception error) when (error is FormatException or ArgumentNullException) { return VersionAssignmentResult.Conflict; }
         if (expected.Length is not (0 or 8)) return VersionAssignmentResult.Conflict;
+        AgentVersionObservation? observed = request.PackageId.HasValue && host is not null ? await host.GetAsync(agentId, token) : null;
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         RegisteredAgent? agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId && a.RevokedAt == null, token);
@@ -92,7 +95,9 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         {
             AgentPackage? package = await db.AgentPackages.FromSql($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
                 .SingleOrDefaultAsync(token);
-            if (package is null || !files.IsCached(package.Sha256, package.ManifestSha256)) return VersionAssignmentResult.Conflict;
+            if (package is null || !files.IsCached(package.Sha256, package.ManifestSha256) ||
+                !AgentPlatform.CanAssign(observed?.ReportedRuntimeIdentifier, observed?.CpuFeatures, package.RuntimeIdentifier))
+                return VersionAssignmentResult.Conflict;
             if (assignment is null) db.AgentVersionAssignments.Add(assignment = new AgentVersionAssignment { AgentId = agentId });
             assignment.PackageId = package.Id;
             assignment.UpdateId = Guid.CreateVersion7();

@@ -594,6 +594,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .run-latency { display: block; }
 .line-settings > section { min-width: 0; align-content: start; }
 .line-settings input:not([type=checkbox]) { width: 100%; min-width: 0; max-width: 100%; }
+/* Hide the previous package action until the changed selection has been submitted. */
+.installer-selection:has(option:checked:not([selected])) + * { display: none; }
 .install-command code { overflow-wrap: anywhere; user-select: all; }
 
 .trend-legend { gap: 12px; }

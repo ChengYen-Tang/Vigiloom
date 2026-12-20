@@ -5,7 +5,7 @@ namespace Vigiloom.UpdateSecurity;
 internal static class PackageRules
 {
     internal static bool IsHash(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
-    internal static bool IsRuntime(string? value) => value is "win-x64" or "win-x86" or "linux-x64";
+    internal static bool IsRuntime(string? value) => Contracts.Agent.AgentPlatform.IsValid(value);
     internal static bool TryVersion(string? value, out NuGetVersion version)
     {
         version = null!;

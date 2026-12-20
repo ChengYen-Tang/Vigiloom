@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$AgentPublish,
     [Parameter(Mandatory)][string]$UpdaterPublish,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [ValidateSet('', '-compat')][string]$Suffix = ''
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform.ps1')
@@ -31,7 +32,7 @@ foreach ($directory in @($agent, $updater)) {
         throw 'The output directory must be outside the published applications.'
     }
 }
-$artifact = Join-Path $output "vigiloom-agent-win-$architecture.zip"
+$artifact = Join-Path $output "vigiloom-agent-win-$architecture$Suffix.zip"
 $stage = [IO.Path]::GetFullPath((Join-Path $output ('.vigiloom-bundle-' + [Guid]::NewGuid().ToString('N'))))
 if (-not $stage.StartsWith($output + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid staging path.' }
 $createdArtifact = $false

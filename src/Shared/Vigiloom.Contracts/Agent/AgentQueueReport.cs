@@ -34,10 +34,12 @@ public sealed record AgentHeartbeatReport([property: JsonRequired] int Version, 
 /// <summary>The currently running Agent, not a confirmation that a specific update succeeded.</summary>
 public sealed record AgentRuntimeReport([property: JsonRequired] string Version, [property: JsonRequired] string RuntimeIdentifier,
     double? CpuPercent = null, long? WorkingSetBytes = null, IReadOnlyList<AgentModuleFailure>? ModuleFailures = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCapabilities? Capabilities = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCapabilities? Capabilities = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCpuFeatures? CpuFeatures = null)
 {
     public bool IsValid() => !string.IsNullOrWhiteSpace(Version) && Version.Length <= 128 && !Version.Any(char.IsControl) &&
-        RuntimeIdentifier is "win-x64" or "win-x86" or "linux-x64" &&
+        AgentPlatform.IsValid(RuntimeIdentifier) &&
+        (CpuFeatures is null || (CpuFeatures.Value & ~AgentCpuFeatures.Standard) == 0) &&
         (CpuPercent is null || double.IsFinite(CpuPercent.Value) && CpuPercent >= 0) &&
         (WorkingSetBytes is null || WorkingSetBytes >= 0) &&
         (Capabilities is null || Capabilities.IsValid()) &&

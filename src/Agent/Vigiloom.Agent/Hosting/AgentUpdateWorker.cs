@@ -33,7 +33,7 @@ internal sealed class AgentUpdateWorker(AgentVersionClient client, AgentSettings
                     string? status = fetched.Status.ToString();
                     if (fetched.Status is AgentVersionFetchStatus.NoAssignment or AgentVersionFetchStatus.Available)
                     {
-                        bool incompatible = fetched.Status == AgentVersionFetchStatus.Available && fetched.Target?.RuntimeIdentifier != rid;
+                        bool incompatible = fetched.Target is { } target && !AgentPlatform.CanRun(rid, AgentPlatform.Detect(), target.RuntimeIdentifier);
                         UpdateHandoff? handoff = await client.CreateHandoffAsync(vault, uri, fetched, stoppingToken, incompatible);
                         // A changed runtime configuration must not send an old target or credential.
                         if (handoff is not null && directory == configuration["Vigiloom:Agent:StateDirectory"] &&

@@ -14,9 +14,9 @@
 @if (loading) { <LoadingPanel /> return; }
 
 <div class="cards">
-    <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@(assignment?.ReportedVersion ?? "—")"
+    <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@CpuEdition.Version(assignment?.ReportedVersion, assignment?.ReportedRuntimeIdentifier)"
               Detail="@At(assignment?.ReportedAt)" />
-    <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@(assignment?.PackageVersion ?? "—")"
+    <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@CpuEdition.Version(assignment?.PackageVersion, assignment?.RuntimeIdentifier)"
               Tone="@(CurrentResult is { } result ? ResultTone(result.Result) : "")"
               Detail="@(CurrentResult is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? T("等待回報", "等待上报", "Awaiting report") : null)" />
     <StatCard Title="@T("設定套用", "设置应用", "Settings status")" Value="@SettingsLabel" Tone="@SettingsTone"
@@ -25,6 +25,7 @@
 <section class="card">
     <div class="heading">
         <h2>@T("採集能力", "采集能力", "Collection capabilities")</h2>
+        <small title="@CpuEdition.Requirements">@CpuEdition.Support(assignment?.CpuFeatures)</small>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
             <a class="button" href="@DeviceLink("/agent-settings")">@T("編輯採集設定", "编辑采集设置", "Edit collection settings")</a>
         </AuthorizeView>
@@ -57,7 +58,7 @@
             <tbody>
                 @foreach (AgentUpdateResultView item in History)
                 {
-                    <tr @key="item.UpdateId"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@item.PackageVersion</td>
+                    <tr @key="item.UpdateId"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@CpuEdition.Version(item.PackageVersion, item.RuntimeIdentifier)</td>
                         <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {

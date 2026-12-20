@@ -26,6 +26,8 @@ public sealed class AgentPackageUiTests(TestContext context)
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             string hash = new('a', 64);
             AgentPackageView package = new(Guid.CreateVersion7(), "1.0.0", "win-x64", 10, hash) { Cached = true };
+            AgentPackageView compatible = new(Guid.CreateVersion7(), "1.0.0", "win-x64-compat", 11, new string('b', 64))
+                { Cached = true, InstallerCached = true };
             AgentPackageView removed = new(Guid.CreateVersion7(), "0.9.0", "win-x64", 8, hash) { Cached = false };
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
@@ -39,7 +41,7 @@ public sealed class AgentPackageUiTests(TestContext context)
                     services.AddHttpClient<RemoteAgentPackageQuery>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
                         Json(request.Method == HttpMethod.Post ? (object)new[] { package }
                             : request.RequestUri!.Query == "?page=2" ? new AgentPackagePage([], 2, false)
-                            : new AgentPackagePage([package, removed], 1, true))));
+                            : new AgentPackagePage([compatible, package, removed], 1, true))));
                     services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
                         [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
                     services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
@@ -60,6 +62,12 @@ public sealed class AgentPackageUiTests(TestContext context)
             IHtmlDocument install = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync("/devices/agent-install", token), token);
             Assert.IsNotNull(install.QuerySelector("main a[href='/devices']"));
             Assert.IsNotNull(install.QuerySelector("main a[href='/settings/agent-packages']"));
+            Assert.IsNotNull(install.QuerySelector("form[action='/api/v1/agent-installers/1.0.0/win-x64']"));
+            IHtmlDocument legacy = await new HtmlParser().ParseDocumentAsync(
+                await client.GetStringAsync("/devices/agent-install?platform=Windows&architecture=x64&edition=compat&version=1.0.0", token), token);
+            Assert.IsNotNull(legacy.QuerySelector("a[href='/api/v1/agent-installers/1.0.0/win-x64-compat']"));
+            Assert.IsNull(legacy.QuerySelector("select[name='architecture'] option[value='compat']"));
+            Assert.Contains("舊版 CPU 相容版", legacy.Body!.TextContent);
             Assert.IsNull(install.QuerySelector($"select[name='package'] option[value='{removed.Id:D}']"));
             string? next = install.QuerySelector("nav a[href='/devices/agent-install?page=2']")!.GetAttribute("href");
             IHtmlDocument empty = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(next, token), token);

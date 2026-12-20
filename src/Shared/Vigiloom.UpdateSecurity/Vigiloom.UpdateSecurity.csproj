@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../Vigiloom.Contracts/Vigiloom.Contracts.csproj" />
     <PackageReference Include="NuGet.Versioning" />
   </ItemGroup>
 </Project>

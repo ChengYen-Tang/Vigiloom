@@ -14,8 +14,12 @@ internal static class AgentRuntimeInfo
     {
         string? rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "linux-x64" :
             OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "win-x64", Architecture.X86 => "win-x86", _ => null } : null;
-        AgentRuntimeReport? result = Version is null || rid is null ? null : new AgentRuntimeReport(Version, rid);
-        return result?.IsValid() == true ? result : null;
+        if (Version is null || rid is null) return null;
+#if NET10_0
+        rid += AgentPlatform.CompatibilitySuffix;
+#endif
+        AgentRuntimeReport result = new(Version, rid, CpuFeatures: AgentPlatform.Detect());
+        return result.IsValid() ? result : null;
     }
 
     internal static string? NormalizeVersion(string? informationalVersion)

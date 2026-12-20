@@ -141,6 +141,12 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             {
                 using HttpResponseMessage response = await PostHeartbeatAsync(expected, credential, candidate, token);
                 if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge &&
+                    candidate?.Runtime is { CpuFeatures: not null } runtimeWithCpu)
+                {
+                    candidate = candidate with { Runtime = LegacyRuntime(runtimeWithCpu) };
+                    continue;
+                }
+                if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge &&
                     candidate?.Runtime is { Capabilities: not null } process)
                 {
                     candidate = candidate with { Runtime = process with { Capabilities = null } };
@@ -208,6 +214,10 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             }
             return sessionReplaced && response.StatusCode == HttpStatusCode.NoContent ? HeartbeatResult.SessionReplaced : Classify(response.StatusCode);
     }
+
+    // Pre-edition Hosts reject both unknown properties and suffixed platform keys.
+    internal static AgentRuntimeReport LegacyRuntime(AgentRuntimeReport runtime) =>
+        runtime with { CpuFeatures = null, RuntimeIdentifier = AgentPlatform.BaseRid(runtime.RuntimeIdentifier) };
 
     private async Task EstablishSessionAsync(Uri server, string credential, CancellationToken token)
     {

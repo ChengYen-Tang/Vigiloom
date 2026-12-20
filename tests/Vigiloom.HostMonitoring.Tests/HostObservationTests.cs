@@ -66,7 +66,8 @@ public sealed class HostObservationMigrationTests(TestContext context)
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
             AgentCapabilities capabilities = new(AgentFeatures.All, AgentFeatures.Metrics | AgentFeatures.Yara);
-            AgentRuntimeReport runtime = new("0.1.0", "win-x64", ModuleFailures: [new(AgentModule.Inventory, DateTimeOffset.UtcNow)], Capabilities: capabilities);
+            AgentRuntimeReport runtime = new("0.1.0", "win-x64-compat", ModuleFailures: [new(AgentModule.Inventory, DateTimeOffset.UtcNow)],
+                Capabilities: capabilities, CpuFeatures: AgentCpuFeatures.Sse3);
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 2, null, Runtime: runtime), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 1, null), token));
             Assert.AreEqual(AgentIdentityStatus.Conflict, await heartbeat.BeginSessionAsync(identity, new(null, Guid.CreateVersion7()), token));
@@ -82,6 +83,11 @@ public sealed class HostObservationMigrationTests(TestContext context)
             AgentConnectionStatus status = await monitor.GetAsync(device, registration, token);
             AgentConnectionStatus summary = (await monitor.GetConnectionsAsync([new(device, registration)], token))[identity.DeviceId];
             Assert.AreEqual(runtime.Version, summary.RuntimeVersion);
+            AgentVersionObservation? observation = await new HostUpdateResults(factory, new TargetReader(
+                new(Guid.CreateVersion7(), identity.AgentId, Guid.CreateVersion7(), "0.1.0", runtime.RuntimeIdentifier, new string('a', 64), DateTimeOffset.UtcNow)),
+                TimeProvider.System).GetAsync(identity.AgentId, token);
+            Assert.AreEqual(runtime.RuntimeIdentifier, observation?.ReportedRuntimeIdentifier);
+            Assert.AreEqual(runtime.CpuFeatures, observation?.CpuFeatures);
             Assert.AreEqual(1, summary.FailedModuleCount);
             AgentConnectionStatus recent = Assert.ContainsSingle(await monitor.GetRecentAsync(ids =>
             {

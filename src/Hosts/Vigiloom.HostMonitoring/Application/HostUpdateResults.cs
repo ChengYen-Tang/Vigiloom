@@ -37,11 +37,13 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
         return AgentUpdateResultStatus.Success;
     }
 
+    private sealed record RuntimeSnapshot(string? Version, string? Platform, DateTimeOffset? ReportedAt, string? Modules);
+
     public async Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token)
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        var agent = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId)
-            .Select(x => new { x.RuntimeVersion, x.RuntimeIdentifier, x.RuntimeReportedAt }).SingleOrDefaultAsync(token);
+        RuntimeSnapshot? agent = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId)
+            .Select(x => new RuntimeSnapshot(x.RuntimeVersion, x.RuntimeIdentifier, x.RuntimeReportedAt, x.RuntimeModuleFailuresJson)).SingleOrDefaultAsync(token);
         AgentUpdateReceiptView[] receipts = await db.UpdateReceipts.AsNoTracking()
             .Where(x => x.AgentId == agentId && !db.UpdateReceipts.Any(other => other.UpdateId == x.UpdateId && other.Sequence > x.Sequence))
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).Take(10)
@@ -50,8 +52,10 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
         AgentUpdateReceiptView? receipt = receipts.FirstOrDefault();
         AgentUpdateResultView? latest = null;
         if (receipt is not null && await targets.GetAsync(agentId, receipt.UpdateId, token) is { } target)
-            latest = new(receipt.UpdateId, target.PackageVersion, receipt.Result, receipt.OccurredAt, receipt.ReceivedAt, receipt.RetryAllowed, receipt.Failure);
+            latest = new(receipt.UpdateId, target.PackageVersion, receipt.Result, receipt.OccurredAt, receipt.ReceivedAt, receipt.RetryAllowed, receipt.Failure)
+                { RuntimeIdentifier = target.RuntimeIdentifier };
         return agent is null && receipt is null ? null
-            : new(agent?.RuntimeVersion, agent?.RuntimeIdentifier, agent?.RuntimeReportedAt, latest) { RecentReceipts = receipts };
+            : new(agent?.Version, agent?.Platform, agent?.ReportedAt, latest)
+                { RecentReceipts = receipts, CpuFeatures = AgentStatus.ReadModules(agent?.Modules)?.CpuFeatures };
     }
 }

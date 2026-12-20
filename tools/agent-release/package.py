@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 def package(publish_directory: Path, output_directory: Path, rid: str,
             updater_directory: Path | None = None) -> Path:
-    if rid not in ("win-x64", "win-x86", "linux-x64"):
+    if rid.removesuffix("-compat") not in ("win-x64", "win-x86", "linux-x64"):
         raise ValueError("Unsupported Agent runtime identifier.")
     source = publish_directory.resolve(strict=True)
     output = output_directory.resolve()

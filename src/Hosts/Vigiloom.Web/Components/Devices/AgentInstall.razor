@@ -76,7 +76,7 @@ else
                         <ul class="list">
                         @foreach (AgentReleaseAsset asset in release.Assets)
                         {
-                            <li class="heading"><span>@asset.RuntimeIdentifier</span>
+                            <li class="heading"><span>@CpuEdition.Package(asset.RuntimeIdentifier)</span>
                                 @if (cached.Contains((release.Version, asset.RuntimeIdentifier, asset.Sha256.ToLowerInvariant(), asset.Size)))
                                 {
                                     <span class="badge good">@T("已下載", "已下载", "Downloaded")</span>
@@ -109,7 +109,7 @@ else
                     @foreach (AgentPackageView item in packages?.Items ?? [])
                     {
                         <li class="heading">
-                            <span>@item.Version · @item.RuntimeIdentifier</span>
+                            <span>@item.Version · @CpuEdition.Package(item.RuntimeIdentifier)</span>
                             @if (item.Cached)
                             {
                                 <form method="post" action="@Location.Url($"/settings/agent-packages/{item.Id:D}/remove")">
@@ -131,7 +131,7 @@ else
                 <h2><span class="step-number">1</span>@T("下載套件", "下载软件包", "Download package")</h2>
                 @if (installable.Length > 0)
                 {
-                    <form method="get" action="/devices/agent-install" class="form-grid">
+                    <form method="get" action="/devices/agent-install" class="form-grid installer-selection">
                         @if (Page is int packagePage) { <input type="hidden" name="page" value="@packagePage" /> }
                         <div class="split equal">
                             <label>@T("平台", "平台", "Platform")
@@ -143,6 +143,13 @@ else
                                 { <option value="@architecture" selected="@(architecture == effectiveArchitecture)">@architecture</option> }</select>
                             </label>
                         </div>
+                        <label>@T("CPU 相容性", "CPU 兼容性", "CPU compatibility")
+                            <select name="edition">
+                                <option value="standard" selected="@(!compatibility)">@CpuEdition.Standard @T("（建議）", "（推荐）", "(recommended)")</option>
+                                <option value="compat" selected="@compatibility">@CpuEdition.Compatibility</option>
+                            </select>
+                        </label>
+                        <details><summary>@T("如何選擇 CPU 版本？", "如何选择 CPU 版本？", "Which CPU edition?")</summary><small>@CpuEdition.Requirements</small></details>
                         <label>@T("版本", "版本", "Version")
                             <select name="version">@foreach (string version in installable.Select(item => item.Version).Distinct())
                             { <option value="@version" selected="@(version == effectiveVersion)">@version</option> }</select>
@@ -154,14 +161,14 @@ else
                         string url = $"/api/v1/agent-installers/{Uri.EscapeDataString(chosen.Version)}/{chosen.RuntimeIdentifier}";
                         if (chosen.InstallerCached)
                         {
-                            <div><a class="button primary" href="@url" data-enhance-nav="false">@T("下載", "下载", "Download") @chosen.Version</a></div>
+                            <div><a class="button primary" href="@url" data-enhance-nav="false">@T("下載", "下载", "Download") @chosen.Version · @CpuEdition.Label(chosen.RuntimeIdentifier)</a></div>
                         }
                         else
                         {
                             <form method="post" action="@url"><AntiforgeryToken /><button class="button primary" type="submit">@T("將安裝包下載至平台", "将安装包下载至平台", "Cache installer")</button></form>
                         }
                     }
-                    else { <p class="muted">@T("沒有符合所選平台、架構和版本的套件。", "没有匹配所选平台、架构和版本的软件包。", "No package matches the selected platform, architecture, and version.")</p> }
+                    else { <p class="muted">@T("套件庫沒有符合此平台、架構、CPU 相容性與版本的套件。", "软件包库没有匹配此平台、架构、CPU 兼容性与版本的软件包。", "No package matches this platform, architecture, CPU edition and version.")</p> }
                 }
                 else { <p class="muted">@T("本頁沒有已下載的版本。", "本页没有已下载的版本。", "No downloaded versions on this page.")</p> }
             </section>
@@ -211,6 +218,8 @@ else
     [SupplyParameterFromQuery] private string? View { get; set; }
     [SupplyParameterFromQuery] private string? Platform { get; set; }
     [SupplyParameterFromQuery] private string? Architecture { get; set; }
+    [SupplyParameterFromQuery] private string? Edition { get; set; }
+    private bool compatibility;
     [SupplyParameterFromQuery] private string? Version { get; set; }
     private string? effectivePlatform;
     private string? effectiveArchitecture;
@@ -266,12 +275,15 @@ else
                 }
                 packages = await Packages.GetAsync(Math.Clamp(Page ?? 1, 1, 1000), token);
                 installable = packages.Items.Where(item => item.Cached || item.InstallerCached).ToArray();
-                AgentPackageView? initial = installable.FirstOrDefault(item => item.Id == SelectedId) ?? installable.FirstOrDefault();
+                AgentPackageView? initial = installable.FirstOrDefault(item => item.Id == SelectedId) ??
+                    installable.FirstOrDefault(item => !AgentPlatform.IsCompatibility(item.RuntimeIdentifier)) ?? installable.FirstOrDefault();
+                compatibility = Edition is null ? initial is not null && AgentPlatform.IsCompatibility(initial.RuntimeIdentifier) : Edition == "compat";
                 effectivePlatform = Platform ?? (initial is not null ? PlatformOf(initial) : null);
                 effectiveArchitecture = Architecture ?? (initial is not null ? ArchitectureOf(initial) : null);
                 effectiveVersion = Version ?? initial?.Version;
                 selected = installable.FirstOrDefault(item => item.Version == effectiveVersion &&
-                    PlatformOf(item) == effectivePlatform && ArchitectureOf(item) == effectiveArchitecture);
+                    PlatformOf(item) == effectivePlatform && ArchitectureOf(item) == effectiveArchitecture &&
+                    AgentPlatform.IsCompatibility(item.RuntimeIdentifier) == compatibility);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
             {
@@ -296,7 +308,7 @@ else
     }
 
     private static string PlatformOf(AgentPackageView package) => package.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal) ? "Linux" : "Windows";
-    private static string ArchitectureOf(AgentPackageView package) => package.RuntimeIdentifier[(package.RuntimeIdentifier.LastIndexOf('-') + 1)..];
+    private static string ArchitectureOf(AgentPackageView package) => AgentPlatform.BaseRid(package.RuntimeIdentifier)[^3..];
 
     private static string ReportUnavailable => T("暫時無法取得 Agent 狀態", "暂时无法取得 Agent 状态", "Agent status is temporarily unavailable");
     private string PackagePageLink(int page) => (Location with { Page = page }).Url(Library ? "/settings/agent-packages" : "/devices/agent-install");
