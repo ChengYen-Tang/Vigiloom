@@ -134,10 +134,16 @@ openWorkspaceDialog();
 Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
     .then(() => {
         Blazor.addEventListener("enhancedload", openWorkspaceDialog);
+        let pendingLink;
         Blazor.addEventListener("enhancednavigationstart", () => {
+            pendingLink?.removeAttribute("aria-busy");
+            pendingLink = document.activeElement?.closest(".rail-links a, .tabs a, .log-levels a, .log-pages a");
+            pendingLink?.setAttribute("aria-busy", "true");
             document.querySelector(".navigation-progress").hidden = false;
         });
         Blazor.addEventListener("enhancednavigationend", () => {
+            pendingLink?.removeAttribute("aria-busy");
+            pendingLink = null;
             document.querySelector(".navigation-progress").hidden = true;
         });
     });

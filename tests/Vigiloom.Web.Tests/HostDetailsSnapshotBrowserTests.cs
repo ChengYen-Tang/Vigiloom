@@ -109,8 +109,17 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.IsTrue(await filters.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } snapshots)
             await filters.Locator("..").ScreenshotAsync(new() { Path = Path.Combine(snapshots, "runtime-phone.png") });
-        await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
+        TaskCompletionSource logsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        data.LogGate = logsReady.Task;
+        try
+        {
+            await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
+            await Assertions.Expect(host.GetByText("正在讀取日誌…")).ToBeVisibleAsync();
+            await Assertions.Expect(host.GetByText("找不到設備")).ToHaveCountAsync(0);
+        }
+        finally { logsReady.TrySetResult(); }
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("正在讀取日誌…")).ToHaveCountAsync(0);
         await page.SetViewportSizeAsync(390, 844);
         ILocator grid = host.Locator(".log-grid");
         await Assertions.Expect(grid).ToBeVisibleAsync();
@@ -308,16 +317,18 @@ public sealed class HostDetailsSnapshotBrowserTests
         public bool MetricsUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
             Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null : [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
-        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
+        public Task LogGate { get; set; } = Task.CompletedTask;
+        public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
         {
+            await LogGate.WaitAsync(token);
             LogRange = (from, until);
             string text = filter?.Page == 3 ? "oldest log" : cursor is null ? "latest log" : "older log";
-            return Task.FromResult<HostLogPage?>(filter is { EventId: 1, Process: "agent.exe" }
+            return filter is { EventId: 1, Process: "agent.exe" }
                 ? new([new(agent, message, Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent, "System", 1, now, now, "",
                     "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)
                 : new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
                 "log", 1, now, now, text, null, null, null, null, null, null)], filter?.Page == 3 ? null : "next",
-                Facets: new([new(AgentLogSourceKind.WindowsEvent, "System", null, null, 7)], [new("Information", 51)], [])));
+                Facets: new([new(AgentLogSourceKind.WindowsEvent, "System", null, null, 7)], [new("Information", 51)], []));
         }
         public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) =>
             Task.FromResult<HostMetricThresholdStatus?>(null);

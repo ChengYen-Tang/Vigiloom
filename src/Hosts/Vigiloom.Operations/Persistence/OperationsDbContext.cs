@@ -66,6 +66,10 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             .IncludeProperties(x => new { x.ResourceKind, x.ResourceId })
             .UseDataCompression(DataCompressionType.Page);
         timeline.HasIndex(x => new { x.ResourceId, x.Time, x.RowId });
+        // Host log pages and filters check device ownership by local log row.
+        timeline.HasIndex(x => new { x.ResourceId, x.LocalLogRowId })
+            .HasFilter("[Source] = N'host-log' AND [LocalLogRowId] IS NOT NULL")
+            .UseDataCompression(DataCompressionType.Page);
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<OperationAuditRecord> audit = modelBuilder.Entity<OperationAuditRecord>();
         audit.ToTable("AuditEvents");
         audit.HasKey(x => x.RowId).IsClustered();

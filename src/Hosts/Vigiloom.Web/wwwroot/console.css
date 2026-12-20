@@ -28,6 +28,10 @@ html:lang(zh) { line-break: strict; }
     animation: show-progress .25s step-end;
 }
 @keyframes show-progress { from { visibility: hidden; } to { visibility: visible; } }
+.log-pending { display: grid; gap: 8px; }
+:is(.rail-links, .tabs, .log-levels, .log-pages) a[aria-busy="true"] {
+    color: var(--accent); cursor: progress; box-shadow: inset 0 -2px var(--accent);
+}
 h1, h2, h3 { text-wrap: balance; font-weight: 600; }
 button, input, select, textarea { font: inherit; }
 a { color: var(--accent); }

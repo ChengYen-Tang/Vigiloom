@@ -7,6 +7,16 @@
 
 @using Vigiloom.Web.Components.Devices.LogBrowser
 
+@if (loading)
+{
+    <section class="card log-pending" role="status">
+        <h2>@Heading</h2>
+        <span class="muted">@RangeLabel</span>
+        <span>@T("正在讀取日誌…", "正在读取日志…", "Loading logs…")</span>
+    </section>
+    return;
+}
+
 <div class="native-logs">
     <LogSidebar Id="Id" Filter="filter" Windows="Windows" Linux="Linux" SettingsUrl="@SourceSettings"
                 Categories="@(data?.Facets?.Categories ?? [])" Choose="CategoryLink" />
@@ -37,7 +47,7 @@
             <input type="hidden" name="channel" value="@filter.Channel" />
             <input type="hidden" name="exact" value="1" />
             <details class="navigation-select">
-                <summary>@($"{from:MM/dd HH:mm} – {until:MM/dd HH:mm} UTC")</summary>
+                <summary>@RangeLabel</summary>
                 <div class="card log-range">
                     <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" step="1" value="@Format(from)" required /></label>
                     <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" step="1" value="@Format(until)" required /></label>
@@ -151,6 +161,8 @@
     private HostLogFilter filter = new(null, null, null);
     private DateTimeOffset from;
     private DateTimeOffset until;
+    private string RangeLabel => $"{from:MM/dd HH:mm} – {until:MM/dd HH:mm} UTC";
+    private bool loading;
     private string? cursor;
     private string? error;
     private string BaseUrl => $"/devices/{Id:D}";
@@ -190,6 +202,7 @@
             return;
         }
         CancellationToken token = HttpContext.RequestAborted;
+        loading = true;
         try
         {
             data = await Host.GetLogsAsync(Id, from, until, cursor, token, filter);
@@ -205,6 +218,7 @@
                     ? T("日誌查詢逾時，請縮短時間範圍後重試", "日志查询超时，请缩短时间范围后重试", "Log query timed out. Try a shorter range.")
                     : T("暫時無法取得日誌", "暂时无法获取日志", "Logs are temporarily unavailable");
         }
+        finally { loading = false; }
     }
 
     private long MatchingCount => data?.Facets?.Levels

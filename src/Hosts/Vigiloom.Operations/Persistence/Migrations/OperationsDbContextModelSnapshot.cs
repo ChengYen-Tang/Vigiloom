@@ -17,7 +17,7 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220010338_OrderTimelinePages";
+    public override string LastMigrationId => "20261220023939_IndexHostLogOwnership";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -642,17 +642,22 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MessageId")
                     .IsUnique();
 
+                IndexBuilder index = b.HasIndex("ResourceId", "LocalLogRowId")
+                    .HasFilter("[Source] = N'host-log' AND [LocalLogRowId] IS NOT NULL");
+
+                SqlServerIndexBuilderExtensions.UseDataCompression(index, DataCompressionType.Page);
+
                 b.HasIndex("ResourceId", "TraceId")
                     .IsUnique()
                     .HasFilter("[TraceId] IS NOT NULL");
 
                 b.HasIndex("ResourceId", "Time", "RowId");
 
-                IndexBuilder index = b.HasIndex("Time", "Source", "RowId")
+                IndexBuilder index0 = b.HasIndex("Time", "Source", "RowId")
                     .IsDescending(true, false, true);
 
-                SqlServerIndexBuilderExtensions.UseDataCompression(index, DataCompressionType.Page);
-                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "ResourceKind", "ResourceId" });
+                SqlServerIndexBuilderExtensions.UseDataCompression(index0, DataCompressionType.Page);
+                SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "ResourceKind", "ResourceId" });
 
                 b.ToTable("TimelineRecords", "operations");
             });

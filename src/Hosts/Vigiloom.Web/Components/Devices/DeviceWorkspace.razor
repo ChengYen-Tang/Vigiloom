@@ -68,7 +68,16 @@
             case "inventory": <HostInventory Id="Id" Group="Group" /> break;
             case "processes": <HostRuntime Id="Id" Group="Group" /> break;
             case "logs" when IsDialogBackground: break;
-            case "logs": <HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" /> break;
+            case "logs":
+                @* Keep the source form in the initial HTML on direct visits and full form posts. *@
+                RenderFragment logs = @<HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" />;
+                @if (HttpMethods.IsGet(HttpContext.Request.Method) &&
+                    HttpContext.Request.Headers.Accept.ToString().Contains("blazor-enhanced-nav=on", StringComparison.OrdinalIgnoreCase))
+                {
+                    <StreamingPanel>@logs</StreamingPanel>
+                }
+                else { @logs }
+                break;
             case "security": <HostIntegrity Id="Id" Group="Group" Capabilities="@(agent?.State == AgentConnectionState.Online ? agent.Process?.Capabilities : null)" CanScan="@(device.Enabled && !device.Archived)" /> break;
             case "ping":
                 <DevicePingHistory Id="Id" Group="Group" Targets="@(device.Address.Length == 0 ? [] : [device.Address, .. device.AdditionalTargets])" Adapters="device.Adapters" Follow="device.Follow" Status="pingStatus" />
@@ -144,21 +153,34 @@
         CancellationToken token = HttpContext.RequestAborted;
         device = await Devices.GetAsync(Id, token);
         if (device is null) return;
+        await Task.WhenAll(ReadGroupAsync(token), ReadPingAsync(token), ReadAgentAsync(token));
+        primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
+    }
+
+    private async Task ReadGroupAsync(CancellationToken token)
+    {
         groupName = null;
         if (Group is Guid group)
         {
             try { groupName = (await Groups.GetAsync(group, token))?.Name; }
             catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read group {GroupId}.", group); }
         }
+    }
+
+    private async Task ReadPingAsync(CancellationToken token)
+    {
         pingStatus = null;
-        if (device.Enabled && !device.Archived)
+        if (device is { Enabled: true, Archived: false })
         {
             try { pingStatus = (await Ping.GetStatusesAsync([DeviceList.ToSnapshot(device)], token)).GetValueOrDefault(Id); }
             catch (HttpRequestException exception) { Logger.LogWarning(exception, "Could not read Ping status for device {DeviceId}.", Id); }
         }
-        primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
+    }
+
+    private async Task ReadAgentAsync(CancellationToken token)
+    {
         agent = null;
-        if (device.DeepMonitoring)
+        if (device is { DeepMonitoring: true })
         {
             try { agent = await Agents.GetAsync(Id, token); }
             catch (HttpRequestException exception) { Logger.LogWarning(exception, "Could not read Agent status for device {DeviceId}.", Id); }
