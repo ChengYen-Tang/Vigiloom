@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
@@ -165,6 +166,7 @@ if (rabbitEnabled || temporalEnabled)
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
     builder.Services.AddHostedService<WorkDispatcher>();
 }
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
@@ -177,6 +179,7 @@ if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.SeparateAgentChannelDuration();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseRateLimiter();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/channel") ||
     context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||

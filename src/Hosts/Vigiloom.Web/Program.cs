@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Web.Workspace;
 using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.AgentVersions;
@@ -415,6 +417,7 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
 
+builder.Services.AddChangeSignals(builder.Configuration, listen: true);
 WebApplication? app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(app.Configuration["Services:Network:Url"]) && string.IsNullOrWhiteSpace(app.Configuration["Services:Resources:Url"]))
@@ -484,7 +487,18 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseAntiforgery();
+app.Use(async (HttpContext context, RequestDelegate next) =>
+{
+    await next(context);
+    if (!HttpMethods.IsPost(context.Request.Method) || context.Response.StatusCode is < 200 or >= 400 ||
+        !context.User.IsInRole(WorkspaceAccess.Administrator)) return;
+    ChangeArea area = WorkspaceChanges.EditedArea(context.Request.Path);
+    // Schedule saves redirect. Validation failures and retention previews render the form again.
+    if (area is ChangeArea.PingSettings or ChangeArea.SpeedSettings && context.Response.StatusCode < 300) return;
+    if (area != ChangeArea.None) context.RequestServices.GetRequiredService<ChangeSignals>().Mark(area);
+});
 
 // Resolve storage only for an authorized Dashboard request; liveness and public assets do not depend on SQL.
 ((IApplicationBuilder)app).Map("/admin/jobs", dashboard =>
@@ -534,6 +548,8 @@ app.MapHealthTargetEndpoints();
 app.MapLogQuotaEndpoints();
 app.MapOperationAuditEndpoints();
 app.MapPlatformStatusEndpoints();
+app.MapGet("/api/v1/workspace/changes", WorkspaceChanges.Stream)
+    .RequireAuthorization(AccessPolicies.MonitoringRead).ExcludeFromDescription();
 app.MapGet("/api/v1/workspace/session", BrowserSession.Read)
     .RequireAuthorization(AccessPolicies.MonitoringRead).ExcludeFromDescription();
 app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceIdentityService service, CancellationToken token) =>

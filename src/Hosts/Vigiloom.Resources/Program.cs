@@ -134,6 +134,7 @@ builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
 
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
@@ -147,6 +148,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.MapWorkHistoryEndpoints();
 app.MapPost("/internal/v1/devices/audit", async (OperationAuditQuery query, DeviceAuditFeed feed, CancellationToken token) =>
     AuditFeedLimits.Valid(query) ? Results.Ok(await feed.QueryAsync(query, token)) : Results.BadRequest());

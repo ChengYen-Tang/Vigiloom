@@ -2,6 +2,7 @@ using System.Data.Common;
 using Google.Protobuf;
 using Microsoft.Net.Http.Headers;
 using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Authentication;
 
@@ -33,6 +34,8 @@ internal static class OtlpHttpReceiver
         try
         {
             ExportResult result = await export(source, body.Message, token);
+            if (result.Status is ExportStatus.Complete or ExportStatus.Partial)
+                context.RequestServices?.GetService<ChangeSignals>()?.Mark(ChangeArea.Application);
             if (result.Status == ExportStatus.Unauthorized) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Otlp, source.SourceId);
             if (result.ServiceNotAuthorized) diagnostics?.Record(ReceptionRejectionKind.ServiceNotAuthorized, ReceptionIngress.Otlp, source.SourceId);
             return OtlpResponse.FromResult(context, result, response);

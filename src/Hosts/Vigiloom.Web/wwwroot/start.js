@@ -131,7 +131,7 @@ window.vigiloomSession = async () => {
 };
 
 openWorkspaceDialog();
-Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
+const workspaceStarted = Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
     .then(() => {
         Blazor.addEventListener("enhancedload", openWorkspaceDialog);
         let source, pending, progress, opener;
@@ -151,6 +151,7 @@ Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang 
         }
         Blazor.addEventListener("enhancednavigationstart", () => {
             endNavigation();
+            if (document.documentElement.hasAttribute("data-live-refresh") && !source) return;
             pending = source;
             if (!document.querySelector("[data-workspace-dialog][open]"))
                 opener = pending?.closest("main a[href]")?.getAttribute("href");

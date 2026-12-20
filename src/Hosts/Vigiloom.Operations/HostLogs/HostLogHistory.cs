@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Operations.Domain.Logs;
@@ -24,6 +25,19 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
 
     public async Task<HostLogPage> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until,
         string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter = null, bool summaryOnly = false)
+    {
+        try { return await ReadPageAsync(deviceId, from, until, cursor, sourceId, token, filter, summaryOnly); }
+        catch (SqlException exception) when (exception.Number == 1205)
+        {
+            // A live reader can be selected as the deadlock victim during ingestion.
+            // Retry the entire read once with a fresh context, including the facets.
+            await Task.Delay(100, token);
+            return await ReadPageAsync(deviceId, from, until, cursor, sourceId, token, filter, summaryOnly);
+        }
+    }
+
+    private async Task<HostLogPage> ReadPageAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until,
+        string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter, bool summaryOnly)
     {
         from = from.ToUniversalTime(); until = until.ToUniversalTime();
         if (deviceId.Version != 7 || until <= from || until - from > TimeSpan.FromDays(31) ||

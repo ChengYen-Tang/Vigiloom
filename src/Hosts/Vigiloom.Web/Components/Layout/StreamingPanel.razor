@@ -7,5 +7,7 @@
 
     internal static bool CanStream(HttpContext? context) =>
         context is not null && HttpMethods.IsGet(context.Request.Method) &&
+        !(context.Request.GetTypedHeaders().Referer is { IsAbsoluteUri: true } source &&
+          source.PathAndQuery == $"{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}") &&
         context.Request.Headers.Accept.ToString().Contains("blazor-enhanced-nav=on", StringComparison.OrdinalIgnoreCase);
 }

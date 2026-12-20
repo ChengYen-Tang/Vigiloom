@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.BuildingBlocks.Identifiers;
 using Vigiloom.Contracts.SpeedTests;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Network.Domain.SpeedTests;
 using Vigiloom.Network.Persistence;
 
@@ -9,7 +10,7 @@ namespace Vigiloom.Network.Application.SpeedTests;
 public enum SpeedRequestStatus { Accepted, Busy, NotDue }
 public sealed record SpeedRequestResult(SpeedRequestStatus Status, Guid? RunId = null);
 public sealed record SpeedLease(Guid Id, Guid LeaseId, int MaxMiB, int TimeoutSeconds);
-public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : ISpeedCancellation
+public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts, ChangeSignals? changes = null) : ISpeedCancellation
 {
     public async Task<SpeedRequestResult> RequestAsync(Guid requestId, CancellationToken token)
     {
@@ -31,6 +32,7 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
         settings.NextAutomaticAt = SpeedDatabase.NextAutomatic(now, settings.IntervalHours);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Speed);
         return new(SpeedRequestStatus.Accepted, run.Id);
     }
     public async Task<SpeedLease?> ClaimAsync(CancellationToken token)
@@ -55,6 +57,7 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
         run.State = SpeedTestState.Running; run.StartedAt = now; run.LeaseId = ResourceIds.Create();
         run.LeaseUntil = now.AddSeconds(run.TimeoutSeconds + 30);
         await db.SaveChangesAsync(token); await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Speed);
         return new(run.Id, run.LeaseId.Value, run.MaxMiB, run.TimeoutSeconds);
     }
     public async Task<bool> MayContinueAsync(SpeedLease lease, CancellationToken token)
@@ -81,7 +84,9 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
             }
             await db.SaveChangesAsync(token);
         }
-        await transaction.CommitAsync(token); return true;
+        await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Speed);
+        return true;
     }
     public async Task<bool> CompleteAsync(SpeedLease lease, SpeedMeasurement measurement, CancellationToken token)
     {
@@ -98,7 +103,10 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
         run.LatencyMilliseconds = measurement.LatencyMilliseconds; run.Bytes = measurement.Bytes;
         run.DiagnosticCode = run.State == SpeedTestState.Cancelled ? "cancelled" : measurement.DiagnosticCode;
         run.CompletedAt = now; run.LeaseUntil = null;
-        await db.SaveChangesAsync(token); await transaction.CommitAsync(token); return true;
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Speed);
+        return true;
     }
     private static async Task RecoverAsync(NetworkDbContext db, DateTimeOffset now, CancellationToken token)
     {

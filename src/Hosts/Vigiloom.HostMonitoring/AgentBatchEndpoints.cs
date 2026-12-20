@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
@@ -48,6 +49,8 @@ internal static class AgentBatchEndpoints
         }
 
         BatchReceiptResult result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.Payload, token);
+        if (result.Status == BatchReceiptStatus.Accepted)
+            context.RequestServices.GetRequiredService<ChangeSignals>().Mark(ChangeArea.Host);
         if (result.Status == BatchReceiptStatus.RateLimited && result.RetryAfter is { } retryAfter)
             context.Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         return result.Status switch

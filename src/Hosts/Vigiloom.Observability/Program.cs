@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -229,6 +230,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHostedService<ObservabilityMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["observability"]; options.IsLightweightServer = true; });
 }
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -259,6 +261,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
 {
     context.Response.Headers.CacheControl = "no-store";

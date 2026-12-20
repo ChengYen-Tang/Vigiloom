@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Persistence;
 
 namespace Vigiloom.HostMonitoring.Application;
 
 /// <summary>Stores Agent heartbeat and queue-session state in the host database.</summary>
-public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock)
+public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock, ChangeSignals? changes = null)
 {
     public async Task<AgentIdentityStatus> RecordAsync(RegisteredAgentIdentity identity, AgentHeartbeatReport? report, CancellationToken token)
     {
@@ -36,6 +37,7 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
         }
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+        changes?.Mark(ChangeArea.Host);
         return staleSession ? AgentIdentityStatus.Conflict : AgentIdentityStatus.Success;
     }
 

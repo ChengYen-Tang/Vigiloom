@@ -102,7 +102,7 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            Settings settings = new();
+            TestPingSettings settings = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -161,18 +161,6 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
 
-    private sealed class Settings : IPingSettings
-    {
-        public int Writes { get; private set; }
-        public Task<PingSettingsSnapshot> GetAsync(CancellationToken token) => Task.FromResult(new PingSettingsSnapshot(30, 2, 3, 2, 64, Writes == 0 ? "v1" : "v2"));
-        public Task<PingSettingsSnapshot?> UpdateAsync(PingSettingsInput input, Guid actor, CancellationToken token)
-        {
-            Assert.AreNotEqual(Guid.Empty, actor);
-            if (input.Version != "v1" || Writes != 0) return Task.FromResult<PingSettingsSnapshot?>(null);
-            Writes++;
-            return Task.FromResult<PingSettingsSnapshot?>(new(input.IntervalSeconds, input.TimeoutSeconds, input.FailureThreshold, input.SuccessThreshold, input.MaxConcurrency, "v2"));
-        }
-    }
     private sealed class Retention : IPingRetentionSettings
     {
         public bool Updated { get; private set; }

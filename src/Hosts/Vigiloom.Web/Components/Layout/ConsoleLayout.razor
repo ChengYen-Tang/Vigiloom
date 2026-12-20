@@ -4,7 +4,7 @@
 @using Vigiloom.Web.Components.Account
 @inject NavigationManager Navigation
 
-<div class="console">
+<div class="console" data-live="@(canRead ? "session" : "public")" data-areas="@Vigiloom.Web.Workspace.WorkspaceChanges.WatchedAreas(HttpContext?.Request)">
     <aside class="rail">
         <a class="brand" href="/"><ConsoleIcon Name="brand" />Vigiloom</a>
         @NavigationLinks
@@ -39,6 +39,7 @@
                 }
             </div>
         </header>
+        <LiveNotice />
         @if (StreamPage)
         {
             <StreamingPanel>@Body</StreamingPanel>

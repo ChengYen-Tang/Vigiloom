@@ -1,10 +1,11 @@
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Network.Application;
 
 /// <summary>A bounded scan; the SQL store arbitrates leases across processes.</summary>
-public sealed class PingRunner(PingSettings settings, PingStore store, IPingProbe probe, TimeProvider clock)
+public sealed class PingRunner(PingSettings settings, PingStore store, IPingProbe probe, TimeProvider clock, ChangeSignals? changes = null)
 {
     public async Task<string?> RunOnceAsync(CancellationToken token, string? revision = null, bool refreshCatalog = true)
     {
@@ -56,6 +57,7 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
             PingMeasurement? result = await probe.MeasureAsync(lease.Target, current.TimeoutSeconds, token);
             if (!await store.CommitAsync(lease, current, result, measuredAt, "central", token))
                 Interlocked.Exchange(ref stopClaiming, 1);
+            else changes?.Mark(ChangeArea.Ping);
         }
     }
 }

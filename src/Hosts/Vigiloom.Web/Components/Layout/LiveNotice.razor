@@ -1,0 +1,6 @@
+@inject NavigationManager Navigation
+
+<div class="live-notice" role="status" hidden>
+    @T("有新資料，已保留你正在編輯的內容。", "有新数据，已保留你正在编辑的内容。", "New data is available. Your edits are preserved.")
+    <a href="@Navigation.Uri" data-enhance-nav="false" data-discard-changes>@T("捨棄編輯並更新", "放弃编辑并更新", "Discard edits and refresh")</a>
+</div>

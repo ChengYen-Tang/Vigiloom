@@ -6,15 +6,17 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations.Work;
 
 /// <summary>Persists Operations work and its Temporal delivery receipt in one transaction.</summary>
-public sealed class OperationsWorkHandler(IConfiguration configuration, NotificationWriter notifications, OperationAuditWriter audits, TimelineWriter timeline) : IServiceWorkHandler
+public sealed class OperationsWorkHandler(IConfiguration configuration, NotificationWriter notifications, OperationAuditWriter audits,
+    TimelineWriter timeline, ChangeSignals? changes = null) : IServiceWorkHandler
 {
-    public Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
+    public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
         string connection = configuration.GetConnectionString("Operations")
             ?? throw new InvalidOperationException("ConnectionStrings:Operations is required.");
@@ -71,6 +73,10 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
             else await audits.AppendAsync(db, transaction, ResourceAudit.Convert(item), token);
             return null;
         });
-        return handler.ExecuteAsync(work, cancellationToken);
+        string? result = await handler.ExecuteAsync(work, cancellationToken);
+        if (work.Kind is NotificationWork.Kind or EventTimelineWork.Kind or EventTimelineWork.BatchKind or
+            PingTransitionDelivery.Kind or HealthTransitionDelivery.Kind)
+            changes?.Mark(ChangeArea.Events);
+        return result;
     }
 }

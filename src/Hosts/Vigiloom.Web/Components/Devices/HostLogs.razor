@@ -235,10 +235,12 @@
     private string Link(string? next, Guid? entry = null, HostLogFilter? criteria = null)
     {
         HostLogFilter selectedFilter = criteria ?? filter;
+        bool rolling = selectedFilter.Page == 1 && next is null && entry is null &&
+            !HttpContext.Request.Query.ContainsKey("until") && !HttpContext.Request.Query.ContainsKey("from");
         return InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
         {
             ["file"] = selectedFilter.FileId?.ToString("D"), ["exact"] = selectedFilter.Exact ? "1" : null,
-            ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = Format(from), ["until"] = Format(until),
+            ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = rolling ? null : Format(from), ["until"] = rolling ? null : Format(until),
             ["logPage"] = selectedFilter.Page > 1 ? selectedFilter.Page.ToString(CultureInfo.InvariantCulture) : null,
             ["channel"] = selectedFilter.Channel, ["provider"] = selectedFilter.Provider, ["eventId"] = selectedFilter.EventId?.ToString(CultureInfo.InvariantCulture),
             ["user"] = selectedFilter.User, ["process"] = selectedFilter.Process,

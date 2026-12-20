@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Telemetry;
@@ -213,6 +214,7 @@ static IEnumerable<IOutboxHandler> SecurityPublishers(IServiceProvider provider)
 
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Security")
     ?? throw new InvalidOperationException("ConnectionStrings:Security is required.")));
+builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -234,6 +236,7 @@ ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builde
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseApiChangeSignals();
 app.UseRateLimiter();
 app.MapPublicInventory();
 app.MapPublicIntelligenceEndpoints();
