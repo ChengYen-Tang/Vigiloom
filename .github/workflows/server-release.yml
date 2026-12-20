@@ -12,13 +12,26 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE_NAMESPACE: docker.io/kenneth850511
+
+concurrency:
+  group: server-release
+  cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: source
+        shell: bash
+        run: bash .github/scripts/release-source.sh server
       - id: version
         shell: bash
         env:
@@ -26,6 +39,17 @@ jobs:
         run: |
           version="${REQUESTED_VERSION:-$(python3 -c 'import json; print(json.load(open("packaging/server/release.json"))["version"])')}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo 'Invalid server version' >&2; exit 1; }
+          # Leave room for the longest suffix, -windows-ltsc2025-amd64.
+          if (( ${#version} > 105 )); then
+            echo 'Server version is too long for a Docker tag.' >&2
+            exit 1
+          fi
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/server-v$version" >/dev/null || status=$?
+          if [[ "$status" != 2 ]]; then
+            echo 'The release tag already exists or could not be checked.' >&2
+            exit 1
+          fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -36,10 +60,16 @@ jobs:
       matrix:
         include:
           - rid: win-x64
-            os: windows-latest
+            os: windows-2025
+            dockerfile: Dockerfile.windows
+            image_suffix: windows-ltsc2025-amd64
           - rid: linux-x64
             os: ubuntu-latest
+            dockerfile: Dockerfile
+            image_suffix: linux-amd64
     runs-on: ${{ matrix.os }}
+    env:
+      IMAGE_TAG: ${{ needs.prepare.outputs.version }}-${{ matrix.image_suffix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -50,43 +80,107 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_RID: ${{ matrix.rid }}
+          RELEASE_DOCKERFILE: ${{ matrix.dockerfile }}
         run: |
           $package = Join-Path $env:RUNNER_TEMP "vigiloom-server-$env:RELEASE_RID"
-          New-Item -ItemType Directory -Force $package | Out-Null
-          foreach ($name in @('Web', 'Migrator', 'Gateway', 'Identity', 'Resources', 'Network', 'HostMonitoring', 'Observability', 'Operations', 'Security')) {
+          $archives = Join-Path $env:RUNNER_TEMP "server-release-packages-$env:RELEASE_RID"
+          New-Item -ItemType Directory -Force $package, $archives | Out-Null
+
+          function Write-ReleaseArchive($source, $filename) {
+            $archive = Join-Path $archives $filename
+            if ($IsWindows) {
+              Compress-Archive -Path (Join-Path $source '*') -DestinationPath $archive
+            } else {
+              tar -czf $archive -C $source .
+              if ($LASTEXITCODE -ne 0) { throw "Could not create $filename." }
+            }
+            $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+            "$hash  $filename" | Set-Content -Encoding ascii "$archive.sha256"
+          }
+
+          function Assert-ReadyToRun($assembly) {
+            $reader = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($assembly))
+            try {
+              $header = $reader.PEHeaders.CorHeader.ManagedNativeHeaderDirectory
+              if ($header.Size -lt 4 -or $reader.GetSectionData($header.RelativeVirtualAddress).GetReader().ReadUInt32() -ne 0x00525452) {
+                throw "Missing ReadyToRun header in $assembly"
+              }
+            } finally {
+              $reader.Dispose()
+            }
+          }
+
+          $release = Get-Content packaging/server/release.json -Raw | ConvertFrom-Json -AsHashtable
+          $dockerfile = Get-Content "packaging/server/$env:RELEASE_DOCKERFILE" -Raw
+          $extension = if ($IsWindows) { 'zip' } else { 'tar.gz' }
+          foreach ($service in $release.services.GetEnumerator()) {
+            $name = $service.Value
             $project = "src/Hosts/Vigiloom.$name/Vigiloom.$name.csproj"
-            $output = Join-Path $package ($name.ToLowerInvariant())
-            dotnet publish $project -c Release -r $env:RELEASE_RID --self-contained true -o $output "-p:Version=$env:RELEASE_VERSION"
-            if ($LASTEXITCODE -ne 0) { throw "Publishing $name failed." }
+            $directory = $name.ToLowerInvariant()
+            $output = Join-Path $package $directory
+            $publishArgs = @(
+              $project, '-c', 'Release', '-r', $env:RELEASE_RID, '--self-contained', 'true',
+              "-p:Version=$env:RELEASE_VERSION",
+              "-p:ErrorOnDuplicatePublishOutputFiles=$($name -ne 'Migrator')"
+            )
+            $download = Join-Path $env:RUNNER_TEMP "download-$env:RELEASE_RID-$directory"
+            dotnet publish @publishArgs -o $download -p:PublishReadyToRun=true
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $name for GitHub failed." }
+            Assert-ReadyToRun (Join-Path $download "Vigiloom.$name.dll")
+            Copy-Item LICENSE $download
+            Write-ReleaseArchive $download "vigiloom-$($service.Key)-$env:RELEASE_VERSION-$env:RELEASE_RID.$extension"
+
+            # Reuse the compiled IL without copying the larger ReadyToRun files into the image.
+            dotnet publish @publishArgs -o $output --no-build -p:PublishReadyToRun=false
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $name for Docker failed." }
+            $executable = if ($IsWindows) { "Vigiloom.$name.exe" } else { "Vigiloom.$name" }
+            $dockerfile.Replace('__SERVICE_DIRECTORY__', $directory).Replace('__SERVICE_EXECUTABLE__', $executable) |
+              Set-Content -LiteralPath (Join-Path $output 'Dockerfile') -Encoding utf8
+            Copy-Item LICENSE $output
           }
-          Copy-Item packaging/server/README.md (Join-Path $package 'README.md')
-          Copy-Item -Recurse packaging/temporal (Join-Path $package 'temporal')
           if (-not $IsWindows) {
-            Copy-Item packaging/server/Dockerfile $package
-            Copy-Item packaging/server/compose-instance.sh $package
-            Copy-Item packaging/server/compose.microservices.yaml $package
-            Copy-Item packaging/server/container.env.example $package
-            docker compose --env-file packaging/server/container.env.example -f packaging/server/compose.microservices.yaml --profile setup config --quiet
+            $deployment = Join-Path $env:RUNNER_TEMP 'vigiloom-deployment'
+            New-Item -ItemType Directory -Force $deployment | Out-Null
+            Copy-Item LICENSE, packaging/server/README.md, packaging/server/compose-instance.sh, packaging/server/compose.microservices.yaml $deployment
+            Copy-Item -Recurse docs $deployment
+            Copy-Item -Recurse packaging/temporal, packaging/server/systemd $deployment
+            $composeEnvironment = Join-Path $deployment 'container.env.example'
+            Copy-Item packaging/server/container.env.example $composeEnvironment
+            Add-Content -LiteralPath $composeEnvironment -Value "VIGILOOM_IMAGE_TAG=$env:RELEASE_VERSION"
+            docker compose --env-file $composeEnvironment -f (Join-Path $deployment 'compose.microservices.yaml') --profile setup config --quiet
             if ($LASTEXITCODE -ne 0) { throw 'Microservice Compose configuration is invalid.' }
-            Copy-Item -Recurse packaging/server/systemd (Join-Path $package 'systemd')
+            Write-ReleaseArchive $deployment "vigiloom-deployment-$env:RELEASE_VERSION.tar.gz"
           }
-          $archive = Join-Path $env:RUNNER_TEMP "server-$env:RELEASE_VERSION-$env:RELEASE_RID"
-          if ($IsWindows) {
-            Compress-Archive -Path (Join-Path $package '*') -DestinationPath "$archive.zip"
-            $archive = "$archive.zip"
-          } else {
-            tar -czf "$archive.tar.gz" -C $package .
-            if ($LASTEXITCODE -ne 0) { throw 'Server archive creation failed.' }
-            $archive = "$archive.tar.gz"
-          }
-          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
-          "$hash  $([IO.Path]::GetFileName($archive))" | Set-Content -Encoding ascii "$archive.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.rid }}
-          path: ${{ runner.temp }}/server-${{ needs.prepare.outputs.version }}-${{ matrix.rid }}.*
+          path: ${{ runner.temp }}/server-release-packages-${{ matrix.rid }}/*
           if-no-files-found: error
           retention-days: 7
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push service images
+        shell: pwsh
+        env:
+          RELEASE_RID: ${{ matrix.rid }}
+        run: |
+          if ($IsWindows) {
+            # The hosted Windows Docker daemon builds Windows containers with the classic builder.
+            $env:DOCKER_BUILDKIT = '0'
+          }
+          $package = Join-Path $env:RUNNER_TEMP "vigiloom-server-$env:RELEASE_RID"
+          $release = Get-Content packaging/server/release.json -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($service in $release.services.GetEnumerator()) {
+            $context = Join-Path $package ($service.Value.ToLowerInvariant())
+            $image = "$env:IMAGE_NAMESPACE/vigiloom-$($service.Key):$env:IMAGE_TAG"
+            docker build --tag $image $context
+            if ($LASTEXITCODE -ne 0) { throw "Building $image failed." }
+            docker push $image
+            if ($LASTEXITCODE -ne 0) { throw "Pushing $image failed." }
+          }
 
   release:
     needs: [prepare, build]
@@ -100,21 +194,47 @@ jobs:
           pattern: server-*
           path: packages
           merge-multiple: true
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish multi-platform service images
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          services="$(jq -er '.services | keys[]' packaging/server/release.json)"
+          windows_descriptor="$RUNNER_TEMP/windows-descriptor.json"
+          while IFS= read -r service; do
+            image="$IMAGE_NAMESPACE/vigiloom-$service"
+            windows_image="$image:$RELEASE_VERSION-windows-ltsc2025-amd64"
+            # Preserve the Windows build number. Buildx resolves this descriptor by digest.
+            windows_version="$(docker buildx imagetools inspect --format '{{json .Image}}' "$windows_image" |
+              jq -er 'select(.os == "windows" and .architecture == "amd64") | ."os.version" | select(type == "string" and length > 0)')"
+            docker buildx imagetools inspect --format '{{json .Manifest}}' "$windows_image" |
+              jq --arg version "$windows_version" '{digest, platform: {os: "windows", architecture: "amd64", "os.version": $version}}' > "$windows_descriptor"
+            docker buildx imagetools create --tag "$image:$RELEASE_VERSION" --file "$windows_descriptor" \
+              "$image:$RELEASE_VERSION-linux-amd64"
+          done <<< "$services"
+
+          if [[ "$RELEASE_VERSION" != *-* ]]; then
+            while IFS= read -r service; do
+              image="$IMAGE_NAMESPACE/vigiloom-$service"
+              docker buildx imagetools create --tag "$image:latest" "$image:$RELEASE_VERSION"
+            done <<< "$services"
+          fi
       - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ needs.prepare.outputs.source }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_PREFIX: server-v
         run: |
           tag="server-v$RELEASE_VERSION"
-          set +e
-          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null
-          status=$?
-          set -e
-          if [[ "$status" != 2 ]]; then
-            echo 'The release tag already exists or could not be checked.' >&2
-            exit 1
-          fi
           flags=()
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Server $RELEASE_VERSION" --notes 'Vigiloom central platform packages.' packages/*
+          previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
+          [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" "${flags[@]}" --title "Server $RELEASE_VERSION" --generate-notes packages/*

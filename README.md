@@ -38,17 +38,23 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 
 依地點、環境或系統建立群組，將同一設備或服務加入多個群組，快速找到相關資源。內建 Administrator 與 Read only 角色，並提供 Web API，讓其他系統與工具整合。
 
-## 啟動預覽版
+## 使用 Docker Compose
 
 安裝並啟動支援 Linux 容器的 Docker 與 Compose，然後在專案目錄執行下列指令。
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL、Temporal、RabbitMQ 和 Garnet 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
+Compose 會從 Docker Hub 拉取 `kenneth850511/vigiloom-*` 的 `latest`，並啟動 SQL Server、PostgreSQL、Temporal、RabbitMQ 和 Garnet。首次啟動會初始化資料庫。正式版發布後才會有 `latest`，也可以在 `.env` 設定 `VIGILOOM_IMAGE_TAG` 使用已發布的指定版本。
 
-更新原始碼後，使用相同的 `docker compose up -d --build` 重建服務與資料庫移轉程式，並在服務啟動前套用必要移轉。
+啟動後，開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員。預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。其他電腦和 Agent 可以用這台電腦可連線的 IP 或網域連線。
+
+開發時，加入 `compose.dev.yaml` 從各服務的 Dockerfile 建置。修改原始碼後可用同一指令重建。
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+```
 
 預覽版使用 Docker 具名磁碟區保存 SQL Server、PostgreSQL、RabbitMQ、平台金鑰與 Agent 套件。在同一個 Compose 專案下，執行 `docker compose down` 再啟動會沿用這些資料。**請勿加上 `-v`，以免刪除磁碟區及資料。**
 
