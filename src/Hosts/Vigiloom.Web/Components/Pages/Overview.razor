@@ -228,13 +228,16 @@
     private static string Ratio(WorkspaceSection section) => section.Unavailable ? "—" : ConsoleText.HealthRatio(section.Healthy, section.Total);
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";
-    private static int? Waiting(WorkspaceSection section) => section.Affected is int affected ? Math.Max(0, section.Attention - affected) : null;
     private static string? ServiceCoverage(WorkspaceSection section)
     {
-        if (section.Affected is not int affected || section.Total == 0) return null;
-        string coverage = T($"異常 {affected} · 等待資料 {Waiting(section)}", $"异常 {affected} · 等待数据 {Waiting(section)}", $"{affected} affected · {Waiting(section)} waiting");
-        int inactive = Math.Max(0, section.Total - section.Healthy.GetValueOrDefault() - section.Attention);
-        return inactive > 0 ? $"{coverage} · {T("已停止或停用", "已停止或停用", "Stopped or disabled")} {inactive}" : coverage;
+        if (section.Unavailable || section.Total == 0 || section.Affected is not int affected || section.Healthy is not int healthy) return null;
+        int waiting = Math.Max(0, section.Attention - affected);
+        int inactive = Math.Max(0, section.Total - healthy - section.Attention);
+        List<string> details = new(3);
+        if (affected > 0) details.Add(T($"異常 {affected}", $"异常 {affected}", $"{affected} affected"));
+        if (waiting > 0) details.Add(T($"等待資料 {waiting}", $"等待数据 {waiting}", $"{waiting} waiting"));
+        if (inactive > 0) details.Add(T($"已停止或停用 {inactive}", $"已停止或停用 {inactive}", $"{inactive} stopped or disabled"));
+        return details.Count == 0 ? T("異常 0", "异常 0", "0 affected") : string.Join(" · ", details);
     }
     private static string? AgentHeartbeat(WorkspaceSection section) => section.Unavailable ? null
         : section.Total == 0 ? T("群組內沒有 Agent", "组内没有 Agent", "No Agents in this group")

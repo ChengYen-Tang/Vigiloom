@@ -17,7 +17,7 @@
     <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@(assignment?.PackageVersion ?? "—")"
               Tone="@(CurrentResult is { } result ? ResultTone(result.Result) : "")"
               Detail="@(CurrentResult is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? T("等待回報", "等待上报", "Awaiting report") : null)" />
-    <StatCard Title="@T("設定套用", "设置应用", "Settings applied")" Value="@SettingsLabel"
+    <StatCard Title="@T("設定套用", "设置应用", "Settings status")" Value="@SettingsLabel" Tone="@SettingsTone"
               Detail="@(settingsStatus?.AppliedAt is { } applied ? $"{T("上次套用", "上次应用", "Last applied")} {At(applied)}" : null)" />
 </div>
 <section class="card">
@@ -145,6 +145,14 @@
         return exists && agentId is Guid agent ? await Versions.GetAsync(agent, token) : null;
     }
 
+    private string SettingsTone => settingsStatus?.State switch
+    {
+        AgentSettingsApplyState.Applied => "good",
+        AgentSettingsApplyState.Failed => "bad",
+        AgentSettingsApplyState.Offline or AgentSettingsApplyState.ClockUncertain or AgentSettingsApplyState.ReportStale => "warn",
+        _ => "neutral"
+    };
+
     private string SettingsLabel
     {
         get
@@ -161,6 +169,12 @@
             {
                 AgentSettingsApplyState.Failed => T("套用失敗", "应用失败", "Failed to apply"),
                 AgentSettingsApplyState.Offline => T("Agent 離線", "Agent 离线", "Agent offline"),
+                AgentSettingsApplyState.Disabled => T("已停用", "已停用", "Disabled"),
+                AgentSettingsApplyState.NotRegistered => T("尚未註冊", "尚未注册", "Not registered"),
+                AgentSettingsApplyState.WaitingForHeartbeat => T("等待心跳", "等待心跳", "Awaiting heartbeat"),
+                AgentSettingsApplyState.WaitingForReport => T("等待回報", "等待上报", "Awaiting report"),
+                AgentSettingsApplyState.ClockUncertain => T("時間未確認", "时间未确认", "Clock uncertain"),
+                AgentSettingsApplyState.ReportStale => T("回報已過期", "上报已过期", "Report outdated"),
                 _ => T("等待套用", "等待应用", "Waiting to apply")
             };
         }
