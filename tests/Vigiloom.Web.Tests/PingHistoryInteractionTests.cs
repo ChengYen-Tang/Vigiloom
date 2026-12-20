@@ -52,7 +52,8 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         ILocator panel = page.Locator("main section").Filter(new() { Has = page.Locator("select[name=target]") });
         await panel.GetByRole(AriaRole.Cell, new() { Name = "12", Exact = true }).WaitForAsync();
-        await panel.GetByRole(AriaRole.Cell, new() { Name = "Timeout", Exact = true }).WaitForAsync();
+        await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "逾時", Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "成功", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(panel.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         await panel.Locator("select[name=target]").SelectOptionAsync("example.net");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
@@ -64,6 +65,10 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await Assertions.Expect(panel.Locator("select[name=target]")).ToHaveValueAsync("adapter:eth0");
         Assert.AreEqual("eth0", history.LastQuery!.AdapterId);
         Assert.IsNull(history.LastQuery.Target);
+        history.Empty = true;
+        await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
+        await Assertions.Expect(panel.GetByText("此時段沒有 Ping 紀錄")).ToBeVisibleAsync();
+        await Assertions.Expect(panel.Locator("figure.time-series-chart")).ToHaveCountAsync(0);
         await panel.Locator("input[name=from]").FillAsync("2030-01-02T00:00");
         await panel.Locator("input[name=to]").FillAsync("2030-01-01T00:00");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
@@ -79,9 +84,11 @@ public sealed class PingHistoryInteractionTests(TestContext context)
     private sealed class History : IPingHistoryClient
     {
         public PingHistoryQuery? LastQuery { get; private set; }
+        public bool Empty { get; set; }
         public Task<PingHistoryPage?> QueryAsync(PingHistoryQuery query, CancellationToken token)
         {
             LastQuery = query;
+            if (Empty) return Task.FromResult<PingHistoryPage?>(new([], false, [], 1, 50, 0, [], false, null));
             DateTimeOffset at = query.From.AddHours(1);
             PingHistorySample[] samples = [new(at, at, PingOutcome.Success, true, 12, "127.0.0.1"),
                 new(at.AddMinutes(1), at.AddMinutes(1), PingOutcome.Timeout, false, null, "127.0.0.1")];

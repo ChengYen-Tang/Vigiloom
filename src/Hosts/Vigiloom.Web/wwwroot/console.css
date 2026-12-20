@@ -568,6 +568,23 @@ dialog.connection-notice::backdrop { background: #10121abf; }
 .host-workspace h1 { font-size: clamp(1.65rem, 3vw, 2.125rem); }
 .host-workspace .tabs a { padding: 6px 12px; font-size: 14px; font-weight: 600; }
 .host-workspace .card { gap: 9px; }
+.host-workspace .host-performance { gap: 16px; }
+.host-readings { display: grid; grid-template-columns: 1fr 1.35fr 1fr; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+.host-readings .stat { background: none; border: 0; border-radius: 0; padding: 0 16px; gap: 6px; }
+.host-readings .stat:first-child { padding-inline-start: 0; }
+.host-readings .stat:last-child { padding-inline-end: 0; }
+.host-readings .stat + .stat { border-inline-start: 1px solid var(--border); }
+.host-readings .value:not(.warn) { color: var(--text); font-weight: 500; }
+.host-readings meter { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.heartbeat-reading { border-top: 1px solid var(--border); padding-top: 12px; font-size: .9rem; }
+.heartbeat-reading span { display: block; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+    .host-readings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .host-readings .stat { grid-template-columns: minmax(0, 1fr) auto; padding: 0; gap: 2px 8px; align-items: center; }
+    .host-readings .stat + .stat { border-inline-start: 0; }
+    .host-readings .stat > small { grid-column: 1 / -1; }
+    .host-readings .value { font-size: 1.2rem; }
+}
 .host-workspace .button { font-size: 13px; font-weight: 600; min-height: 32px; }
 .host-workspace .badge { align-items: center; gap: 5px; font-size: 12px; }
 .host-workspace .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
@@ -745,6 +762,7 @@ dialog.connection-notice::backdrop { background: #10121abf; }
     .settings-directory .actions { width: 100%; }
     .settings-directory input { flex: 1; width: auto; }
     .filters > label:not(.check) { flex: 1 1 135px; }
+    .filters > label:has(> input[type=datetime-local]) { flex-basis: 15rem; }
     .filters input[type=search] { flex: 1 1 100%; }
     .form-grid, .detail-fields, .dialog-settings-form { grid-template-columns: minmax(0, 1fr); }
     .agent-collection .tabs a { padding: 8px; font-size: .9rem; flex: 1 0 28%; text-align: center; }

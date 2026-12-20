@@ -7,7 +7,13 @@
 @inject ILogger<DevicePingHistory> Logger
 
 <section class="card">
-    <h2>@T("Ping 歷史", "Ping 历史", "Ping history")</h2>
+    <div class="heading">
+        <h2>@T("Ping 歷史", "Ping 历史", "Ping history")</h2>
+        @if (data?.LastObservedAt is DateTimeOffset latest)
+        {
+            <small>@T("區間最後量測", "区间最后测量", "Last in range") @ConsoleText.Time(latest) UTC</small>
+        }
+    </div>
     <form method="get" action="@($"/devices/{Id:D}/ping")" class="filters">
         <InventoryFields />
         @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
@@ -27,19 +33,48 @@
         <button class="button" type="submit">@T("查詢", "查询", "Apply")</button>
     </form>
     @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    else if (data is null)
+    {
+        <p role="status">@T("找不到設備", "找不到设备", "Device not found")</p>
+    }
     else
     {
-        <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
-        @if (data is { Items.Count: > 0 })
+        @if (data.RollupsPending)
+        {
+            <small role="status">@T("部分量測尚未計入趨勢", "部分测量尚未计入趋势", "Some samples are still being processed for the chart")</small>
+        }
+        @if (points.Length > 0)
+        {
+            <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
+        }
+        @if (data.Items.Count > 0)
         {
             <div class="table"><table><thead><tr><th>UTC</th><th>IP</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
             <tbody>@foreach (PingHistorySample sample in data.Items)
-            { <tr><td>@ConsoleText.Time(sample.OccurredAt)</td><td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td><td>@sample.Outcome</td><td>@ConsoleText.Number(sample.LatencyMilliseconds)</td></tr> }</tbody></table></div>
+            {
+                <tr>
+                    <td>@ConsoleText.Time(sample.OccurredAt)</td>
+                    <td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td>
+                    <td class="@(sample.Succeeded ? null : "warn")">@OutcomeLabel(sample)</td>
+                    <td>@ConsoleText.Number(sample.LatencyMilliseconds)</td>
+                </tr>
+            }</tbody></table></div>
         }
-        @if (data is not null)
+        else if (data.Total == 0)
+        {
+            <p role="status">@(points.Length == 0
+                ? T("此時段沒有 Ping 紀錄", "此时段没有 Ping 记录", "No Ping records in this range")
+                : T("此時段僅有彙整趨勢", "此时段仅有汇总趋势", "Only aggregated trends are available for this range"))</p>
+        }
+        else
+        {
+            <p role="status">@T("此頁沒有量測紀錄", "此页没有测量记录", "No samples on this page")</p>
+        }
+        @if (data.Page > 1 || data.Total > data.PageSize)
         {
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
                 @if (data.Page > 1) { <a class="button" href="@PageLink(data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                <span>@T($"第 {data.Page} 頁，共 {data.Total:N0} 筆", $"第 {data.Page} 页，共 {data.Total:N0} 条", $"Page {data.Page} · {data.Total:N0} samples")</span>
                 @if ((long)data.Page * data.PageSize < data.Total && data.Page < 10000)
                 { <a class="button" href="@PageLink(data.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
@@ -68,6 +103,9 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        data = null;
+        points = [];
+        error = null;
         CancellationToken token = HttpContext.RequestAborted;
         IQueryCollection query = HttpContext.Request.Query;
         DateTimeOffset now = Clock.GetUtcNow();
@@ -91,7 +129,6 @@
         {
             data = await Reader.QueryAsync(request, token);
             points = data?.Buckets.Select(item => new TimeSeriesPoint(item.Start, item.AverageMilliseconds)).ToArray() ?? [];
-            error = null;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
@@ -99,6 +136,16 @@
             error = T("暫時無法取得 Ping 歷史", "暂时无法取得 Ping 历史", "Ping history is temporarily unavailable");
         }
     }
+
+    private static string OutcomeLabel(PingHistorySample sample) => sample.Outcome switch
+    {
+        PingOutcome.Timeout => T("逾時", "超时", "Timeout"),
+        PingOutcome.Unreachable => T("無法到達", "无法到达", "Unreachable"),
+        PingOutcome.DnsError => T("DNS 解析失敗", "DNS 解析失败", "DNS lookup failed"),
+        PingOutcome.PermissionDenied => T("權限不足", "权限不足", "Permission denied"),
+        PingOutcome.MonitorError => T("監測端錯誤", "监测端错误", "Monitor error"),
+        _ => sample.Succeeded ? T("成功", "成功", "Success") : T("失敗", "失败", "Failed")
+    };
 
     private static bool ReadDate(string? text, DateTimeOffset fallback, out DateTimeOffset date)
     {

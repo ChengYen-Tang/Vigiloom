@@ -124,13 +124,16 @@
     private string ClearFilters => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
         { ["tab"] = "inventory", ["group"] = Group?.ToString("D") }));
     private string DevicePath => $"/devices/{Id:D}";
-    private string Vulnerabilities => HostDialog.WithGroup(HttpContext.Request.Query, DevicePath + "/vulnerabilities", Group);
+    private string Vulnerabilities => QueryHelpers.AddQueryString(
+        HostDialog.WithGroup(HttpContext.Request.Query, DevicePath + "/vulnerabilities", Group),
+        new Dictionary<string, string?> { ["origin"] = "inventory", ["softwareSearch"] = search,
+            ["source"] = source?.ToString(), ["softwarePage"] = page > 1 ? page.ToString() : null });
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         IQueryCollection query = HttpContext.Request.Query;
-        search = query["search"].FirstOrDefault()?.Trim();
+        search = query[query["origin"] == "inventory" ? "softwareSearch" : "search"].FirstOrDefault()?.Trim();
         detail = query["inventoryDetail"].FirstOrDefault();
         page = int.TryParse(query["softwarePage"], out int number) ? Math.Clamp(number, 1, 1000) : 1;
         int.TryParse(query["evidencePage"], out int detailPage);

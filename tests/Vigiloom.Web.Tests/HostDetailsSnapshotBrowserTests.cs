@@ -78,6 +78,11 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
+        data.MetricsUnavailable = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(host.GetByRole(AriaRole.Alert)).ToContainTextAsync("暫時無法讀取主機效能");
+        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(0);
+        data.MetricsUnavailable = false;
         await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
@@ -291,8 +296,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
+        public bool MetricsUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
-            Task.FromResult<HostMetricValue[]?>([new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
+            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null : [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
         public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
         {
             LogRange = (from, until);

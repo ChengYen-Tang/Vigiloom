@@ -43,7 +43,7 @@
                 }
                 @if (!device.Archived)
                 {
-                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(Active, edit: true)">@T("編輯設備", "编辑设备", "Edit device")</a></AuthorizeView>
+                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯設備", "编辑设备", "Edit device")</a></AuthorizeView>
                 }
             </div>
         </div>
@@ -97,7 +97,7 @@
         }
         else if (!IsDialogBackground && Edit && !device.Archived)
         {
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Link(Active)" Group="Group" /></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Navigation.GetUriWithQueryParameter("edit", (bool?)null)" Group="Group" /></AuthorizeView>
         }
     }
 </main>
@@ -166,6 +166,6 @@
     }
 
     private string LifecycleLink(string action) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active), "action", action);
-    private string Link(string tab, bool edit = false) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}",
-        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["edit"] = edit ? "true" : null }));
+    private string Link(string tab) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}",
+        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D") }));
 }
