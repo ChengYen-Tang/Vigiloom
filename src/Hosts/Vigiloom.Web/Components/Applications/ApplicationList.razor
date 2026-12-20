@@ -231,21 +231,28 @@
                 await ReadPublishedAsync(token);
                 return;
             }
-            GroupServicePage directory = SelectedHealth is not null ? await FilterAsync(Number, token) : await ReadPageAsync(Number, token);
-            IReadOnlyDictionary<Guid, ApplicationListSummary> summaries = directory.Items.Count > 0
-                ? await Observation.ApplicationSummaryAsync(directory.Items.Select(item => item.Id).ToArray(), token)
-                : new Dictionary<Guid, ApplicationListSummary>();
+            GroupServicePage directory = await ReadDirectoryAsync(token);
+            Task<IReadOnlyDictionary<Guid, ApplicationListSummary>> summariesTask = directory.Items.Count > 0
+                ? Observation.ApplicationSummaryAsync(directory.Items.Select(item => item.Id).ToArray(), token)
+                : Task.FromResult<IReadOnlyDictionary<Guid, ApplicationListSummary>>(new Dictionary<Guid, ApplicationListSummary>());
+            bool needsOverview = overview is null && HttpMethods.IsGet(HttpContext.Request.Method);
+            if (needsOverview && (!string.IsNullOrWhiteSpace(Search) || directory.Items.Count != directory.Total))
+            {
+                Task<WorkspaceSection> counts = Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group);
+                await Task.WhenAll(summariesTask, counts);
+                overview = await counts;
+            }
+            IReadOnlyDictionary<Guid, ApplicationListSummary> summaries = await summariesTask;
             rows = directory.Items.Select(item =>
             {
                 ApplicationListSummary? summary = summaries.GetValueOrDefault(item.Id);
                 return new ApplicationRow(item.Id, item.Name, summary?.Health.Status.State ?? ServiceHealthState.Unknown, item.Environment, summary);
             }).ToArray();
             hasMore = (long)directory.Page * directory.PageSize < directory.Total;
-            if (HttpMethods.IsGet(HttpContext.Request.Method))
-                overview = Number == 1 && SelectedHealth is null && string.IsNullOrWhiteSpace(Search) &&
-                    rows.Length == directory.Total && rows.All(row => row.Summary is not null)
+            if (needsOverview && overview is null)
+                overview = rows.All(row => row.Summary is not null)
                     ? WorkspaceOverviewReader.SummarizeApplications(rows.Select(row => row.Summary!.Health))
-                    : await Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group, includeTelemetry: false);
+                    : await Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group);
             if (History is Guid id && (Group is null || rows.Any(item => item.Id == id)) && (await Published.ServiceAsync(id, token))?.HasPublicHistory == true)
                 historyId = id;
         }
@@ -273,6 +280,30 @@
         if (History is Guid id && data.Any(item => item.Id == id && item.HasPublicHistory)) historyId = id;
     }
 
+    private async Task<GroupServicePage> ReadDirectoryAsync(CancellationToken token)
+    {
+        bool filtered = SelectedHealth is not null;
+        if ((filtered || Number > 1) && string.IsNullOrWhiteSpace(Search) && HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            const int size = GroupLimits.PageSize;
+            long skip = (long)(Number - 1) * size;
+            int matches = 0;
+            List<GroupService> page = new(size);
+            overview = await Services.GetRequiredService<WorkspaceOverviewReader>()
+                .ReadApplicationSectionAsync(token, Group, collect: (service, health) =>
+                {
+                    if (filtered && !MatchesHealth(health)) return;
+                    if (matches++ >= skip && page.Count < size) page.Add(service);
+                });
+            if (!overview.Unavailable) return new(page, Number, size, matches);
+        }
+        return filtered ? await FilterAsync(Number, token) : await ReadPageAsync(Number, token);
+    }
+
+    private bool MatchesHealth(PublicHealthOverview? health) =>
+        (health is not null && WorkspaceOverviewReader.IsInactive(health)) == InactiveOnly &&
+        Matches(health?.Status.State ?? ServiceHealthState.Unknown);
+
     private Task<GroupServicePage> ReadPageAsync(int page, CancellationToken token) =>
         Services.GetRequiredService<Vigiloom.Web.Groups.IServiceMembership>().ListAsync(Group, false, Group is null ? null : true, Search is { Length: <= 100 } ? Search : null,
             page, token, excludeSelf: Group is null);
@@ -289,9 +320,7 @@
                 batch.Items.Select(item => item.Id).ToArray(), token);
             foreach (GroupService item in batch.Items)
             {
-                PublicHealthOverview? health = statuses.GetValueOrDefault(item.Id);
-                bool inactive = health is not null && WorkspaceOverviewReader.IsInactive(health);
-                if (inactive != InactiveOnly || !Matches(health?.Status.State ?? ServiceHealthState.Unknown)) continue;
+                if (!MatchesHealth(statuses.GetValueOrDefault(item.Id))) continue;
                 if (matches >= (long)(number - 1) * size && selected.Count < size) selected.Add(item);
                 matches++;
             }

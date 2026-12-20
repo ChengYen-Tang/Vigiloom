@@ -69,7 +69,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                 return;
             }
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
-            Assert.AreEqual(12, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
+            Assert.AreEqual(52, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
             Assert.HasCount(10, result.Ping.Items); Assert.DoesNotContain(x => x.Id == host, result.Ping.Items);
             Assert.AreEqual(host, Assert.ContainsSingle(result.Agents.Items).Id); Assert.AreEqual("離線", result.Agents.Items[0].State);
             Assert.AreEqual(3, result.Services.Total);
@@ -83,17 +83,43 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
             Assert.HasCount(2, result.Groups);
+
+            int reads = devices.Reads;
+            string offline = await reader.GetStringAsync("/devices?status=Unreachable", token);
+            Assert.Contains(critical.ToString("D"), offline);
+            Assert.DoesNotContain(host.ToString("D"), offline);
+            Assert.AreEqual(2, devices.Reads - reads, "The page and counts must share the two inventory reads.");
+            string later = await reader.GetStringAsync("/devices?page=2", token);
+            Assert.Contains(critical.ToString("D"), later);
+            Assert.Contains(host.ToString("D"), later);
+            Assert.DoesNotContain("Router", later);
+
+            devices.FailSecondOverviewPage = true;
+            string recovered = await reader.GetStringAsync("/devices?status=Unreachable", token);
+            Assert.Contains(critical.ToString("D"), recovered, "Discard an incomplete overview and read the directory.");
+            Assert.DoesNotContain(host.ToString("D"), recovered);
+
+            int statuses = observations.StatusRequests;
+            string inactive = await reader.GetStringAsync("/services?health=Inactive", token);
+            Assert.Contains(stoppedService.ToString("D"), inactive);
+            Assert.DoesNotContain(waitingService.ToString("D"), inactive);
+            Assert.AreEqual(1, observations.StatusRequests - statuses);
+            Assert.AreEqual(1, observations.TelemetryRequests, "The list does not need the dashboard's most recent telemetry.");
         }, context.CancellationToken);
 
     private sealed class Devices(Guid critical, Guid host, bool waitOnThirdPage) : HttpMessageHandler
     {
-        private readonly Guid[] first = Enumerable.Range(0, 10).Select(_ => Guid.CreateVersion7()).ToArray();
+        private readonly Guid[] first = Enumerable.Range(0, 50).Select(_ => Guid.CreateVersion7()).ToArray();
+        public bool FailSecondOverviewPage { get; set; }
         private readonly TaskCompletionSource secondPageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task SecondPageStarted => secondPageStarted.Task;
         public bool ReadSecondPage { get; private set; }
+        private int reads;
+        public int Reads => reads;
         public bool CancelledThirdPage { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            Interlocked.Increment(ref reads);
             string query = request.RequestUri!.Query;
             if (query.Contains("page=3", StringComparison.Ordinal))
             {
@@ -102,12 +128,14 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                 throw new InvalidOperationException("The abandoned device page returned.");
             }
             bool second = query.Contains("page=2", StringComparison.Ordinal);
+            if (second && FailSecondOverviewPage && query.Contains("summary=true", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             ReadSecondPage |= second;
             if (second) secondPageStarted.TrySetResult();
             Guid[] ids = second ? [critical, host] : first;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DeviceDetails[] items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
-            return await Json(new DevicePage(items, second ? 2 : 1, 10, waitOnThirdPage ? 21 : 12));
+            return await Json(new DevicePage(items, second ? 2 : 1, first.Length, waitOnThirdPage ? 101 : 52));
         }
     }
     private sealed class Ping(Guid critical, Guid host, Task secondPageStarted, Task agentStarted, bool fail) : IPingStatusReader
@@ -160,10 +188,21 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     private sealed class Observations(Guid healthy, Guid waiting, Guid stopped) : HttpMessageHandler
     {
         internal int TelemetryRequests { get; private set; }
+        internal int StatusRequests { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.RequestUri!.AbsolutePath == "/internal/v1/reception/latest-by-service")
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/application-list/summary")
+            {
+                Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);
+                Assert.AreEqual(stopped, Assert.ContainsSingle(ids!));
+                return await Json(new Dictionary<Guid, ApplicationListSummary>
+                {
+                    [stopped] = new(new(new(ServiceHealthState.Unknown, 0, 0), null, true, false), 0, null, null, null)
+                });
+            }
+            if (request.RequestUri.AbsolutePath == "/internal/v1/public-observation/statuses") StatusRequests++;
+            if (request.RequestUri.AbsolutePath == "/internal/v1/reception/latest-by-service")
             {
                 TelemetryRequests++;
                 Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);

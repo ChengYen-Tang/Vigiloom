@@ -5,6 +5,7 @@
 @using Vigiloom.Contracts.Publishing
 @using Vigiloom.Contracts.Resources
 @using Vigiloom.Web.Publishing
+@using Vigiloom.Web.Workspace
 @using Vigiloom.Web.Client.Components.PublicStatus
 @inject IServiceProvider Services
 @inject NavigationManager Navigation
@@ -248,8 +249,32 @@
             return;
         }
 
-        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> counts = Services
-            .GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>().ReadDeviceSectionsAsync(token, Group);
+        WorkspaceOverviewReader reader = Services.GetRequiredService<WorkspaceOverviewReader>();
+        if (string.IsNullOrWhiteSpace(Search))
+        {
+            const int size = 50;
+            long skip = (long)(Number - 1) * size;
+            List<DeviceRow> page = new(size);
+            int matches = 0;
+            overview = await reader.ReadDeviceSectionsAsync(token, Group, collect: (device, status) =>
+            {
+                if (Filter is Reachability filter && (!device.Enabled || (status?.State ?? Reachability.Unknown) != filter)) return;
+                if (matches++ < skip || page.Count == size) return;
+                page.Add(ToRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled, status));
+            });
+            if (!overview.Value.Ping.Unavailable)
+            {
+                rows = page.ToArray();
+                total = matches;
+                hasMore = (long)Number * size < matches;
+                return;
+            }
+            // The overview may fail on a later batch. Never display a partial page as complete.
+            await ReadMatchesAsync(token);
+            return;
+        }
+
+        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> counts = reader.ReadDeviceSectionsAsync(token, Group);
         await Task.WhenAll(counts, ReadMatchesAsync(token));
         overview = await counts;
     }
@@ -294,13 +319,13 @@
         IReadOnlyDictionary<Guid, PingOverviewStatus> pingStates = active.Length == 0
             ? new Dictionary<Guid, PingOverviewStatus>()
             : await Services.GetRequiredService<IPingStatusReader>().GetOverviewAsync(active, token);
-        return batch.Items.Select(device =>
-        {
-            PingOverviewStatus? state = pingStates.GetValueOrDefault(device.Id);
-            return new DeviceRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled,
-                state?.State ?? Reachability.Unknown, state?.MeasuredAt, false, state?.Target == device.Address ? null : state?.Target);
-        }).ToArray();
+        return batch.Items.Select(device => ToRow(device.Id, device.Name, device.Address, device.DeepMonitoring,
+            device.Enabled, pingStates.GetValueOrDefault(device.Id))).ToArray();
     }
+
+    private static DeviceRow ToRow(Guid id, string name, string address, bool deepMonitoring, bool enabled, PingOverviewStatus? state) =>
+        new(id, name, address, deepMonitoring, enabled, state?.State ?? Reachability.Unknown,
+            state?.MeasuredAt, false, state?.Target == address ? null : state?.Target);
 
     internal static PingDeviceSnapshot ToSnapshot(DeviceDetails item) =>
         new(item.Id, Convert.FromBase64String(item.Version), [item.Address, .. item.AdditionalTargets]);
