@@ -115,6 +115,8 @@ public sealed class SpeedJourneyTests
             ILocator row = page.Locator("main table tbody tr").First;
             await row.WaitForAsync();
             Assert.Contains(id.ToString("D"), (await row.GetByRole(AriaRole.Link).GetAttributeAsync("href"))!);
+            Assert.EndsWith($"#run-{id:D}", page.Url);
+            await Assertions.Expect(row.GetByRole(AriaRole.Link)).ToBeInViewportAsync();
         }
     }, outerToken), TestContext.CancellationToken);
 }

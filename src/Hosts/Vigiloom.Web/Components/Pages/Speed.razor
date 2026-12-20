@@ -51,7 +51,7 @@
         </section>
         <section class="card">
             <div class="heading">
-                <h2>@T("測速紀錄", "测速记录", "Speed test history")</h2>
+                <h2 id="run-history" tabindex="-1">@T("測速紀錄", "测速记录", "Speed test history")</h2>
                 @if (history.Total > 0) { <small>@T($"共 {history.Total} 筆", $"共 {history.Total} 条", $"{history.Total} total")</small> }
             </div>
             @if (history.Items.Count > 0)
@@ -70,7 +70,7 @@
                                 <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
                                 <td data-label="@Upload (Mbps)">@ConsoleText.Number(run.UploadMbps)</td>
                                 <td><span class="badge @ResultTone(run.State)">@ResultLabel(run.State)</span></td>
-                                <td><a class="button" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                                <td><a class="button" id="run-@run.Id" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
                             </tr>
                         }
                         </tbody>
@@ -80,15 +80,18 @@
             else { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
             @if (history.Page > 1 || history.Total > history.PageSize)
             {
-                <nav class="actions" aria-label="Pagination">
-                    @if (history.Page > 1) { <a class="button" href="@Link(history.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                    @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@Link(history.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+                <nav class="actions" aria-label="@T("測速紀錄分頁", "测速记录分页", "Speed test history pages")">
+                    @if (history.Page > 1) { <a class="button" href="@(Link(history.Page - 1) + "#run-history")">@T("上一頁", "上一页", "Previous")</a> }
+                    <small>@T($"第 {history.Page} 頁", $"第 {history.Page} 页", $"Page {history.Page}")</small>
+                    @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@(Link(history.Page + 1) + "#run-history")">@T("下一頁", "下一页", "Next")</a> }
                 </nav>
             }
         </section>
         @if (details is { } selected)
         {
-            <WorkspaceDialog TitleId="speed-run" Title="@T("測速明細", "测速明细", "Run details")" CloseUrl="@Link(history.Page)">
+            string returnUrl = Link(history.Page);
+            if (history.Items.Any(item => item.Id == selected.Summary.Id)) returnUrl += $"#run-{selected.Summary.Id:D}";
+            <WorkspaceDialog TitleId="speed-run" Title="@T("測速明細", "测速明细", "Run details")" CloseUrl="@returnUrl">
                 <div class="heading">
                     <span class="badge @ResultTone(selected.Summary.State)">@ResultLabel(selected.Summary.State)</span>
                     <small>@ConsoleText.Time(selected.Summary.RequestedAt) UTC</small>

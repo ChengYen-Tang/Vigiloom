@@ -165,7 +165,7 @@ body:has(dialog[open], .overlay) { overflow: hidden; }
 .overview-cards .value.neutral { color: var(--muted); font-size: 1.12rem; align-self: center; }
 .overview-cards .stat { gap: 8px; }
 @media (max-width: 1160px) {
-    .monitoring-overview .overview-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .monitoring-overview .overview-cards, .speed-workspace > .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .overview-cards .stat { padding: 16px; }
 }
 .navigation-select nav a[aria-current="true"] { background: var(--active); color: var(--accent); }
@@ -457,7 +457,8 @@ h1[tabindex="-1"]:focus { outline: none; }
     .notice-list td { overflow-wrap: anywhere; }
 }
 .event-selection { min-width: 0; }
-#event-controls, #event-detail, #timeline { scroll-margin-top: 32px; }
+#event-controls, #event-detail, #timeline, #run-history { scroll-margin-top: 32px; }
+.run-history a:target { scroll-margin-top: 35vh; outline: 2px solid currentColor; outline-offset: 2px; }
 .timeline-return { display: none; }
 .run-history td:nth-child(2) { color: var(--accent); }
 .run-history td:nth-child(3) { color: var(--blue); }
