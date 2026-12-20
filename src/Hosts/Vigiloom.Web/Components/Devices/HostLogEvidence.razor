@@ -1,7 +1,7 @@
 @page "/devices/{Id:guid}/host-logs/{AgentId:guid}/{MessageId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 <PageTitle>@Title - Vigiloom</PageTitle>
-<HostDialog Id="Id" Tab="logs" Title="@Title">
+<HostDialog Id="Id" Tab="logs" Title="@Title" CloseUrl="@Back">
     <h2>@Title</h2>
     <LogEvidenceContent Id="Id" AgentId="AgentId" MessageId="MessageId" />
 </HostDialog>
@@ -10,5 +10,9 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid AgentId { get; set; }
     [Parameter] public Guid MessageId { get; set; }
+    [SupplyParameterFromQuery] private string? Timeline { get; set; }
+    private string? Back => Timeline is not null &&
+        (Timeline.StartsWith("/events?", StringComparison.Ordinal) || Timeline.StartsWith("/security?", StringComparison.Ordinal)) &&
+        Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(Timeline) ? Timeline : null;
     private static string Title => T("主機日誌", "主机日志", "Host log");
 }

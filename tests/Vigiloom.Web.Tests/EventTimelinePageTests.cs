@@ -71,6 +71,9 @@ public sealed class EventTimelinePageTests(TestContext context)
             Assert.Contains("journal", entries[0].TextContent);
             Assert.AreEqual("network ready", entries[0].QuerySelector(".event-preview")!.TextContent);
             Assert.AreEqual("QA host", document.QuerySelector(".event-target")!.TextContent);
+            string related = document.QuerySelector("a[href*='/host-logs/']")!.GetAttribute("href")!;
+            Assert.Contains("timeline=/events?source=host-log&page=1&selection=0&until=", WebUtility.UrlDecode(related));
+            Assert.Contains("#event-controls", WebUtility.UrlDecode(related));
             Assert.Contains("daemon stopped", entries[1].TextContent);
             Assert.IsNull(entries[1].QuerySelector("script"));
 
@@ -127,7 +130,7 @@ public sealed class EventTimelinePageTests(TestContext context)
                     new("inventory", received, Groups.Id, "device", "package A", "package A evidence", "/devices"),
                     new("inventory", received, Groups.Id, "device", "package B", "package B evidence", "/devices")],
                 "host-log" => [
-                    new("host-log", received, Groups.Id, "device", "主機日誌：journal", "network ready", "/devices"),
+                    new("host-log", received, Groups.Id, "device", "主機日誌：journal", "network ready", $"/devices/{Groups.Id:D}/host-logs/{Guid.CreateVersion7():D}/{Guid.CreateVersion7():D}"),
                     new("host-log", received, Groups.Id, "device", "主機日誌：journal", "<script>daemon stopped</script>", "/devices")],
                 "vulnerability" => [new("vulnerability", received, Groups.Id, "device", "CVE", "evidence", "/devices?search=CVE")],
                 _ => []

@@ -133,7 +133,7 @@
                             <EventNavigation Index="Selected" Count="items.Length" Link="EventLink" />
                             <a class="button timeline-return" href="@(Link(Number, Selected) + "#timeline")">@T("回到時間線", "回到时间线", "Back to timeline")</a>
                         </div>
-                        <InvestigationDetails Target="@Target(items[Selected])" Event="items[Selected]" Group="Group" />
+                        <InvestigationDetails Target="@Target(items[Selected])" Event="items[Selected]" Group="Group" Timeline="@EventLink(Selected)" />
                     </div>
                 }
             </div>

@@ -197,6 +197,11 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.Contains("search=security", next);
         Assert.Contains("selection=0", next);
         Assert.Contains("security rule", (await Open(next)).QuerySelector("dialog")!.TextContent);
+
+        string record = $"/devices/{deviceId:D}/host-logs/{Guid.CreateVersion7():D}/{Guid.CreateVersion7():D}";
+        const string timeline = "/events?source=host-log&page=2&selection=1#event-controls";
+        Assert.AreEqual(timeline, (await Open($"{record}?timeline={Uri.EscapeDataString(timeline)}")).QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
+        Assert.AreEqual($"/devices/{deviceId:D}?tab=logs", (await Open($"{record}?timeline=//example.org")).QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
     }, TestContext.CancellationToken);
 
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
