@@ -46,6 +46,7 @@
   <data name="漏洞評估" xml:space="preserve"><value>漏洞评估</value></data>
   <data name="安全基準" xml:space="preserve"><value>安全基准</value></data>
   <data name="IOC 比對" xml:space="preserve"><value>IOC 比对</value></data>
+  <data name="YARA 規則命中" xml:space="preserve"><value>YARA 规则命中</value></data>
   <data name="YARA 掃描" xml:space="preserve"><value>YARA 扫描</value></data>
   <data name="請選擇有效的日期。" xml:space="preserve"><value>请选择有效的日期。</value></data>
   <data name="開始日期不能晚於結束日期。" xml:space="preserve"><value>开始日期不能晚于结束日期。</value></data>

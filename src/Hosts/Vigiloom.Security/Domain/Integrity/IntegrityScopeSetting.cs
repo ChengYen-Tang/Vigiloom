@@ -10,6 +10,8 @@ public sealed class IntegrityScopeSetting
     public Guid DeviceId { get; set; }
     public long Revision { get; set; }
     public string DefinitionJson { get; set; } = "";
+    public Guid? YaraRuleId { get; set; }
+    public Guid? YaraActor { get; set; }
     public Guid UpdatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? RetiredAt { get; set; }

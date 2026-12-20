@@ -228,6 +228,8 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentAssignments
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IAgentAssignments>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>());
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.YaraScanAccess>();
+builder.Services.AddHttpClient("yara-public", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient("security", (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";

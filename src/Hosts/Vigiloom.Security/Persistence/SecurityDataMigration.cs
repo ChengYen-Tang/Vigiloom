@@ -19,12 +19,20 @@ public static class SecurityDataMigration
         "VulnerabilityFindings", "VulnerabilityEvaluations", "VulnerabilityCoverage", "VulnerabilityRuns", "VulnerabilityInventoryEvidence", "VulnerabilityUnknownPackages"
     ];
 
-    public static Task CopyAsync(string source, string target, bool dedicatedSecuritySource, CancellationToken token = default)
+    public static async Task CopyAsync(string source, string target, bool dedicatedSecuritySource, CancellationToken token = default)
     {
-        List<SqlTableDataMigration.TableMapping> mappings = Tables.Select(name => new SqlTableDataMigration.TableMapping("security", name, "security", name)).ToList();
-        mappings.Add(new(dedicatedSecuritySource ? "security" : "agent", "YaraScans", "security", "YaraScans", OptionalSourceColumns: ["StartedAt"]));
+        List<SqlTableDataMigration.TableMapping> mappings = Tables.Select(name => new SqlTableDataMigration.TableMapping("security", name, "security", name,
+            OptionalSourceColumns: name == "IntegrityScopes" ? ["YaraRuleId", "YaraActor"] : null)).ToList();
+        SqlTableDataMigration.ValidateConnections(source, target);
+        await using (SqlConnection connection = new(source))
+        {
+            await connection.OpenAsync(token);
+            await using SqlCommand check = new("SELECT OBJECT_ID(N'[security].[YaraRules]', N'U')", connection);
+            if (await check.ExecuteScalarAsync(token) is int) mappings.Insert(0, new("security", "YaraRules", "security", "YaraRules"));
+        }
+        mappings.Add(new(dedicatedSecuritySource ? "security" : "agent", "YaraScans", "security", "YaraScans", OptionalSourceColumns: ["StartedAt", "RuleName", "Directory", "ChangedKeysJson"]));
         if (dedicatedSecuritySource) mappings.Add(new("scheduling", "Outbox", "scheduling", "Outbox"));
-        return SqlTableDataMigration.CopyAsync(source, target, mappings, token,
+        await SqlTableDataMigration.CopyAsync(source, target, mappings, token,
             (sourceDb, targetDb, transaction, ct) => CopyReceiptsAsync(sourceDb, targetDb, transaction, dedicatedSecuritySource, ct));
     }
 

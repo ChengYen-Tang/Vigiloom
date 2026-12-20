@@ -8,13 +8,13 @@ public enum YaraScanStatus { Completed, FileTooLarge, TimedOut, Unavailable, Fai
 public sealed record YaraScanResult(YaraScanStatus Status, string Output, string Error, bool OutputTruncated,
     TimeSpan? CpuTime = null, long InputBytes = 0, bool Started = false, string? EngineVersion = null);
 
-/// <summary>Runs the installed YARA engine on one explicitly selected file.</summary>
+/// <summary>Runs the installed YARA engine on a file, a directory, or only the changed files in a scope.</summary>
 public static class YaraScanner
 {
     private const int OutputLimit = 64 * 1024;
 
     public static async Task<YaraScanResult> ScanAsync(string executable, string rules, string file,
-        long maximumBytes, TimeSpan timeout, CancellationToken cancellationToken)
+        long maximumBytes, TimeSpan timeout, CancellationToken cancellationToken, bool directory = false, string[]? changedKeys = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentException.ThrowIfNullOrWhiteSpace(rules);
@@ -22,20 +22,45 @@ public static class YaraScanner
         if (maximumBytes <= 0 || timeout < TimeSpan.FromSeconds(1) || timeout > TimeSpan.FromHours(1))
             throw new ArgumentOutOfRangeException(nameof(timeout));
         cancellationToken.ThrowIfCancellationRequested();
+        string? manifest = null;
         try
         {
             string targetPath = Path.GetFullPath(file);
             string rulePath = Path.GetFullPath(rules);
-            FileInfo? target = new(targetPath);
-            if (!target.Exists) return new(YaraScanStatus.Unavailable, "", "File not found.", false);
-            long fileBytes = target.Length;
-            if (fileBytes > maximumBytes) return new(YaraScanStatus.FileTooLarge, "", "", false);
+            long fileBytes = 0;
+            int skipped = 0;
+            if (directory)
+            {
+                if (!Directory.Exists(targetPath) || YaraTargets.Linked(targetPath))
+                    return new(YaraScanStatus.Unavailable, "", "A local directory without links is required.", false);
+                if (changedKeys is not null)
+                {
+                    manifest = rulePath + ".list";
+                    (fileBytes, skipped) = await YaraTargets.WriteAsync(targetPath, changedKeys, maximumBytes, manifest, cancellationToken);
+                    if (changedKeys.Length == skipped) return new(YaraScanStatus.Unavailable, "", "No changed files remain readable within the size limit.", false);
+                    targetPath = manifest;
+                }
+            }
+            else
+            {
+                FileInfo target = new(targetPath);
+                if (changedKeys is not null || !target.Exists || YaraTargets.Linked(targetPath))
+                    return new(YaraScanStatus.Unavailable, "", "File not found or linked.", false);
+                fileBytes = target.Length;
+                if (fileBytes > maximumBytes) return new(YaraScanStatus.FileTooLarge, "", "", false);
+            }
             string? engineVersion = await ReadVersionAsync(executable, cancellationToken);
             ProcessStartInfo start = new(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
             start.ArgumentList.Add("--no-follow-symlinks");
             // The Agent owns the deadline; leave the engine a little longer so its own timeout
             // cannot be mistaken for an ordinary scan failure at the same instant.
             start.ArgumentList.Add("--timeout=" + (Math.Ceiling(timeout.TotalSeconds) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (directory)
+            {
+                start.ArgumentList.Add(manifest is null ? "--recursive" : "--scan-list");
+                start.ArgumentList.Add("--threads=1");
+                start.ArgumentList.Add("--skip-larger=" + maximumBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
             start.ArgumentList.Add(rulePath);
             start.ArgumentList.Add(targetPath);
             using Process? process = Process.Start(start);
@@ -54,12 +79,21 @@ public static class YaraScanner
             }
             (string Text, bool Truncated) stdout = await output;
             (string Text, bool Truncated) stderr = await error;
+            if (skipped > 0)
+            {
+                string detail = $"Skipped {skipped} changed files (missing, linked, or too large).\n" + stderr.Text;
+                stderr = detail.Length > OutputLimit ? (detail[..OutputLimit], true) : (detail, stderr.Truncated);
+            }
             return new(process.ExitCode == 0 ? YaraScanStatus.Completed : YaraScanStatus.Failed,
                 stdout.Text, stderr.Text, stdout.Truncated || stderr.Truncated, CpuTime(process), fileBytes, true, engineVersion);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
             return new(YaraScanStatus.Unavailable, "", exception.Message, false);
+        }
+        finally
+        {
+            if (manifest is not null) File.Delete(manifest);
         }
     }
 

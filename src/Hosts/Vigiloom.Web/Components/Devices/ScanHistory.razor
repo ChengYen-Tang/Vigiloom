@@ -22,19 +22,33 @@
             <small>@device?.Name</small>
             <h1 id="yara-create">@T("建立 YARA 掃描", "创建 YARA 扫描", "Create YARA scan")</h1>
         </div>
+        <nav class="actions" aria-label="YARA">
+            @foreach ((string key, string label) in Modes)
+            {
+                <a class="button @(key == Current ? "primary" : "")" href="@ModeUrl(key)" aria-current="@(key == Current ? "page" : null)">@label</a>
+            }
+        </nav>
+        @if (Current != "custom" && Actor is Guid actor)
+        {
+            <ScanSetup Device="Id" Actor="actor" Mode="@Current" ListUrl="@Url" Group="Group" />
+        }
+        else
+        {
         <section class="card settings-editor" aria-labelledby="yara-create">
             @if (message is not null) { <p class="bad" role="alert">@message</p> }
             <EditForm Model="Input" FormName="yara-create" method="post" OnValidSubmit="CreateAsync" class="form-grid">
-                <DataAnnotationsValidator />
-                <label>@T("檔案路徑", "文件路径", "File path")<InputText @bind-Value="Input.Path" required maxlength="4096" /></label>
+                <DataAnnotationsValidator /><ValidationSummary />
+                <label>@T("主機上的絕對路徑", "主机上的绝对路径", "Absolute path on the host")<InputText @bind-Value="Input.Path" required maxlength="1024" /></label>
+                <label class="check"><InputCheckbox @bind-Value="Input.Directory" />@T("掃描整個目錄與子目錄", "扫描整个目录与子目录", "Scan directory and subdirectories")</label>
                 <label>@T("YARA 規則", "YARA 规则", "YARA rules")<InputTextArea @bind-Value="Input.Rules" rows="8" required /></label>
                 <div class="form-grid dialog-settings-form">
-                    <label>@T("最高檔案大小（MiB）", "最大文件大小（MiB）", "Maximum file size (MiB)")<InputNumber @bind-Value="Input.MaximumMiB" min="1" required /></label>
-                    <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="1" required /></label>
+                    <label>@T("最高檔案大小（MiB）", "最大文件大小（MiB）", "Maximum file size (MiB)")<InputNumber @bind-Value="Input.MaximumMiB" min="1" max="1024" required /></label>
+                    <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="1" max="3600" required /></label>
                 </div>
                 <div><button type="submit" class="button primary">@T("建立掃描", "创建扫描", "Create scan")</button></div>
             </EditForm>
         </section>
+        }
     }
     else if (Scan.HasValue)
     {
@@ -47,6 +61,14 @@
             </div>
             <section class="card detail-stack">
                 <dl class="detail-fields">
+                    @if (selected.Request.RuleName is string name)
+                    {
+                        <div><dt>@T("規則集", "规则集", "Rule set")</dt><dd>@name</dd></div>
+                    }
+                    @if (selected.Request.ChangedKeys is { } keys)
+                    {
+                        <div><dt>@T("異動檔案", "变动文件", "Changed files")</dt><dd>@keys.Length</dd></div>
+                    }
                     <div><dt>@T("狀態", "状态", "Status")</dt><dd>@JobState(selected)</dd></div>
                     <div><dt>@T("開始", "开始", "Started") UTC</dt><dd>@ConsoleText.Time(selected.StartedAt)</dd></div>
                     <div><dt>@T("要求時間", "请求时间", "Requested") UTC</dt><dd>@ConsoleText.Time(selected.RequestedAt)</dd></div>
@@ -56,7 +78,7 @@
                     <small>@ConsoleText.Time(report.CompletedAt) UTC · @report.EngineVersion</small>
                     @if (report.Outcome == YaraScanOutcome.Completed && !report.OutputTruncated && ParseMatches(report.Output) is { } matches)
                     {
-                        <StatCard Title="@T("命中", "命中", "Matches")" Value="@matches.Length.ToString()" Tone="@(matches.Length > 0 ? "warn" : "good")" />
+                        <StatCard Title="@T("命中", "命中", "Matches")" Value="@matches.Length.ToString()" Tone="@(matches.Length > 0 || report.Error.Length > 0 ? "warn" : "good")" />
                         @if (matches.Length > 0)
                         {
                             <div class="table record-table"><table>
@@ -116,6 +138,16 @@
 </HostDialog>
 
 @code {
+    [SupplyParameterFromQuery] private string? Mode { get; set; }
+    private static (string, string)[] Modes => [
+        ("quick", T("快速掃描", "快速扫描", "Quick scan")),
+        ("auto", T("異動時掃描", "变动时扫描", "On change")),
+        ("rules", T("規則庫", "规则库", "Rule library")),
+        ("custom", T("自訂掃描", "自定义扫描", "Custom scan"))];
+    private string Current => Mode is "auto" or "rules" or "custom" ? Mode : "quick";
+    private string ModeUrl(string key) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url,
+        new Dictionary<string, string?> { ["create"] = "true", ["mode"] = key });
+
     private bool CanManage => HttpContext.User.IsInRole(WorkspaceAccess.Administrator);
     private bool Creating => Create && CanManage && unavailable is null && device is { Archived: false, DeepMonitoring: true, Enabled: true };
 
@@ -185,10 +217,10 @@
 
     private async Task CreateAsync()
     {
-        if (!Creating || Actor is not Guid actor) return;
+        if (!Creating || Current != "custom" || Actor is not Guid actor) return;
         try
         {
-            YaraScanJob? result = await Scans.CreateAsync(Id, new(Input.Path, Input.Rules, Input.MaximumMiB * 1_048_576L, Input.TimeoutSeconds),
+            YaraScanJob? result = await Scans.CreateAsync(Id, new(Input.Path, Input.Rules, Input.MaximumMiB * 1_048_576L, Input.TimeoutSeconds, Input.Directory),
                 actor, HttpContext.RequestAborted);
             if (result is not null)
             {
@@ -214,8 +246,10 @@
     }
 
     private string ScanLink(Guid id) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url, "scan", id.ToString("D"));
-    private static string JobState(YaraScanJob item) => item.Result?.Outcome == YaraScanOutcome.Cancelled ? T("已取消", "已取消", "Cancelled") : item.Result is { } result ? result.Outcome switch
+    internal static string JobState(YaraScanJob item) => item.Result?.Outcome == YaraScanOutcome.Cancelled ? T("已取消", "已取消", "Cancelled") : item.Result is { } result ? result.Outcome switch
         {
+            YaraScanOutcome.Completed when !string.IsNullOrWhiteSpace(result.Output) => T("規則命中", "规则命中", "Rule matched"),
+            YaraScanOutcome.Completed when result.OutputTruncated || result.Error.Length > 0 => T("部分完成", "部分完成", "Partial"),
             YaraScanOutcome.Completed => T("已完成", "已完成", "Completed"),
             YaraScanOutcome.FileTooLarge => T("檔案過大", "文件过大", "File too large"),
             YaraScanOutcome.TimedOut => T("逾時", "超时", "Timed out"),
@@ -225,7 +259,8 @@
         : item.StartedAt.HasValue ? T("執行中", "运行中", "Running") : T("等待執行", "等待运行", "Queued");
     private sealed class Entry
     {
-        [Required, StringLength(4096)] public string Path { get; set; } = "";
+        public bool Directory { get; set; }
+        [Required, StringLength(1024)] public string Path { get; set; } = "";
         [Required] public string Rules { get; set; } = "";
         public int MaximumMiB { get; set; } = 64;
         public int TimeoutSeconds { get; set; } = 30;

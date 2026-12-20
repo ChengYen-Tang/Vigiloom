@@ -12,6 +12,7 @@ namespace Vigiloom.Security.Persistence;
 public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisDbContext> options) : DbContext(options)
 {
     public DbSet<InventorySourceState> InventorySources => Set<InventorySourceState>();
+    public DbSet<YaraRuleSet> YaraRules => Set<YaraRuleSet>();
     public DbSet<YaraScan> YaraScans => Set<YaraScan>();
     public DbSet<InventorySnapshot> InventorySnapshots => Set<InventorySnapshot>();
     public DbSet<InventoryChunkData> InventoryChunks => Set<InventoryChunkData>();
@@ -74,7 +75,23 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
             entry.Property(x => x.DeviceId).ValueGeneratedNever();
         });
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<YaraScan> yara = modelBuilder.Entity<YaraScan>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<YaraRuleSet> rule = modelBuilder.Entity<YaraRuleSet>();
+        rule.ToTable("YaraRules");
+        rule.HasKey(x => x.Id).IsClustered(false);
+        rule.Property(x => x.Id).ValueGeneratedNever();
+        rule.Property(x => x.RowId).UseIdentityColumn();
+        rule.HasIndex(x => x.RowId).IsUnique().IsClustered();
+        rule.Property(x => x.Name).HasMaxLength(120);
+        rule.HasIndex(x => x.Name).IsUnique();
+        rule.Property(x => x.Source).HasMaxLength(1024);
+        rule.Property(x => x.Rules).HasMaxLength(65536);
+        rule.Property(x => x.Version).IsRowVersion();
+        modelBuilder.Entity<IntegrityScopeSetting>().HasOne<YaraRuleSet>().WithMany()
+            .HasForeignKey(x => x.YaraRuleId).OnDelete(DeleteBehavior.Restrict);
+
         yara.ToTable("YaraScans");
+        yara.Property(x => x.Directory).HasDefaultValue(false);
+        yara.Property(x => x.RuleName).HasMaxLength(120);
         yara.HasKey(x => x.Id).IsClustered(false);
         yara.Property(x => x.Id).ValueGeneratedNever();
         yara.Property(x => x.RowId).UseIdentityColumn();

@@ -470,7 +470,9 @@ public sealed class SecurityWorkTests(TestContext context)
             HostHandler fake = new(payload);
             using HttpClient http = new(fake) { BaseAddress = new Uri("http://host/") };
             IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            SecurityWorkHandler consumer = new(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()]))));
+            OutboxWriter publisher = new([new EventHandler()]);
+            SecurityWorkHandler consumer = new(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(publisher)),
+                notifications: new EventNotificationWriter(publisher));
             HostSecurityBatchReady reference = new(agent, id, device, 1, "yara");
             ServiceWork work = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
             SecurityWorkHandler failing = new(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([]))));
@@ -488,15 +490,20 @@ public sealed class SecurityWorkTests(TestContext context)
             await connection.OpenAsync(token);
             await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT Payload FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event'";
-            Infrastructure.Messaging.ServiceEvent? envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
-            Assert.IsNotNull(envelope);
-            Assert.AreEqual(Vigiloom.Contracts.Events.EventTimelineWork.Kind, envelope.Kind);
+            List<Infrastructure.Messaging.ServiceEvent> messages = [];
+            await using (SqlDataReader reader = await command.ExecuteReaderAsync(token))
+                while (await reader.ReadAsync(token)) messages.Add(JsonSerializer.Deserialize<Infrastructure.Messaging.ServiceEvent>(reader.GetString(0))!);
+            Infrastructure.Messaging.ServiceEvent envelope = messages.Single(x => x.Kind == EventTimelineWork.Kind);
+            Contracts.Notifications.NotificationRequest alert = JsonSerializer.Deserialize<Contracts.Notifications.NotificationRequest>(
+                messages.Single(x => x.Kind == Contracts.Notifications.NotificationWork.Kind).Payload)!;
+            Assert.AreEqual("yara", alert.Source);
+            Assert.AreEqual(device, alert.ResourceId);
             EventTimelineDelivery? timeline = JsonSerializer.Deserialize<Vigiloom.Contracts.Events.EventTimelineDelivery>(envelope.Payload);
             Assert.AreEqual(id, timeline!.MessageId);
             Assert.AreEqual(device, timeline.Entry.ResourceId);
             Assert.AreEqual("yara", timeline.Entry.Source);
-            command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event'";
-            Assert.AreEqual(1, (int)(await command.ExecuteScalarAsync(token))!);
+            Assert.StartsWith("YARA 規則命中", timeline.Entry.Summary);
+            Assert.HasCount(2, messages);
             Assert.AreEqual(2, fake.Gets);
             Assert.AreEqual(2, fake.Deletes);
         }, context.CancellationToken);

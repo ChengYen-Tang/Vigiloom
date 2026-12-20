@@ -85,7 +85,22 @@ public sealed class YaraProgressTests(TestContext context)
 
         using HttpClient admin = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(admin, "admin", token);
-        AngleSharp.Dom.IElement editor = await DialogAsync(admin, list + "&create=true");
+        AngleSharp.Dom.IElement quick = await DialogAsync(admin, list + "&create=true");
+        Assert.IsNotNull(quick.QuerySelector("select[name=rule]"));
+        Assert.IsNotNull(quick.QuerySelector("input[name=path]"));
+        async Task SubmitAsync(string mode, Dictionary<string, string> input)
+        {
+            string url = list + "&create=true&mode=" + mode;
+            AngleSharp.Dom.IElement setup = await DialogAsync(admin, url);
+            foreach (AngleSharp.Dom.IElement field in setup.QuerySelectorAll("form input[type=hidden][name]"))
+                input[field.GetAttribute("name")!] = field.GetAttribute("value") ?? "";
+            using HttpResponseMessage saved = await admin.PostAsync(url, new FormUrlEncodedContent(input), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.Contains(mode == "rules" ? "mode=quick" : "mode=auto", saved.Headers.Location!.OriginalString);
+        }
+        await SubmitAsync("rules", new() { ["action"] = "save", ["name"] = "Demo", ["rules"] = "rule demo { condition: false }" });
+        await SubmitAsync("auto", new() { ["rule"] = agent.ToString("D") });
+        AngleSharp.Dom.IElement editor = await DialogAsync(admin, list + "&create=true&mode=custom");
         Assert.IsNotNull(editor.QuerySelector("textarea[name='Input.Rules']"));
         Assert.IsNull(editor.QuerySelector("table"));
         Assert.AreEqual(list, editor.QuerySelector("[data-dialog-close]")!.GetAttribute("href"));
@@ -108,9 +123,15 @@ public sealed class YaraProgressTests(TestContext context)
             YaraScanJob[] items = jobs();
             if (request.Method == HttpMethod.Post)
             {
+                if (request.RequestUri!.Segments[^1] is "rules" or "scopes")
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
                 Assert.AreEqual($"/internal/v1/yara-scans/devices/{items[1].DeviceId:D}/{items[1].Id:D}/cancel", request.RequestUri!.AbsolutePath);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
             }
+            if (request.RequestUri!.Segments[^1] == "rules")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraRule(items[0].AgentId, "Test", null, "V1") }) });
+            if (request.RequestUri.Segments[^1] == "scopes")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraScope(items[0].Id, "/srv", null, "V1") }) });
             Guid id = Guid.Parse(request.RequestUri!.Segments[^1]);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {

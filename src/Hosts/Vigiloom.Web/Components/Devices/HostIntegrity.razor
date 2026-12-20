@@ -58,14 +58,14 @@
     <div class="heading">
         <div><strong>@T("最近 YARA 掃描", "最近 YARA 扫描", "Latest YARA scan")</strong>
             @if (lastScan is { } scan)
-            { <br /><small>@ConsoleText.Time(scan.RequestedAt) UTC · @(scan.Result?.Outcome.ToString() ?? T("等待結果", "等待结果", "Waiting for result"))</small> }
+            { <br /><small>@ConsoleText.Time(scan.RequestedAt) UTC · @ScanHistory.JobState(scan)</small> }
             else { <br /><small>@T("尚無掃描紀錄", "暂无扫描记录", "No scan history")</small> }
         </div>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
             @if (ScanHistory.Unavailable(Capabilities) is { } unavailable)
             { <span class="warn">@unavailable</span> }
             else if (CanScan)
-            { <a class="button primary" href="@Link("/yara-scans", create: true)">@T("建立掃描", "创建扫描", "Create scan")</a> }
+            { <a class="button primary" href="@Link("/yara-scans", create: true)">@T("YARA 掃描與規則", "YARA 扫描与规则", "YARA scans & rules")</a> }
         </AuthorizeView>
     </div>
     <div><a class="button" href="@Link("/vulnerabilities")">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a></div>

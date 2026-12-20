@@ -12,6 +12,20 @@ internal static class YaraEndpoints
 {
     internal static void MapPublicYara(this WebApplication app)
     {
+        RouteGroupBuilder library = app.MapGroup("/internal/v1/yara-scans");
+        library.MapGet("/rules", (YaraLibrary rules, CancellationToken token) => rules.ListAsync(token));
+        library.MapGet("/rules/{id:guid}", async (Guid id, YaraLibrary rules, CancellationToken token) =>
+            await rules.GetAsync(id, token) is YaraRule rule ? Results.Ok(rule) : Results.NotFound());
+        library.MapPost("/rules", async (YaraRuleInput input, YaraLibrary rules, CancellationToken token) =>
+            await rules.SaveAsync(input, token) ? Results.NoContent() : Results.Conflict());
+        library.MapDelete("/rules/{id:guid}", async (Guid id, string version, YaraLibrary rules, CancellationToken token) =>
+            await rules.DeleteAsync(id, version, token) ? Results.NoContent() : Results.Conflict());
+        library.MapGet("/devices/{deviceId:guid}/scopes", (Guid deviceId, YaraLibrary rules, CancellationToken token) => rules.ScopesAsync(deviceId, token));
+        library.MapPost("/devices/{deviceId:guid}/scopes", async (Guid deviceId, YaraBinding input, YaraLibrary rules, CancellationToken token) =>
+            await rules.AssignScopeAsync(deviceId, input, token) ? Results.NoContent() : Results.Conflict());
+        library.MapPost("/quick", async (YaraQuickScan command, YaraScans scans, YaraLibrary rules, CancellationToken token) =>
+            await scans.QuickAsync(command, rules, token) is YaraScanJob job ? Results.Ok(job) : Results.NotFound());
+
         const string root = "/api/v1/devices/{deviceId:guid}/yara-scans";
         app.MapGet(root, async (Guid deviceId, YaraScans scans, IHttpClientFactory clients, TimeProvider clock, HttpContext context, CancellationToken token) =>
         {

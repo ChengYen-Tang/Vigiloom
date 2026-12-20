@@ -162,9 +162,10 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
         }
         string work = Path.Combine(directory, "yara-scans");
         Directory.CreateDirectory(work);
-        foreach (string? path in Directory.EnumerateFiles(work, "vigiloom-*.yar"))
+        foreach (string? path in Directory.EnumerateFiles(work, "vigiloom-*.yar*"))
         {
-            string name = Path.GetFileNameWithoutExtension(path);
+            if (!path.EndsWith(".yar", StringComparison.Ordinal) && !path.EndsWith(".yar.list", StringComparison.Ordinal)) continue;
+            string name = Path.GetFileNameWithoutExtension(path.EndsWith(".list", StringComparison.Ordinal) ? path[..^5] : path);
             if (Guid.TryParseExact(name.AsSpan("vigiloom-".Length), "D", out Guid oldId) && oldId.Version == 7) File.Delete(path);
         }
         string rules = Path.Combine(work, $"vigiloom-{job.Id:D}.yar");
@@ -174,12 +175,13 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
             if (ResolveExecutable(configuration) is not { } installed)
                 return new(YaraScanOutcome.Unavailable, "", "YARA is not installed.", false, clock.GetUtcNow());
             YaraScanResult result = await YaraScanner.ScanAsync(installed, rules, request.FilePath,
-                request.MaximumBytes, TimeSpan.FromSeconds(request.TimeoutSeconds), token);
+                request.MaximumBytes, TimeSpan.FromSeconds(request.TimeoutSeconds), token, request.Directory, request.ChangedKeys);
             await using (IAsyncDisposable lease = await budget.AcquireAsync(token))
             {
                 if (result.CpuTime is { } cpu) budget.Cpu.Record(TimeSpan.Zero, cpu);
                 else if (result.Started) budget.Cpu.MarkUnknown();
-                budget.Io.Record(new ProcessIoSnapshot(0, 0), new ProcessIoSnapshot((ulong)Math.Max(0, result.InputBytes), 0));
+                if (result.Started && request.Directory && request.ChangedKeys is null) budget.Io.MarkUnknown();
+                else budget.Io.Record(new ProcessIoSnapshot(0, 0), new ProcessIoSnapshot((ulong)Math.Max(0, result.InputBytes), 0));
             }
             return new(result.Status switch
             {

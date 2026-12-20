@@ -9,13 +9,20 @@ namespace Vigiloom.Security.Application.Detection;
 /// <summary>Manages security-owned YARA work for an Agent verified by Resources.</summary>
 public sealed class YaraScans(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock, IYaraScanNotifier? notifier = null, IYaraTimelineWriter? timeline = null)
 {
+    public async Task<YaraScanJob?> QuickAsync(YaraQuickScan command, YaraLibrary library, CancellationToken token)
+    {
+        YaraRule? rule = await library.GetAsync(command.RuleId, token);
+        if (rule?.Rules is null) return null;
+        return await CreateAsync(command.Identity, new(command.Path, rule.Rules, 64 * 1024 * 1024, 30, command.Directory, RuleName: rule.Name), command.Actor, token);
+    }
+
     public async Task<YaraScanJob?> CreateAsync(RegisteredAgentIdentity identity, YaraScanRequest request, Guid actor, CancellationToken token)
     {
         if (identity is null || identity.AgentId.Version != 7 || identity.DeviceId.Version != 7 || identity.DeviceGeneration < 0 || actor.Version != 7 || !Valid(request))
             throw new ArgumentException("Invalid scan request.");
         YaraScan scan = new()
         { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
-            RequestedBy = actor, FilePath = request.FilePath, Rules = request.Rules, MaximumBytes = request.MaximumBytes,
+            RequestedBy = actor, Directory = request.Directory, RuleName = request.RuleName, FilePath = request.FilePath, Rules = request.Rules, MaximumBytes = request.MaximumBytes,
             TimeoutSeconds = request.TimeoutSeconds, RequestedAt = clock.GetUtcNow() };
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
@@ -58,8 +65,8 @@ public sealed class YaraScans(IDbContextFactory<SecurityAnalysisDbContext> conte
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         DateTimeOffset now = clock.GetUtcNow();
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        var scan = await db.YaraScans.Where(x => x.Id == scanId && x.DeviceId == deviceId && x.Outcome == null)
-            .Select(x => new { x.AgentId, x.FilePath }).SingleOrDefaultAsync(token);
+        YaraScan? scan = await db.YaraScans.Where(x => x.Id == scanId && x.DeviceId == deviceId && x.Outcome == null)
+            .AsNoTracking().SingleOrDefaultAsync(token);
         if (scan is null) return false;
         bool changed = await db.YaraScans.Where(x => x.Id == scanId && x.DeviceId == deviceId && x.Outcome == null)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.Outcome, (int)YaraScanOutcome.Cancelled)
@@ -73,11 +80,13 @@ public sealed class YaraScans(IDbContextFactory<SecurityAnalysisDbContext> conte
 
     private static bool Valid(YaraScanRequest? request) => request is not null &&
         !string.IsNullOrWhiteSpace(request.FilePath) && request.FilePath.Length <= 1024 &&
-        !string.IsNullOrWhiteSpace(request.Rules) && request.Rules.Length <= 65536 &&
+        !request.FilePath.Any(char.IsControl) && request.ChangedKeys is null && request.RuleName is not { Length: > 120 } &&
+        YaraLibrary.ValidRules(request.Rules) &&
         request.MaximumBytes is > 0 and <= 1073741824 && request.TimeoutSeconds is >= 1 and <= 3600;
 
     private static YaraScanJob View(YaraScan scan) => new(scan.Id, scan.AgentId, scan.DeviceId, scan.RequestedBy,
-        new(scan.FilePath, scan.Rules, scan.MaximumBytes, scan.TimeoutSeconds), scan.RequestedAt,
+        new(scan.FilePath, scan.Rules, scan.MaximumBytes, scan.TimeoutSeconds, scan.Directory,
+            scan.ChangedKeysJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<string[]>(scan.ChangedKeysJson), scan.RuleName), scan.RequestedAt,
         scan.Outcome is { } result ? new((YaraScanOutcome)result, scan.Output ?? "", scan.Error ?? "", scan.OutputTruncated ?? false, scan.CompletedAt!.Value, scan.EngineVersion) : null,
         scan.StartedAt);
 }

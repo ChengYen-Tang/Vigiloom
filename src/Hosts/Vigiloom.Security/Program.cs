@@ -67,6 +67,7 @@ builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies()
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<YaraScans>();
+builder.Services.AddScoped<YaraLibrary>();
 builder.Services.AddScoped<AgentSecuritySettings>();
 builder.Services.AddScoped<IBaselineSource, BaselineSource>();
 builder.Services.AddScoped<InventoryConfiguration>();

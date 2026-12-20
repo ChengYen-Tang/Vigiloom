@@ -1,6 +1,6 @@
 namespace Vigiloom.Security.Domain;
 
-/// <summary>An administrator-requested, single-file Agent scan and its result.</summary>
+/// <summary>An Agent scan and its result.</summary>
 public sealed class YaraScan
 {
     public Guid Id { get; set; }
@@ -10,6 +10,9 @@ public sealed class YaraScan
     public Guid RequestedBy { get; set; }
     public required string FilePath { get; set; }
     public required string Rules { get; set; }
+    public bool Directory { get; set; }
+    public string? ChangedKeysJson { get; set; }
+    public string? RuleName { get; set; }
     public long MaximumBytes { get; set; }
     public int TimeoutSeconds { get; set; }
     public DateTimeOffset RequestedAt { get; set; }
