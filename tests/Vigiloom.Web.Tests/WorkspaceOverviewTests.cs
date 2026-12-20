@@ -24,6 +24,8 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Devices;
+using Vigiloom.Web.Events;
+using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.Groups;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using NetworkHost::Vigiloom.Network.Domain;
@@ -65,6 +67,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddSingleton<IAgentOverviewReader>(reader);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new OverviewPing());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId, suppliesBinding));
+                services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
+                services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => groups);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
             });
@@ -95,6 +99,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             await PingTestSite.LoginAsync(admin, "admin", token);
             string recent = WebUtility.HtmlDecode(await admin.GetStringAsync("/devices/agent-install?view=status", token));
             Assert.Contains("0.1.0-preview.10", recent);
+            Assert.Contains("Recent heartbeat host", recent);
             Assert.Contains("異常模組數", recent);
             Assert.Contains($"/devices/{hostId:D}?tab=agent", recent);
         }
@@ -127,6 +132,23 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             int page = int.Parse(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query)["page"].ToString());
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new GroupPage(rows.Skip((page - 1) * 50).Take(50).ToArray(), page, 50, rows.Length)) });
+        }
+    }
+
+    private sealed class RecentHosts(Guid id) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-connections/recent")
+            {
+                AgentConnectionStatus status = new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)
+                    { RuntimeVersion = "0.1.0-preview.10", FailedModuleCount = 1 };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { status }) };
+            }
+            Assert.AreEqual("/internal/v1/resource-names", request.RequestUri.AbsolutePath);
+            ResourceNameQuery? names = await request.Content!.ReadFromJsonAsync<ResourceNameQuery>(token);
+            Assert.AreEqual(id, Assert.ContainsSingle(names!.DeviceIds));
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ResourceNames(new() { [id] = "Recent heartbeat host" }, [])) };
         }
     }
 

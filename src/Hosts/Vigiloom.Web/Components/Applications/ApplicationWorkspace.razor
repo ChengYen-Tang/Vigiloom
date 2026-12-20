@@ -8,16 +8,28 @@
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.ServiceDetails
 @inject ApplicationWorkspaceReader Applications
+@inject ILogger<ApplicationWorkspace> Logger
 @inject NavigationManager Navigation
 
 @if (!IsDialogBackground) { <PageTitle>@(data?.Detail.Name ?? "Vigiloom")</PageTitle> }
 <main class="page application-workspace">
-    @if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1><a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a> }
+    @if (failed)
+    {
+        <h1>@T("應用服務", "应用服务", "Applications")</h1>
+        <p role="alert">@T("暫時無法取得服務資料", "暂时无法获取服务数据", "Application data is temporarily unavailable")</p>
+        <a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a>
+    }
+    else if (loading)
+    {
+        <a href="@Back">@T("應用服務", "应用服务", "Applications")</a>
+        <LoadingPanel />
+    }
+    else if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1><a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a> }
     else
     {
         ApplicationStatus status = new(workspace);
         <div class="heading workstation-heading">
-            <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1>@workspace.Detail.Name</h1></div>
+            <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1 tabindex="-1">@workspace.Detail.Name</h1></div>
             <div class="actions">
                 <span class="badge @status.Tone">@status.Text</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
@@ -228,6 +240,8 @@
     private int LogNumber => Math.Clamp(LogPage ?? 1, 1, 100);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ApplicationWorkspaceData? data;
+    private bool loading = true;
+    private bool failed;
     private TimeSeriesPoint[] points = [];
     private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 1000);
     private string Active => Tab is "instances" or "events" ? Tab
@@ -238,7 +252,17 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, token, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or OperationCanceledException)
+        {
+            Logger.LogWarning(error, "Could not load application {ServiceId}.", Id);
+            failed = true;
+        }
+        loading = false;
         points = data?.Metrics is { } measured ? ChartPoints(measured.Buckets) : [];
     }
 

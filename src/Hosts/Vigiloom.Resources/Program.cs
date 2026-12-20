@@ -158,6 +158,7 @@ internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, Cre
 internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/end", (Guid id, Guid linkId, EndDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.EndAsync(id, linkId, command, token));
 internalApi.MapPost("/resource-names", ResourceNameReader.ReadAsync);
+internalApi.MapPost("/resource-names/monitoring", ResourceNameReader.ReadMonitoringAsync);
 internalApi.MapPingCatalog();
 internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
 {

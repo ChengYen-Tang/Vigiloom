@@ -7,6 +7,7 @@
 @inject NavigationManager Navigation
 @inject ILogger<HostPerformance> Logger
 
+@if (loading) { <LoadingPanel /> return; }
 <section class="card host-performance">
     <div class="host-readings">
         <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Percent="cpu?.Value" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
@@ -85,6 +86,7 @@
     private TimeSeriesPoint[] points = [];
     private static string Cpu => T("CPU 使用率", "CPU 使用率", "CPU usage");
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
         memory = capacity = disk = null;
@@ -121,6 +123,7 @@
             points = cpuSamples.Where(item => item.AgentId == current.AgentId && item.Source == current.Source && item.Dimension == current.Dimension)
                 .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
         ReadUsage(byKind);
+        loading = false;
     }
 
     private async Task ReadThresholdAsync(HostMetricValue latest, CancellationToken token)

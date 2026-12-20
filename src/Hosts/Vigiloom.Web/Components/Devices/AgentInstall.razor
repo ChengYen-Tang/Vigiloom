@@ -3,6 +3,11 @@
 @page "/settings/agent-packages"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Devices
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Web.HostMonitoring
+@using Vigiloom.Web.Events
+@using Vigiloom.Web.Components.Events
 @using Vigiloom.Web.Workspace
 @using Vigiloom.Web.AgentPackages
 @inject IAgentPackageQuery Packages
@@ -47,6 +52,11 @@ else
         <a href="@(Library ? (Location with { Releases = null }).Url() : "/settings/agent-packages")" aria-current="@(Library ? "page" : null)">@T("套件庫", "软件包库", "Package library")</a>
         <a href="/devices/agent-install?view=status" aria-current="@(View == "status" ? "page" : null)">@T("Agent 狀態", "Agent 状态", "Agent status")</a>
     </nav>
+    @if (loading) { <LoadingPanel /> }
+    else { @PanelContent }
+    </div>;
+
+    private RenderFragment PanelContent => @<text>
     @if (error is not null) { <p class="card bad" role="alert">@error</p> }
     @if (Notice is { } notice) { <p class="card" role="status">@notice</p> }
     @if (Library)
@@ -189,7 +199,7 @@ else
             <p>@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p>
         </WorkspaceDialog>
     }
-    </div>;
+    </text>;
     [Parameter] public bool IsLibraryBackground { get; set; }
     [SupplyParameterFromQuery] private bool Uninstall { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
@@ -228,7 +238,14 @@ else
     private string LibraryBack => Location.ReturnUrl ?? "/devices/agent-install";
     private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : View == "status" ? T("Agent 狀態", "Agent 状态", "Agent status") : T("安裝 Agent", "安装 Agent", "Install Agent");
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
+    {
+        try { await ReadAsync(); }
+        finally { loading = false; }
+    }
+
+    private async Task ReadAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         if (Library || View != "status")
@@ -265,7 +282,11 @@ else
         }
         try
         {
-            agents = await Services.GetRequiredService<WorkspaceOverviewReader>().ReadRecentAgentsAsync(token);
+            AgentConnectionStatus[] statuses = await Services.GetRequiredService<RemoteAgentStatus>().RecentAsync(token);
+            ResourceNames names = await Services.GetRequiredService<RemoteResourceNames>()
+                .ReadAsync(statuses.Select(status => (status.DeviceId, "device")), token);
+            agents = statuses.Select(status => new RecentAgent(status.DeviceId,
+                names.Devices.GetValueOrDefault(status.DeviceId) ?? TimelineText.Unknown(status.DeviceId), status)).ToArray();
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {

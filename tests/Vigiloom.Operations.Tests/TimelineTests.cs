@@ -371,6 +371,18 @@ public sealed class TimelineTests(TestContext context)
             Assert.AreEqual(service, Assert.ContainsSingle(recovered!.Items).ResourceId);
             EventTimelinePage? incidents = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&recovered=false", token);
             Assert.IsEmpty(incidents!.Items);
+            Guid other = Guid.CreateVersion7();
+            foreach (Guid id in new[] { device, other })
+            {
+                EventTimelineDelivery finding = new(Guid.CreateVersion7(),
+                    new("vulnerability", now, id, "device", "Finding", "reference", $"/devices/{id:D}"));
+                await handler.ExecuteAsync(new(EventTimelineWork.Kind, JsonSerializer.Serialize(finding), Guid.CreateVersion7().ToString("D")), token);
+            }
+            string security = $"/internal/v1/events?from={from}&until={until}&securityOnly=true";
+            EventTimelinePage? inside = await client.GetFromJsonAsync<EventTimelinePage>($"{security}&groupId={groupId:D}", token);
+            EventTimelinePage? outside = await client.GetFromJsonAsync<EventTimelinePage>($"{security}&excludeSelf=true", token);
+            Assert.AreEqual(device, Assert.ContainsSingle(inside!.Items).ResourceId);
+            Assert.AreEqual(other, Assert.ContainsSingle(outside!.Items).ResourceId);
             Guid actor = Guid.CreateVersion7();
             OperationAudit access = new(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
             using (HttpResponseMessage saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))

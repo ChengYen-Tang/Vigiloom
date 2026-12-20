@@ -13,7 +13,8 @@
 
 @if (!IsDialogBackground) { <PageTitle>@(device?.Name ?? "Vigiloom")</PageTitle> }
 <main class="page host-workspace">
-    @if (device is null)
+    @if (loading) { <LoadingPanel /> }
+    else if (device is null)
     {
         <h1>@T("找不到設備", "找不到设备", "Device unavailable")</h1>
         <div><a class="button" href="@Back">@(Inventory.Archived ? DeviceList.ArchiveTitle : T("返回設備", "返回设备", "Back to devices"))</a></div>
@@ -63,25 +64,24 @@
         </nav>
         @switch (Active)
         {
-            case "performance": <HostPerformance Id="Id" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" /> break;
-            case "agent": <HostAgent Id="Id" Connection="agent" Group="Group" /> break;
+            case "performance":
+            case "agent":
+            case "ping":
+            case "logs" when !IsDialogBackground:
+                RenderFragment panel = Active switch
+                {
+                    "performance" => @<HostPerformance Id="Id" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" />,
+                    "agent" => @<HostAgent Id="Id" Connection="agent" Group="Group" />,
+                    "ping" => @<DevicePingHistory Id="Id" Group="Group" Targets="@(device.Address.Length == 0 ? [] : [device.Address, .. device.AdditionalTargets])" Adapters="device.Adapters" Follow="device.Follow" Status="pingStatus" />,
+                    _ => @<HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" />
+                };
+                @if (StreamingPanel.CanStream(HttpContext)) { <StreamingPanel>@panel</StreamingPanel> }
+                else { @panel }
+                break;
             case "inventory": <HostInventory Id="Id" Group="Group" /> break;
             case "processes": <HostRuntime Id="Id" Group="Group" /> break;
             case "logs" when IsDialogBackground: break;
-            case "logs":
-                @* Keep the source form in the initial HTML on direct visits and full form posts. *@
-                RenderFragment logs = @<HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" />;
-                @if (HttpMethods.IsGet(HttpContext.Request.Method) &&
-                    HttpContext.Request.Headers.Accept.ToString().Contains("blazor-enhanced-nav=on", StringComparison.OrdinalIgnoreCase))
-                {
-                    <StreamingPanel>@logs</StreamingPanel>
-                }
-                else { @logs }
-                break;
             case "security": <HostIntegrity Id="Id" Group="Group" Capabilities="@(agent?.State == AgentConnectionState.Online ? agent.Process?.Capabilities : null)" CanScan="@(device.Enabled && !device.Archived)" /> break;
-            case "ping":
-                <DevicePingHistory Id="Id" Group="Group" Targets="@(device.Address.Length == 0 ? [] : [device.Address, .. device.AdditionalTargets])" Adapters="device.Adapters" Follow="device.Follow" Status="pingStatus" />
-                break;
             default:
                 <div class="cards">
                     <StatCard Title="@T("主要目標", "主要目标", "Primary target")" Value="@(device.Address.Length == 0 ? T("等待網卡位址", "等待网卡地址", "Awaiting adapter address") : device.Address)" />
@@ -148,12 +148,14 @@
         _ => T("無心跳資料", "无心跳数据", "No heartbeat")
     };
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
         device = await Devices.GetAsync(Id, token);
-        if (device is null) return;
+        if (device is null) { loading = false; return; }
         await Task.WhenAll(ReadGroupAsync(token), ReadPingAsync(token), ReadAgentAsync(token));
+        loading = false;
         primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
     }
 

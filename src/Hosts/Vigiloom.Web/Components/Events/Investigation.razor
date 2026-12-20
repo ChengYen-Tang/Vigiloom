@@ -81,6 +81,7 @@
         }
     </div>
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
+    else if (data is null) { <LoadingPanel /> }
     else if (Security)
     {
         <VulnerabilityDistribution Names="names" Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))"
@@ -185,7 +186,11 @@
         until = DateTimeOffset.TryParseExact(Until, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset requested)
             && requested > DateTimeOffset.MinValue.AddDays(7) ? requested.ToUniversalTime() : Clock.GetUtcNow();
         from = until.AddDays(Security ? -7 : -1);
-        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty)
+        {
+            failed = true;
+            return;
+        }
         EventTimelineQuery query = new(from, until, Group, Filter, Number)
         {
             ExcludeSelf = Group is null && Resource is null,

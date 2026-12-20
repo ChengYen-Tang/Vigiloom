@@ -167,5 +167,7 @@ Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang 
             if (link) link.focus();
             else if (closing && document.activeElement === document.body)
                 document.querySelector("main h1")?.focus();
+            else if (document.activeElement === document.body && !location.hash)
+                document.querySelector("main.application-workspace h1")?.focus({ preventScroll: true });
         });
     });

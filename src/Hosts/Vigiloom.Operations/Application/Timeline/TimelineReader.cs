@@ -9,6 +9,7 @@ namespace Vigiloom.Operations.Application.Timeline;
 
 public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contexts, IDbContextFactory<CentralLogsDbContext> logs)
 {
+    private sealed record TimelineRow(EventTimelineEntry Entry, long? LocalLogRowId);
     private static readonly string[] Sources = ["host-log", "service-log", "service-trace", "service-health", "inventory", "integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
     private static readonly string[] SecuritySources = ["integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
 
@@ -28,7 +29,7 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
         DateTimeOffset from = query.From.ToUniversalTime();
         DateTimeOffset until = query.Until.ToUniversalTime();
-        IQueryable<Domain.TimelineRecord>? selected = db.TimelineRecords.AsNoTracking().Where(x => x.Time >= from && x.Time < until);
+        IQueryable<Domain.TimelineRecord> selected = db.TimelineRecords.AsNoTracking().Where(x => x.Time >= from && x.Time < until);
         if (!string.IsNullOrEmpty(query.Source)) selected = selected.Where(x => x.Source == query.Source);
         if (query.Recovered is bool recovered)
         {
@@ -41,7 +42,16 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         if (query.SecurityOnly) selected = selected.Where(x => SecuritySources.Contains(x.Source));
         if (query.ResourceId is Guid resource) selected = selected.Where(x => x.ResourceId == resource);
         if (query.Search is { Length: > 0 } search) selected = selected.Where(x => x.Summary.Contains(search));
-        if (group is not null)
+        // All security sources belong to devices. Avoid testing every row against unrelated service IDs.
+        if (group is not null && query.SecurityOnly)
+        {
+            Guid[] devices = group.DeviceIds.ToArray();
+            selected = selected.Where(x => x.ResourceKind == "device");
+            selected = query.ExcludeSelf
+                ? selected.Where(x => !devices.Contains(x.ResourceId))
+                : selected.Where(x => devices.Contains(x.ResourceId));
+        }
+        else if (group is not null)
         {
             Guid[] devices = group.DeviceIds.ToArray();
             Guid[] services = group.ServiceIds.ToArray();
@@ -51,20 +61,20 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
                 : selected.Where(x => x.ResourceKind == "device" && devices.Contains(x.ResourceId) ||
                     x.ResourceKind == "service" && services.Contains(x.ResourceId));
         }
-        var rows = await selected.OrderByDescending(x => x.Time).ThenBy(x => x.Source).ThenByDescending(x => x.RowId)
+        TimelineRow[] rows = await selected.OrderByDescending(x => x.Time).ThenBy(x => x.Source).ThenByDescending(x => x.RowId)
             .Skip((query.Page - 1) * 50).Take(51)
-            .Select(x => new { Entry = new EventTimelineEntry(x.Source, x.Time, x.ResourceId, x.ResourceKind, x.Summary, x.Evidence, x.Link, x.RuleLink), x.LocalLogRowId })
+            .Select(x => new TimelineRow(new EventTimelineEntry(x.Source, x.Time, x.ResourceId, x.ResourceKind, x.Summary, x.Evidence, x.Link, x.RuleLink), x.LocalLogRowId))
             .ToArrayAsync(token);
         bool more = rows.Length > 50;
-        var page = rows.Take(50).ToArray();
+        ArraySegment<TimelineRow> page = new(rows, 0, Math.Min(50, rows.Length));
         long[] ids = page.Where(x => x.Entry.Source == "service-log" && x.LocalLogRowId is not null).Select(x => x.LocalLogRowId!.Value).ToArray();
-        EventTimelineEntry[]? items = page.Select(x => x.Entry).ToArray();
+        EventTimelineEntry[] items = page.Select(x => x.Entry).ToArray();
         if (ids.Length > 0)
         {
             await using CentralLogsDbContext logDb = await logs.CreateDbContextAsync(token);
             Dictionary<long, byte[]>? payloads = await logDb.LogRecords.AsNoTracking().Where(x => ids.Contains(x.RowId))
                 .Select(x => new { x.RowId, x.RecordPayload }).ToDictionaryAsync(x => x.RowId, x => x.RecordPayload, token);
-            for (int i = 0; i < page.Length; i++)
+            for (int i = 0; i < page.Count; i++)
             {
                 if (page[i].Entry.Source != "service-log" || page[i].LocalLogRowId is not { } id || !payloads.TryGetValue(id, out byte[]? payload)) continue;
                 try

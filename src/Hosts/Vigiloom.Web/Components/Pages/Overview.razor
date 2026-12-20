@@ -98,7 +98,8 @@
             }
         }
     }
-    else if (failed)
+    else if (!failed) { <LoadingPanel /> }
+    else
     {
         <p class="card" role="alert">@T("暫時無法取得監控總覽", "暂时无法获取监控总览", "The monitoring overview is temporarily unavailable")</p>
     }
@@ -159,6 +160,7 @@
                     : Task.FromResult<Vigiloom.Contracts.Groups.GroupDetails?>(null);
                 await Task.WhenAll(current, security, selected);
                 overview = await current;
+                failed = overview is null;
                 securityCount = await security;
                 groupName = (await selected)?.Name;
                 if (overview is { } data)

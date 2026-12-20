@@ -1,6 +1,9 @@
 namespace Vigiloom.Contracts.Resources;
 
-public sealed record ResourceNameQuery(Guid[] DeviceIds, Guid[] ServiceIds);
+public sealed record ResourceNameQuery(Guid[] DeviceIds, Guid[] ServiceIds)
+{
+    public const int MonitoringBatchSize = 250;
+}
 
 public sealed record ResourceNames(Dictionary<Guid, string> Devices, Dictionary<Guid, string> Services)
 {

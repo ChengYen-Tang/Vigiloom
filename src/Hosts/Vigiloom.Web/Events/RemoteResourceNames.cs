@@ -4,6 +4,25 @@ namespace Vigiloom.Web.Events;
 
 internal sealed class RemoteResourceNames(HttpClient client, ILogger<RemoteResourceNames> logger)
 {
+    public async Task<ResourceNames> ReadMonitoringAsync(Guid? group, HashSet<Guid> devices, HashSet<Guid> services, CancellationToken token)
+    {
+        ResourceNames names = new([], []);
+        string path = "internal/v1/resource-names/monitoring" + (group.HasValue ? $"?groupId={group:D}" : "");
+        IEnumerable<(Guid Id, bool Device)> resources = devices.Select(id => (id, true)).Concat(services.Select(id => (id, false)));
+        foreach ((Guid Id, bool Device)[] batch in resources.Chunk(ResourceNameQuery.MonitoringBatchSize))
+        {
+            ResourceNameQuery query = new(batch.Where(x => x.Device).Select(x => x.Id).ToArray(),
+                batch.Where(x => !x.Device).Select(x => x.Id).ToArray());
+            using HttpResponseMessage response = await client.PostAsJsonAsync(path, query, token);
+            response.EnsureSuccessStatusCode();
+            ResourceNames result = await response.Content.ReadFromJsonAsync<ResourceNames>(token)
+                ?? throw new InvalidOperationException("Missing monitored resource names.");
+            foreach ((Guid id, string name) in result.Devices) names.Devices.Add(id, name);
+            foreach ((Guid id, string name) in result.Services) names.Services.Add(id, name);
+        }
+        return names;
+    }
+
     public async Task<ResourceNames> ReadAsync(IEnumerable<(Guid Id, string Kind)> resources, CancellationToken token)
     {
         HashSet<Guid> devices = [];

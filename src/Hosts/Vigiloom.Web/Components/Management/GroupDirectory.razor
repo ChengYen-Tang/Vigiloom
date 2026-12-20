@@ -8,7 +8,8 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide" CloseUrl="@(Editing ? ListLink : null)">
-    @if (Edit && Input is not null)
+    @if (groups is null && Input is null) { <LoadingPanel /> }
+    else if (Edit && Input is not null)
     {
         <h1 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h1>
         <section class="card settings-editor group-editor" aria-labelledby="group-edit">

@@ -10,7 +10,12 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="@(Editing ? null : "wide")" CloseUrl="@(Editing ? Back : null)">
-    @if (Input is not null)
+    @if (Input is null && result is null)
+    {
+        <h1>@Title</h1>
+        <LoadingPanel />
+    }
+    else if (Input is not null)
     {
         <h1 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName ?? Title)</h1>
         <section class="card settings-editor" aria-labelledby="account-editor">

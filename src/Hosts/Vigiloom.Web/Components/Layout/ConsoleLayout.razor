@@ -39,7 +39,11 @@
                 }
             </div>
         </header>
-        @Body
+        @if (StreamPage)
+        {
+            <StreamingPanel>@Body</StreamingPanel>
+        }
+        else { @Body }
     </div>
 </div>
 
@@ -60,6 +64,16 @@
         ? AccountNavigation.ReturnDestination(HttpContext?.Request.Query["ReturnUrl"].ToString()) : CurrentUrl;
     private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
     private bool IsOverview => Path is "" or "/workspace";
+    // Only opt in read views with a pending state. Full loads and form posts need complete initial HTML.
+    private bool StreamPage => StreamingPanel.CanStream(HttpContext) && Path.Split('/') switch
+    {
+        [""] or ["", "workspace" or "events" or "security" or "notifications" or "speed" or "speed-tests" or "groups"] => true,
+        ["", "workspace", "trends"] or ["", "settings", "jobs" or "health" or "agent-packages"] => true,
+        ["", "devices", "agent-install"] or ["", "devices", "agent", "install"] or ["", "account", "manage"] => true,
+        ["", "account", "manage", string id] => Guid.TryParse(id, out _),
+        ["", "services" or "speed-tests", string id, ..] => Guid.TryParse(id, out _),
+        _ => false
+    };
     private bool ShortRange => HttpContext?.Request.Query["hours"].ToString() == "1";
 
     protected override async Task OnParametersSetAsync()

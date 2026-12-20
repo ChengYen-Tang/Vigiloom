@@ -190,7 +190,15 @@ else
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        TransportState = Active is "features" or "transport" ? await Transport.GetAsync(Id, token) : null;
+        if (Active == "features" && Id is Guid device)
+        {
+            Task<AgentSettingsView?> transportTask = Transport.GetAsync(Id, token);
+            Task<AgentSettingsStatus?> status = SettingsStatus.GetAsync(device, token);
+            await Task.WhenAll(transportTask, status);
+            TransportState = await transportTask;
+            FeatureStatus = await status;
+        }
+        else TransportState = Active is "features" or "transport" ? await Transport.GetAsync(Id, token) : null;
         if (Active == "transport" && TransportState is { } transportState) SettingsInput ??= new()
             { HeartbeatSeconds = transportState.Overrides.HeartbeatSeconds, SettingsPollSeconds = transportState.Overrides.SettingsPollSeconds, BatchIntervalSeconds = transportState.Overrides.BatchIntervalSeconds, Version = transportState.Version };
         if (Active == "features" && TransportState is { } current)
@@ -205,7 +213,6 @@ else
                 Baseline = ReadOverride(current, AgentFeatures.Baseline),
                 Yara = ReadOverride(current, AgentFeatures.Yara)
             };
-            if (Id is Guid device) FeatureStatus = await SettingsStatus.GetAsync(device, token);
         }
         MetricsState = Active == "metrics" ? await Metrics.GetAsync(Id, token) : null;
         if (MetricsState is { } metricsState) MetricsInput ??= new()

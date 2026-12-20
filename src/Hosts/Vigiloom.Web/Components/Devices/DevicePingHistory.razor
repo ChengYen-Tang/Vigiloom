@@ -33,6 +33,7 @@
         <button class="button" type="submit">@T("查詢", "查询", "Apply")</button>
     </form>
     @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    else if (loading) { <LoadingPanel /> }
     else if (data is null)
     {
         <p role="status">@T("找不到設備", "找不到设备", "Device not found")</p>
@@ -101,6 +102,7 @@
     private string? error;
     private string? target;
 
+    private bool loading;
     protected override async Task OnParametersSetAsync()
     {
         data = null;
@@ -127,6 +129,7 @@
         }
         try
         {
+            loading = true;
             data = await Reader.QueryAsync(request, token);
             points = data?.Buckets.Select(item => new TimeSeriesPoint(item.Start, item.AverageMilliseconds)).ToArray() ?? [];
         }
@@ -135,6 +138,7 @@
             Logger.LogWarning(exception, "Could not read Ping history for device {DeviceId}.", Id);
             error = T("暫時無法取得 Ping 歷史", "暂时无法取得 Ping 历史", "Ping history is temporarily unavailable");
         }
+        finally { loading = false; }
     }
 
     private static string OutcomeLabel(PingHistorySample sample) => sample.Outcome switch

@@ -86,7 +86,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         return new DevicePage(devices.Select(x => Map(x, lookup[x.Id])).ToArray(), page, pageSize, total);
     }
 
-    private static IQueryable<Device> ScopedDevices(ResourcesDbContext db, bool archived, Guid? groupId, bool excludeSelf)
+    internal static IQueryable<Device> ScopedDevices(ResourcesDbContext db, bool archived, Guid? groupId, bool excludeSelf)
     {
         IQueryable<Device> devices = db.Devices.AsNoTracking().Where(device => device.IsArchived == archived);
         if (groupId is { } id)

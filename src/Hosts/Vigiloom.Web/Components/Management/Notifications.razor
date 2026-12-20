@@ -7,6 +7,7 @@
 @using Vigiloom.Web.Events
 @inject RemoteResourceNames Names
 @inject INotificationReader Reader
+@inject ILogger<Notifications> Logger
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
@@ -26,6 +27,8 @@
     {
         <LineDeliveries SettingsUrl="@LineLink" />
     }
+    else if (unavailable) { <p role="alert">@T("暫時無法取得通知", "暂时无法获取通知", "Notifications are temporarily unavailable")</p> }
+    else if (notifications is null) { <LoadingPanel /> }
     else if (notifications is { Items.Count: > 0 })
     {
         <section class="card">
@@ -68,13 +71,14 @@
     [SupplyParameterFromQuery] private bool Security { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private NotificationPage? notifications;
-    private ResourceNames names = new([], []);
+    private bool unavailable;
+    private ResourceNames? names;
     private static string TargetLabel => T("目前名稱", "当前名称", "Current name");
     private static string EventLabel => T("事件", "事件", "Event");
     private static string DetailsLabel => T("通知明細", "通知明细", "Details");
     private static string Kind(NotificationView item) => item.Source == "service-health" ? "service" : "device";
     private string Target(NotificationView item) => item.ResourceId is Guid id
-        ? names.Find(id, Kind(item)) ?? TimelineText.Unknown(id)
+        ? names is null ? T("載入中…", "加载中…", "Loading…") : names.Find(id, Kind(item)) ?? TimelineText.Unknown(id)
         : Investigation.SourceLabel(item.Source);
 
     private static string Tone(string title) => title switch
@@ -100,8 +104,19 @@
     {
         if (ShowLine) return;
         CancellationToken token = HttpContext.RequestAborted;
-        notifications = await Reader.GetRecentAsync(new(Number), token);
-        names = await Names.ReadAsync(notifications.Items.Where(item => item.ResourceId.HasValue)
-            .Select(item => (item.ResourceId!.Value, Kind(item))), token);
+        try
+        {
+            notifications = await Reader.GetRecentAsync(new(Number), token);
+            if (!notifications.Items.Any(item => item.ResourceId.HasValue)) return;
+            Task<ResourceNames> lookup = Names.ReadAsync(notifications.Items.Where(item => item.ResourceId.HasValue)
+                .Select(item => (item.ResourceId!.Value, Kind(item))), token);
+            if (!lookup.IsCompleted) StateHasChanged();
+            names = await lookup;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException)
+        {
+            Logger.LogWarning(exception, "Could not load notifications.");
+            unavailable = true;
+        }
     }
 }

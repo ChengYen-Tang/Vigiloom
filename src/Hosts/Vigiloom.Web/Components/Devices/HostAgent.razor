@@ -11,6 +11,8 @@
 @inject IHostLogMonitoring LogMonitoring
 @inject IHostMonitoringClient Monitoring
 
+@if (loading) { <LoadingPanel /> return; }
+
 <div class="cards">
     <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@(assignment?.ReportedVersion ?? "—")"
               Detail="@At(assignment?.ReportedAt)" />
@@ -87,6 +89,7 @@
         FromHost = true
     }.Url();
 
+    private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
@@ -97,6 +100,7 @@
         Task<AgentSettingsView?> settings = HttpContext.User.IsInRole(WorkspaceAccess.Administrator)
             ? Settings.GetAsync(Id, token) : Task.FromResult<AgentSettingsView?>(null);
         await Task.WhenAll(version, apply, logs, integrity, settings);
+        loading = false;
         assignment = await version;
         settingsStatus = await apply;
         deviceSettings = await settings;

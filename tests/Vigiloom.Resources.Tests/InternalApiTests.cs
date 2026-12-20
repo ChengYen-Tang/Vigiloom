@@ -78,6 +78,21 @@ public sealed class InternalApiTests
             Assert.HasCount(1, names.Services);
             Assert.AreEqual("QA host", names.Find(hostDevice.Id, "device"));
             Assert.AreEqual("Application 000 · prod", names.Find(services[0].Id, "service"));
+
+            ResourceNameQuery candidates = new([hostDevice.Id], [selfService.Id, services[0].Id, services[300].Id]);
+            using HttpResponseMessage monitored = await client.PostAsJsonAsync("/internal/v1/resource-names/monitoring", candidates, token);
+            monitored.EnsureSuccessStatusCode();
+            ResourceNames? allNames = await monitored.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(allNames);
+            Assert.AreEqual("QA host", allNames.Devices[hostDevice.Id]);
+            Assert.AreEqual("Application 300", allNames.Services[services[300].Id]);
+            Assert.IsFalse(allNames.Services.ContainsKey(selfService.Id));
+            using HttpResponseMessage scoped = await client.PostAsJsonAsync($"/internal/v1/resource-names/monitoring?groupId={group.Id:D}", candidates, token);
+            scoped.EnsureSuccessStatusCode();
+            ResourceNames? groupNames = await scoped.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(groupNames);
+            Assert.IsEmpty(groupNames.Devices);
+            Assert.AreEqual(services[0].Id, Assert.ContainsSingle(groupNames.Services.Keys));
             Assert.IsNull(names.Find(selfService.Id, "device"));
 
             const string catalogue = "/internal/v1/group-management/services?ungrouped=false&excludeSelf=true";

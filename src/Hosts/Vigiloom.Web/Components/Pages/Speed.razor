@@ -5,6 +5,7 @@
 @using Vigiloom.Contracts.SpeedTests
 @using Vigiloom.Web.Client.Components
 @inject ISpeedHistoryClient SpeedHistory
+@inject ILogger<Speed> Logger
 @inject TimeProvider Clock
 @inject ISpeedCancellation Cancellation
 @inject NavigationManager Navigation
@@ -23,7 +24,9 @@
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@($"/settings/speed?hours={Range}&page={PageNumber ?? 1}")">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
         </div>
     </div>
-    @if (result is { } history)
+    @if (failed) { <p role="alert">@T("暫時無法取得測速紀錄", "暂时无法获取测速记录", "Speed test history is temporarily unavailable")</p> }
+    else if (result is null) { <LoadingPanel /> }
+    else if (result is { } history)
     {
         SpeedRunSummary? recent = history.TrendTruncated ? history.LatestSuccessfulRun : history.Trend.LastOrDefault(HasMeasurement);
         string measuredAt = ConsoleText.Time(recent?.CompletedAt ?? recent?.RequestedAt);
@@ -142,6 +145,7 @@
     [SupplyParameterFromQuery] private Guid? Run { get; set; }
     private static readonly int[] Ranges = [24, 168, 720];
     private SpeedHistoryPage? result;
+    private bool failed;
     private SpeedRunDetails? details;
     private string? cancelError;
     private TimeSeriesPoint[] points = [];
@@ -166,6 +170,16 @@
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
+        try { await ReadAsync(token); }
+        catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or OperationCanceledException)
+        {
+            Logger.LogWarning(error, "Could not load speed test history.");
+            failed = true;
+        }
+    }
+
+    private async Task ReadAsync(CancellationToken token)
+    {
         DateTimeOffset until = Clock.GetUtcNow();
         Task<SpeedHistoryPage> history = SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
         details = null;

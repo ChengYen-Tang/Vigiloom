@@ -4,4 +4,8 @@
 
 @code {
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    internal static bool CanStream(HttpContext? context) =>
+        context is not null && HttpMethods.IsGet(context.Request.Method) &&
+        context.Request.Headers.Accept.ToString().Contains("blazor-enhanced-nav=on", StringComparison.OrdinalIgnoreCase);
 }

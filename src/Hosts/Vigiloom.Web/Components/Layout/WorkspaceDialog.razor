@@ -2,7 +2,13 @@
 {
     <div inert>
         <ErrorBoundary>
-            <ChildContent>@Background</ChildContent>
+            <ChildContent>
+                @if (StreamingPanel.CanStream(HttpContext))
+                {
+                    <StreamingPanel>@Background</StreamingPanel>
+                }
+                else { @Background }
+            </ChildContent>
             <ErrorContent><main class="page"><p>@T("暫時無法顯示背景頁面", "暂时无法显示背景页面", "The background page is temporarily unavailable")</p></main></ErrorContent>
         </ErrorBoundary>
     </div>
@@ -20,6 +26,7 @@
 </dialog>
 
 @code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public string CloseUrl { get; set; } = "/";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;

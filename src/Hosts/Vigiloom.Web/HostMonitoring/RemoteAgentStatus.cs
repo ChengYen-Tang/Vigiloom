@@ -7,6 +7,10 @@ namespace Vigiloom.Web.HostMonitoring;
 
 internal sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring
 {
+    internal async Task<AgentConnectionStatus[]> RecentAsync(CancellationToken token) =>
+        await client.GetFromJsonAsync<AgentConnectionStatus[]>("internal/v1/agent-connections/recent", token)
+            ?? throw new InvalidOperationException("Host monitoring returned an empty recent Agent response.");
+
     public async Task<AgentConnectionStatus?> GetAsync(Guid deviceId, CancellationToken token)
     {
         using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/agent-status", token);

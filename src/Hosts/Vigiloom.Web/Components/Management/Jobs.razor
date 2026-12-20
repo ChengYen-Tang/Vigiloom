@@ -20,7 +20,8 @@
     }
     <section class="card">
         <h2>@T("最近工作", "最近任务", "Recent jobs")</h2>
-        @if (failed) { <p class="bad" role="alert">@T("暫時無法取得排程資料", "暂时无法取得调度数据", "Job information is temporarily unavailable")</p> }
+        @if (status is null && !failed) { <LoadingPanel /> }
+        else if (failed) { <p class="bad" role="alert">@T("暫時無法取得排程資料", "暂时无法取得调度数据", "Job information is temporarily unavailable")</p> }
         else if (jobs is not { Recent.Count: > 0 }) { <p class="muted">@T("尚無工作紀錄", "暂无任务记录", "No recent jobs")</p> }
         else
         {
