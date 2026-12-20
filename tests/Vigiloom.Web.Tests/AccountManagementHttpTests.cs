@@ -133,6 +133,11 @@ public sealed class AccountManagementHttpTests
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
+                using HttpRequestMessage request = new(HttpMethod.Get, denied.Headers.Location);
+                request.Headers.AcceptLanguage.ParseAdd("en");
+                using HttpResponseMessage page = await reader.SendAsync(request, token);
+                IDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual("Access denied", document.QuerySelector("h1")!.TextContent);
             }
             using (HttpResponseMessage changed = await Post(reader, "/account/change-password", "change-password", ("Input.CurrentPassword", "123"),
                 ("Input.NewPassword", "新密碼"), ("Input.ConfirmPassword", "新密碼")))

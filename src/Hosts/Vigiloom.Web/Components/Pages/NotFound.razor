@@ -1,8 +1,23 @@
 @page "/not-found"
 @page "/account/access-denied"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
-<PageTitle>Vigiloom</PageTitle>
+
+<PageTitle>@Title - Vigiloom</PageTitle>
 <main class="page">
-    <h1>@ConsoleText.Choose("無法開啟頁面", "无法打开页面", "Page unavailable")</h1>
+    <h1>@Title</h1>
     <div><a class="button" href="/">@ConsoleText.Choose("返回監控總覽", "返回监控总览", "Back to overview")</a></div>
 </main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private string Title => HttpContext.Response.StatusCode switch
+    {
+        StatusCodes.Status200OK when HttpContext.Request.Path.Equals("/account/access-denied", StringComparison.OrdinalIgnoreCase) => Denied,
+        StatusCodes.Status403Forbidden => Denied,
+        StatusCodes.Status200OK or StatusCodes.Status404NotFound => T("找不到頁面", "找不到页面", "Page not found"),
+        _ => T("無法開啟頁面", "无法打开页面", "Page unavailable")
+    };
+
+    private static string Denied => T("權限不足", "权限不足", "Access denied");
+}

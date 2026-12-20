@@ -164,6 +164,11 @@ public sealed class LocalizationTests(TestContext context)
         Assert.AreEqual("/account/login", choice.Headers.Location?.OriginalString);
         using HttpResponseMessage page = await client.GetAsync("/account/login", context.CancellationToken);
         Assert.Contains("<html lang=\"en\">", await page.Content.ReadAsStringAsync(context.CancellationToken));
+        using HttpResponseMessage missing = await client.GetAsync("/missing-page", context.CancellationToken);
+        Assert.AreEqual(System.Net.HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Contains("<h1>Page not found</h1>", await missing.Content.ReadAsStringAsync(context.CancellationToken));
+        using HttpResponseMessage translated = await client.GetAsync("/not-found", context.CancellationToken);
+        Assert.Contains("<h1>Page not found</h1>", await translated.Content.ReadAsStringAsync(context.CancellationToken));
         using HttpResponseMessage unsafeRedirect = await client.GetAsync("/culture/set?culture=zh-Hans&returnUrl=%2F%2Fevil.example", context.CancellationToken);
         Assert.AreEqual("/", unsafeRedirect.Headers.Location?.OriginalString);
         using HttpResponseMessage unsupported = await client.GetAsync("/culture/set?culture=fr", context.CancellationToken);
