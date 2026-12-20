@@ -98,6 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_PREFIX: agent-v
         run: |
           tag="agent-v$RELEASE_VERSION"
           set +e
@@ -110,4 +111,6 @@ jobs:
           fi
           flags=()
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
-          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Agent $RELEASE_VERSION" --notes "Vigiloom Agent installation and update packages." packages/*
+          previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
+          [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
+          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Agent $RELEASE_VERSION" --generate-notes packages/*

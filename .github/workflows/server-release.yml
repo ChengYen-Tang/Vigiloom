@@ -108,6 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_PREFIX: server-v
         run: |
           tag="server-v$RELEASE_VERSION"
           set +e
@@ -120,4 +121,6 @@ jobs:
           fi
           flags=()
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Server $RELEASE_VERSION" --notes 'Vigiloom central platform packages.' packages/*
+          previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
+          [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Server $RELEASE_VERSION" --generate-notes packages/*
