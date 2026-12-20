@@ -83,6 +83,9 @@ public sealed class EventTimelinePageTests(TestContext context)
             Assert.Contains("未分級", document.QuerySelector(".risk-key")!.TextContent);
             Assert.Contains("無法判定風險高低", document.QuerySelector(".risk-summary")!.TextContent);
             Assert.Contains("目前待修補漏洞 · —", document.QuerySelector(".analysis h2")!.TextContent);
+            Assert.Contains("評估範圍不完整", document.QuerySelector(".analysis")!.TextContent);
+            Assert.Contains($"/devices/{Groups.Id:D}/vulnerabilities", document.QuerySelector(".analysis a")!.GetAttribute("href")!);
+            Assert.IsNull(document.QuerySelector(".risk-summary .segments"));
             Assert.IsNull(document.QuerySelector(".risk-key .good"));
 
             using HttpResponseMessage inverted = await reader.GetAsync($"/api/v1/events?groupId={Groups.Id:D}&from=2026-11-22T00:00:00Z&until=2026-11-21T00:00:00Z", token);

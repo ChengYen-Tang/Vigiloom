@@ -65,7 +65,12 @@ else
         if (comparisonLabel is not null)
         {
             chart.Series.Add(Line(points, comparisonLabel, point => point.ComparisonValue, comparisonColor, "diamond", showSymbols));
-            if (showLegend) chart.Legend = new() { TextStyle = new() { Color = "#e6e8f1" } };
+            if (showLegend) chart.Legend = new()
+            {
+                Top = "0", Type = LegendType.Scroll,
+                TextStyle = new() { Color = "#e6e8f1" },
+                PageTextStyle = new() { Color = "#e6e8f1" }
+            };
         }
         return chart;
     }

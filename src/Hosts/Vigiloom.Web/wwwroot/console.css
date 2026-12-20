@@ -525,7 +525,11 @@ h1[tabindex="-1"]:focus { outline: none; }
 .public-inventory .actions a:hover { text-decoration: underline; }
 .time-series-chart { min-width: 0; margin: 0; }
 .trend-rank { margin: .75rem 0; }
-.trend-rank meter { width: 100%; accent-color: var(--accent); }
+.trend-rank meter { width: 100%; accent-color: var(--bad); }
+.trend-rank meter::-webkit-meter-bar { background: var(--border); border: 0; }
+.trend-rank meter::-webkit-meter-optimum-value { background: var(--bad); }
+.trend-rank meter::-moz-meter-bar { background: var(--bad); }
+#daily-alerts { scroll-margin-top: 32px; }
 .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #080a10bd; padding: 16px; z-index: 10; }
 .dialog { width: min(100%, 770px); max-height: 90dvh; overflow: auto; }
 dialog.connection-notice { margin: auto; color: var(--text); }

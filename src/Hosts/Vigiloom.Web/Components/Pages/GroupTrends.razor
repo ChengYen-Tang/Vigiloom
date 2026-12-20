@@ -29,9 +29,9 @@
     else
     {
         <div class="cards">
-            <StatCard Title="@ServiceEvents" Value="@serviceCount.ToString()" Tone="bad" />
-            <StatCard Title="@DeviceEvents" Value="@deviceCount.ToString()" Tone="warn" />
-            <StatCard Title="@T("受影響應用", "受影响应用", "Affected applications")" Value="@applicationRatio" />
+            <StatCard Title="@ServiceEvents" Value="@serviceCount.ToString()" Tone="@(serviceCount > 0 ? "bad" : "neutral")" />
+            <StatCard Title="@DeviceEvents" Value="@deviceCount.ToString()" Tone="@(deviceCount > 0 ? "warn" : "neutral")" />
+            <StatCard Title="@T("受影響應用", "受影响应用", "Affected applications")" Value="@applicationRatio" Tone="@(applicationRatio != "—" && serviceCount > 0 ? "bad" : "neutral")" />
         </div>
         <div class="split">
             <section class="card">
@@ -41,7 +41,7 @@
             </section>
             <section class="card">
                 <h2>@T("反覆異常的應用", "反复异常的应用", "Recurring application alerts")</h2>
-                @if (ranked.Length == 0) { <p class="muted">@NoEvents</p> }
+                @if (ranked.Length == 0) { <p class="muted">@T("沒有應用重複發生異常", "没有应用重复发生异常", "No applications with repeated alerts")</p> }
                 @foreach (ApplicationCount item in ranked)
                 {
                     <div class="trend-rank">
@@ -52,12 +52,12 @@
             </section>
         </div>
         <section class="card">
-            <h2>@T("每日異常", "每日异常", "Daily alerts")</h2>
+            <h2 id="daily-alerts" tabindex="-1">@T("每日異常", "每日异常", "Daily alerts")</h2>
             <nav class="actions" aria-label="@T("選擇日期", "选择日期", "Select day")">
                 @foreach (TimeSeriesPoint point in points)
                 {
                     DateOnly day = DateOnly.FromDateTime(point.Time.UtcDateTime);
-                    <a class="button" href="@Link("/workspace/trends", day)" aria-current="@(day == selected ? "date" : null)">@day.ToString("MM/dd")</a>
+                    <a class="button" href="@(Link("/workspace/trends", day) + "#daily-alerts")" aria-current="@(day == selected ? "date" : null)">@day.ToString("MM/dd")</a>
                 }
             </nav>
             @if (selectedEvents.Length == 0) { <p class="muted">@NoEvents</p> }
