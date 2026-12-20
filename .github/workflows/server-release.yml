@@ -60,9 +60,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Publishing $name failed." }
           }
           Copy-Item packaging/server/README.md (Join-Path $package 'README.md')
-          New-Item -ItemType Directory -Force (Join-Path $package 'docs') | Out-Null
-          Copy-Item -Recurse docs/architecture (Join-Path $package 'docs/architecture')
-          Copy-Item docs/getting-started.md (Join-Path $package 'docs/getting-started.md')
           Copy-Item -Recurse packaging/temporal (Join-Path $package 'temporal')
           if (-not $IsWindows) {
             Copy-Item packaging/server/Dockerfile $package

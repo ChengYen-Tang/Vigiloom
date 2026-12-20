@@ -8,10 +8,6 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 
 > **開發中：** 以下介紹 Vigiloom 完整的產品規劃；目前尚未提供完整功能或正式版本。
 
-![Vigiloom 監控總覽的設計示意圖](docs/design/Vigiloom-UI-Concept-2-Revision-2.png)
-
-*介面設計示意，畫面中的資料與功能並非目前產品的實際狀態。*
-
 ## 核心功能
 
 ### 網路設備與連線監控
@@ -82,5 +78,3 @@ VIGILOOM_TEMPORAL_PASSWORD=VigiloomTemporalPreview
 ```sh
 dotnet build Vigiloom.slnx --configuration Release
 ```
-
-要在本機啟動平台及執行測試，請參考[開發環境快速開始](docs/getting-started.md)。
