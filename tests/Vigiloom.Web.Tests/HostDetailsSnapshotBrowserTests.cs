@@ -146,7 +146,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(pages).ToHaveCountAsync(0);
         Assert.DoesNotContain("logPage=", page.Url);
-        await host.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "agent.exe", Exact = true }).ClickAsync();
         ILocator dialog = page.GetByRole(AriaRole.Region, new() { Name = "日誌詳細資料" });
         await dialog.GetByText("詳細資料", new() { Exact = true }).ClickAsync();
         await Assertions.Expect(dialog.GetByText("Image", new() { Exact = true })).ToBeVisibleAsync();

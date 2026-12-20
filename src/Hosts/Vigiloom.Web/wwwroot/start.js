@@ -132,4 +132,12 @@ window.vigiloomSession = async () => {
 
 openWorkspaceDialog();
 Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
-    .then(() => Blazor.addEventListener("enhancedload", openWorkspaceDialog));
+    .then(() => {
+        Blazor.addEventListener("enhancedload", openWorkspaceDialog);
+        Blazor.addEventListener("enhancednavigationstart", () => {
+            document.querySelector(".navigation-progress").hidden = false;
+        });
+        Blazor.addEventListener("enhancednavigationend", () => {
+            document.querySelector(".navigation-progress").hidden = true;
+        });
+    });

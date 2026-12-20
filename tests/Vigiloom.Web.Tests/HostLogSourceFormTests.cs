@@ -69,19 +69,22 @@ public sealed class HostLogSourceFormTests(TestContext context)
             using HttpResponseMessage created = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode);
             Assert.IsTrue(host.Created);
-            using HttpResponseMessage list = await admin.GetAsync(path, token);
+            const string filters = "level=Error&logPage=2&search=OpenSSH%2FOperational";
+            using HttpResponseMessage list = await admin.GetAsync($"{path}?{filters}", token);
             list.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument sourceList = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
             Assert.IsNull(sourceList.QuerySelector(".native-logs"));
+            Assert.AreEqual($"/devices/{id:D}?tab=logs&{filters}", sourceList.QuerySelector(".workspace-dialog-close")?.GetAttribute("href"));
             AngleSharp.Dom.IElement source = sourceList.QuerySelector("dialog .log-source-row")!;
             Assert.AreEqual("Application log", source.QuerySelector("strong")!.TextContent);
             Assert.Contains("/var/log/application.log", source.QuerySelector("small")!.TextContent);
-            string editPath = $"{path}/{host.SourceId:D}";
+            string editPath = $"{path}/{host.SourceId:D}?{filters}";
+            Assert.AreEqual(editPath, source.QuerySelector("a")?.GetAttribute("href"));
             using HttpResponseMessage editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
             Assert.IsNull(editDocument.QuerySelector(".native-logs, dialog [role=dialog], dialog .log-source-row"));
-            Assert.AreEqual(path, editDocument.QuerySelector("dialog [data-dialog-close]")!.GetAttribute("href"));
+            Assert.AreEqual($"{path}?{filters}", editDocument.QuerySelector("dialog [data-dialog-close]")!.GetAttribute("href"));
             AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
             Dictionary<string, string>? editFields = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             editFields["Input.Name"] = "Updated log";
@@ -92,6 +95,7 @@ public sealed class HostLogSourceFormTests(TestContext context)
                 (await new HtmlParser().ParseDocumentAsync(await updated.Content.ReadAsStringAsync(token), token))
                     .QuerySelector("[aria-labelledby=log-source]")?.TextContent);
             Assert.IsTrue(host.Updated);
+            Assert.EndsWith($"{path}?{filters}", updated.Headers.Location?.OriginalString ?? "");
             string logs = $"/devices/{id:D}?tab=logs";
             using HttpResponseMessage browse = await admin.GetAsync(logs, token);
             browse.EnsureSuccessStatusCode();

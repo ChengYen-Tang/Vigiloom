@@ -83,7 +83,11 @@
             </details>
         </form>
         @if (error is not null) { <p class="bad" role="alert">@error</p> }
-        else if (data?.Items.Count is null or 0)
+        else if (data is null)
+        {
+            <p role="status">@T("找不到設備", "找不到设备", "Device not found")</p>
+        }
+        else if (data.Items.Count == 0)
         {
             <p class="muted empty-log">@T("這段時間沒有符合條件的日誌", "这段时间没有符合条件的日志", "No matching logs in this period")</p>
             @if (filter.Page > 1) { <a href="@PageLink(1)">@T("回到第一頁", "回到第一页", "First page")</a> }
@@ -107,7 +111,7 @@
                             @if (filter.Channel is null && entry.Channel is not null) { <small>@entry.Channel</small> }
                         </td>
                         <td data-label="@(Linux ? "PID" : EventLabel)">@(Linux ? entry.Process : entry.EventId?.ToString(CultureInfo.InvariantCulture))</td>
-                        <td class="event-message"><a href="@(Link(cursor, entry.MessageId) + "#log-detail")" aria-label="@T("查看", "查看", "View")" title="@Message(entry)">@Message(entry)</a></td>
+                        <td class="event-message"><a href="@(Link(cursor, entry.MessageId) + "#log-detail")" title="@Message(entry)">@Message(entry)</a></td>
                     </tr>
                 }
                 </tbody>
@@ -152,7 +156,7 @@
     private string BaseUrl => $"/devices/{Id:D}";
     private bool HasFilters => filter.Provider is not null || filter.EventId.HasValue || filter.User is not null || filter.Process is not null;
     private string ResetLink => HostDialog.WithGroup(HttpContext.Request.Query, BaseUrl + "?tab=logs", Group);
-    private string SourceSettings => HostDialog.WithGroup(HttpContext.Request.Query, BaseUrl + "/log-sources", Group);
+    private string SourceSettings => HostLogSources.WithFilters(HttpContext.Request.Query, BaseUrl + "/log-sources", Group);
     private static (string Key, string Label)[] Levels =>
     [
         ("Critical", T("嚴重", "严重", "Critical")), ("Error", T("錯誤", "错误", "Error")),
@@ -195,7 +199,11 @@
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             Logger.LogWarning(exception, "Could not query logs for device {DeviceId}.", Id);
-            error = T("暫時無法取得日誌", "暂时无法获取日志", "Logs are temporarily unavailable");
+            error = exception is UnauthorizedAccessException or HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized }
+                ? T("沒有權限查看日誌", "没有权限查看日志", "You don't have permission to view logs")
+                : exception is OperationCanceledException
+                    ? T("日誌查詢逾時，請縮短時間範圍後重試", "日志查询超时，请缩短时间范围后重试", "Log query timed out. Try a shorter range.")
+                    : T("暫時無法取得日誌", "暂时无法获取日志", "Logs are temporarily unavailable");
         }
     }
 

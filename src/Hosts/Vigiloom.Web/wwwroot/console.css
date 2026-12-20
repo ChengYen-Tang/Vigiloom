@@ -20,6 +20,14 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 syst
 html:lang(zh-Hant) body { font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
 html:lang(zh-Hans) body { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
 html:lang(zh) { line-break: strict; }
+.navigation-progress:not([hidden]) {
+    position: fixed; inset: 0 0 auto; z-index: 100; pointer-events: none;
+    width: fit-content; margin: 0 auto; padding: 5px 14px; font-size: .875rem;
+    border-radius: 0 0 6px 6px;
+    color: var(--accent); background: var(--active); border-bottom: 2px solid var(--accent);
+    animation: show-progress .25s step-end;
+}
+@keyframes show-progress { from { visibility: hidden; } to { visibility: visible; } }
 h1, h2, h3 { text-wrap: balance; font-weight: 600; }
 button, input, select, textarea { font: inherit; }
 a { color: var(--accent); }

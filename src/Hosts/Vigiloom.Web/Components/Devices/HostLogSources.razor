@@ -3,12 +3,13 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
 @inject IHostLogConfiguration LogSources
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<HostDialog Id="Id" Tab="logs" Title="@Title" Size="@(Editing ? null : "wide")" CloseUrl="@(Editing ? Url : null)">
+<HostDialog Id="Id" Tab="logs" Title="@Title" Size="@(Editing ? null : "wide")" CloseUrl="@(Editing ? Url : Back)">
     @if (Editing && Input is not null)
     {
         <h1 id="log-source">@(selected is null ? T("新增來源", "新增来源", "Add source") : T("編輯來源", "编辑来源", "Edit source"))</h1>
@@ -44,7 +45,7 @@
     else
     {
         <div class="heading"><div><small><a href="@Back">@T("主機日誌", "主机日志", "Host logs")</a></small><h1>@Title</h1></div>
-            <a class="button primary" href="@HostDialog.WithGroup(HttpContext.Request.Query, Path + "?add=true", Group)">@T("新增來源", "新增来源", "Add source")</a></div>
+            <a class="button primary" href="@WithFilters(HttpContext.Request.Query, Path + "?add=true", Group)">@T("新增來源", "新增来源", "Add source")</a></div>
         <section class="card">
             <ul class="list">
                 @foreach (HostLogSourceView item in sources)
@@ -56,7 +57,7 @@
                         </div>
                         <span class="@(item.Settings.Enabled ? "good" : "muted")">@(item.Settings.Enabled
                             ? T("已啟用", "已启用", "Enabled") : T("已停用", "已停用", "Disabled"))</span>
-                        <a class="button" href="@HostDialog.WithGroup(HttpContext.Request.Query, $"{Path}/{item.Settings.SourceId:D}", Group)">@T("編輯", "编辑", "Edit")</a>
+                        <a class="button" href="@WithFilters(HttpContext.Request.Query, $"{Path}/{item.Settings.SourceId:D}", Group)">@T("編輯", "编辑", "Edit")</a>
                     </li>
                 }
             </ul>
@@ -75,7 +76,7 @@
         _ => kind.ToString()
     };
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    private string Back => HostDialog.Back(HttpContext.Request.Query, Id, "logs", Group);
+    private string Back => WithFilters(HttpContext.Request.Query, $"/devices/{Id:D}?tab=logs", Group);
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? SourceId { get; set; }
     [SupplyParameterFromQuery] private bool Add { get; set; }
@@ -86,7 +87,12 @@
     private string? error;
     private static string Title => T("主機日誌來源", "主机日志来源", "Host log sources");
     private string Path => $"/devices/{Id:D}/log-sources";
-    private string Url => HostDialog.WithGroup(HttpContext.Request.Query, Path, Group);
+    private string Url => WithFilters(HttpContext.Request.Query, Path, Group);
+
+    internal static string WithFilters(IQueryCollection query, string path, Guid? group) =>
+        QueryHelpers.AddQueryString(HostDialog.WithGroup(query, path, group), query.Where(pair => pair.Key is
+            "from" or "until" or "kind" or "channel" or "file" or "level" or "provider" or "eventId" or
+            "search" or "user" or "process" or "exact" or "cursor" or "logPage" or "entry"));
 
     protected override async Task OnParametersSetAsync()
     {

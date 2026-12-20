@@ -14,8 +14,9 @@
 .native-logs .card { padding: 16px; gap: 14px; }
 .native-logs > .log-pane:only-child { grid-column: 1 / -1; }
 .native-tree .heading { gap: 8px; }
+.native-logs .native-tree { grid-template-columns: minmax(0, 1fr); }
 .native-tree .tree-switch, .native-tree label[for=log-tree-switch] { display: none; }
-#log-tree-options { display: grid; gap: 8px; min-width: 0; }
+#log-tree-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .native-tree .heading a, .native-tree button { font-size: 12px; }
 .native-tree form:not(:has(.channel-picker)) { display: none; }
 .channel-picker { display: flex; gap: 6px; }
@@ -54,7 +55,7 @@
 .native-logs .event-filters[open] { width: 100%; }
 .native-logs .event-filters summary { color: var(--mint); }
 .native-logs .button.primary { background: var(--mint); color: #0d2122; }
-.log-grid { max-height: 54vh; scrollbar-width: thin; }
+.log-grid { max-height: 54vh; scrollbar-width: thin; container-type: inline-size; }
 .log-pane:has(.log-detail) .log-grid { max-height: 32vh; }
 .log-grid th { position: sticky; top: 0; z-index: 1; background: var(--raised); white-space: nowrap; }
 .log-grid tr { position: relative; }
@@ -76,7 +77,7 @@
 .evidence-tabs .general, .evidence-tabs .properties, .evidence-tabs .raw { display: none; max-height: 38vh; overflow: auto; padding: 15px 0; border-top: 1px solid var(--border); margin: 0; }
 #general:checked ~ .general, #properties:checked ~ .properties, #raw:checked ~ .raw { display: grid; gap: 12px; }
 #raw:checked ~ .raw { display: block; }
-@media (max-width: 950px) {
+@media (max-width: 1240px) {
     .log-pages { justify-content: center; }
     .log-pages .muted { flex-basis: 100%; text-align: center; }
     .native-logs { grid-template-columns: minmax(0, 1fr); }
@@ -99,6 +100,9 @@
     .native-logs .host-log-filters > input[type=search] { flex: 1 1 110px; }
     .host-log-filters > .navigation-select { flex-basis: 100%; }
     .native-logs .log-range { width: min(310px, calc(100vw - 68px)); }
+    .log-detail { padding: 12px; }
+}
+@container (max-width: 690px) {
     .log-grid table, .log-grid tbody { display: block; }
     .log-grid thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
     .log-grid tr {
@@ -116,5 +120,4 @@
     .log-grid .event-message { grid-column: 1 / -1; }
     .log-grid .event-source small { display: block; }
     .log-grid .event-message a { -webkit-line-clamp: 3; }
-    .log-detail { padding: 12px; }
 }
