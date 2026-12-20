@@ -2,66 +2,82 @@
 
 繁體中文 · [English](README.en.md)
 
-**你的設備、伺服器與應用服務，都在同一個地方掌握。**
-
 [![CI](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到應用服務，你可以在同一個網頁介面查看運作狀態、追查異常、接收通知，並向使用者分享服務狀態。
+Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機效能、應用服務健康與漏洞盤點**。依據點或系統分組，從總覽找出異常，再深入主機查看日誌、軟體版本與修補狀態。
 
-> 目前提供 [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3) 預覽版。使用 Docker Hub 時請指定版本，`latest` 只隨穩定版更新。
+**[安裝與部署](docs/installation.md)** · **[管理員操作手冊](docs/administrator.md)** · [下載 Server 與 Agent](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
-[IT 安裝與部署手冊](docs/installation.md) · [平台管理員操作手冊](docs/administrator.md)
+![監控總覽顯示所選群組的設備連線、服務健康、Agent 心跳與安全事件](docs/images/monitoring-overview.jpg)
 
-## 核心功能
+## 選擇監控方式
 
-### 網路設備與連線監控
+| 監控對象 | 如何接入 | 可以看到什麼 |
+| --- | --- | --- |
+| 交換器、路由器、印表機等網路設備 | [新增 Ping 目標](docs/administrator.md#ping)，免裝 Agent | 連線狀態、往返延遲、離線時段 |
+| Windows 或 Linux 主機 | [安裝 Agent](docs/administrator.md#agent) | CPU、記憶體、磁碟、程序、系統服務、日誌、軟體盤點與[漏洞評估](docs/administrator.md#security) |
+| 網站、API 與背景服務 | [設定健康檢查與 OpenTelemetry](docs/administrator.md#application) | 服務可用性、請求量、錯誤率、P95 延遲、日誌與追蹤 |
 
-追蹤路由器、交換器、伺服器等設備是否可達，查看 Ping 延遲、狀態變化和歷史趨勢。只需要確認連線狀態的設備無須安裝 Agent。網路測速與歷史結果則協助你了解連線品質。
+設備和應用服務都可以加入多個群組。應用服務有獨立身分，不必綁定某台主機。選擇 **Self** 群組，還能查看 Vigiloom 自身各服務的健康狀態。
 
-### 伺服器監控與資產盤點
+## 漏洞盤點：哪些主機需要優先修補？
 
-透過 Windows／Linux Agent 掌握 CPU、記憶體、磁碟、程序和作業系統服務，並查看軟體與修補狀態、主機日誌及檔案完整性。從中央介面管理 Agent 設定、版本、更新與回復。
+收到安全公告時，從**安全監控**查看相關主機的待修補漏洞與嚴重度，再開啟主機的[漏洞與修補](docs/administrator.md#security)，比對受影響的套件、已安裝版本與公告列出的修補版本。主機更新後，等 Agent 再次完成盤點，就能回來核對修補狀態與歷史。
 
-### 應用服務可觀測性
+![Windows-VM 漏洞清單，兩筆 Important 和一筆 Critical 漏洞均顯示已修補](docs/images/vulnerability-list.jpg)
 
-管理員加入應用服務時可指定遙測來源與健康檢查方式。透過 OpenTelemetry、Collector 和健康檢查，查看服務狀態、指標、日誌、追蹤與歷史變化。應用服務擁有獨立身分，不必綁定特定主機。
+圖中 Windows-VM 的三筆漏洞都已標示為「已修補」。點選「查看明細」可追蹤每筆漏洞的修補紀錄。頁面上方的提示表示 Microsoft 公告與更新目錄比對尚未完成，其他漏洞仍可能顯示「未知」。
 
-### 安全監控與漏洞追蹤
+可用資訊依作業系統與情報來源而異。例如使用 DNF 的 Linux 主機會列出本機快取中的待套用安全更新，方便核對公告與套件版本。
 
-從軟體與修補盤點辨識已知漏洞，查看安全設定偏離，並結合安全情報與規則偵測可疑行為。支援 Sigma 規則、IOC 與選配的 YARA 深度感測，協助你從事件與證據釐清問題。
+## 使用者反映系統變慢，從哪裡查？
 
-### 異常事件與通知
+先在總覽選擇受影響的群組和時段，從[事件時間線](docs/administrator.md#events)找到異常開始的時間，再對照應用服務的請求延遲、主機負載和網路測速結果。
 
-集中查看異常事件與時間線，追蹤狀態變化及相關證據。管理員可透過介面設定通知方式，包括 LINE，讓需要處理的問題及時送到相關人員手上。
+| [主機效能](docs/administrator.md#hosts) | [網路測速](docs/administrator.md#speed) |
+| --- | --- |
+| ![主機 CPU 使用率在 16:20 UTC 左右短暫上升](docs/images/host-performance.jpg) | ![同一張圖比較下載和上傳速率，上傳速率有兩次明顯下降](docs/images/speed-trend.jpg) |
+| 找到 CPU 尖峰後，查看前後幾分鐘的主機日誌。 | 比較上下傳是否同時變慢。測速反映平台測速主機所在的網路出口。 |
 
-### 公開範圍與資訊分享
+日常維運也能從同一個平台完成。
 
-管理員可設定群組與設備的可見性。未登入的訪客使用同一個監控介面，只會看到允許公開的項目與統計。
+- **檔案安全**　檢查檔案完整性，或用 [YARA 規則掃描指定檔案](docs/administrator.md#security)。
+- **告警通知**　[設定 LINE 通知](docs/administrator.md#events)，把短時間內接連發生的異常彙整成一則訊息。
+- **存取與分享**　[管理帳號、API 憑證與公開範圍](docs/administrator.md#accounts)。未登入的訪客使用相同介面，只能看到公開項目與相應統計。
 
-### 群組、權限與整合
+## 快速開始
 
-依地點、環境或系統建立群組，將同一設備或服務加入多個群組，快速找到相關資源。內建 Administrator 與 Read only 角色，並提供 Web API，讓其他系統與工具整合。
+在一台主機上試用，建議使用 **Docker Compose**。準備可執行 Linux x64 容器的環境、Bash、curl 與 OpenSSL，無須安裝 .NET SDK。
 
-## 開始使用
+1. 依[部署手冊](docs/installation.md#docker)下載同一版本的 `compose.yaml` 和 `packaging/server/compose-instance.sh`，再[產生首次安裝用的 `.env`](docs/installation.md#credentials)。
+2. 在 `compose.yaml` 所在目錄執行下列指令。使用 [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3) 時，確認 `VIGILOOM_IMAGE_TAG=0.1.0-preview.3`。`latest` 只跟隨穩定版。
 
-- **第一次部署**　依[安裝手冊](docs/installation.md#docker)下載 Compose 設定、產生密碼並從 Docker Hub 啟動整套平台。
-- **自行管理服務程序**　依[Windows／Linux 安裝步驟](docs/installation.md#native)從 GitHub Releases 下載各服務包。
-- **已經有平台**　從[管理員操作手冊](docs/administrator.md)加入設備、安裝 Agent 或接收應用遙測。
+   ```bash
+   docker compose pull
+   docker compose up -d --no-build
+   docker compose ps -a
+   ```
 
-## 從原始碼啟動開發環境
+3. 等待 `sql-init` 和 `migrator` 都顯示 `Exited (0)`，在部署主機開啟[首次設定](https://localhost:7043/account/setup)，依指引[建立第一位管理員並移除設定密鑰](docs/installation.md#setup)。
+4. 登入後先到 **監控總覽 → Self** 確認平台服務正在回報，再[新增第一台 Ping 設備](docs/administrator.md#ping)。
 
-在專案根目錄依[首次安裝設定](docs/installation.md#credentials)建立 `.env`。已有設定的環境請沿用原檔。使用支援 Linux 容器的 Docker Compose 執行下列指令，從各服務的 Dockerfile 建置。
+若要在 Windows 或 Linux 上分別管理各服務，請依[GitHub Releases 安裝步驟](docs/installation.md#native)下載內含 .NET 執行環境的服務包。已有部署的使用者，升級前請先確認[資料保存與備份方式](docs/installation.md#storage)。
+
+## 從原始碼建置
+
+在儲存庫根目錄使用 .NET 11 SDK 建置方案。
+
+```sh
+dotnet build Vigiloom.slnx --configuration Release
+```
+
+要用 Docker 執行本機程式碼，請沿用既有的 `.env`，首次執行才需要[建立設定檔](docs/installation.md#credentials)。同時載入 [compose.yaml](compose.yaml) 與 [compose.dev.yaml](compose.dev.yaml)，即可從各服務的 Dockerfile 建置映像。後續操作這套開發環境時也請保留兩個 `-f` 參數。
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
-確認 `sql-init` 和 `migrator` 成功結束後，[建立第一位管理員](docs/installation.md#setup)。後續操作 Compose 時也請保留 `-f compose.yaml -f compose.dev.yaml` 兩個參數。重建或升級前請先閱讀[資料保存注意事項](docs/installation.md#storage)。
+## 授權
 
-## 建置專案
-
-安裝 .NET 11 或更新版本的 SDK 後，在專案目錄執行下列指令。
-
-```sh
-dotnet build Vigiloom.slnx --configuration Release
-```
+Vigiloom 採用 [Apache License 2.0](LICENSE)。

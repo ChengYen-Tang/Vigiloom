@@ -2,66 +2,82 @@
 
 [繁體中文](README.md) · English
 
-**Monitor network devices, servers, and applications in one place.**
-
 [![CI](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Vigiloom is an open-source monitoring platform. Use the web console to check the health of a site or service, investigate an incident, configure notifications, and share selected status information with users.
+Vigiloom is an open-source, self-hosted platform for **network monitoring, host performance, application health, and vulnerability tracking**. Group resources by site or system, spot issues in the overview, and inspect logs, software versions, and patch status on individual hosts.
 
-> To try [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3) from Docker Hub, specify the full version tag. The `latest` tag tracks stable releases only.
+**[Installation and deployment](docs/installation.en.md)** · **[Administrator guide](docs/administrator.en.md)** · [Download Server and Agent releases](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
-[Installation and deployment guide](docs/installation.en.md) · [Administrator guide](docs/administrator.en.md)
+![Overview showing device reachability, service health, Agent heartbeats, and security events for the selected group](docs/images/en/monitoring-overview.jpg)
 
-## What you can monitor
+## Choose what to monitor
 
-### Network devices and connectivity
+| Resource | How to connect it | What you can see |
+| --- | --- | --- |
+| Switches, routers, printers, and other network devices | [Add a Ping target](docs/administrator.en.md#ping). No Agent required. | Reachability, round-trip latency, and offline periods |
+| Windows and Linux hosts | [Install an Agent](docs/administrator.en.md#agent) | CPU, memory, disks, processes, system services, logs, software inventory, and [vulnerability assessments](docs/administrator.en.md#security) |
+| Websites, APIs, and background services | [Configure health checks and OpenTelemetry](docs/administrator.en.md#application) | Availability, request volume, error rate, P95 latency, logs, and traces |
 
-Track reachability, Ping latency, and status changes for switches, routers, and servers. Ping monitoring works without an Agent. Use the network speed history to compare upload and download speeds over time.
+Devices and applications can belong to multiple groups. Each application has its own identity and can span multiple hosts. Select the **Self** group to check the health of Vigiloom's own services.
 
-### Servers and inventory
+## Which hosts should you patch first?
 
-Install the Windows or Linux Agent to monitor CPU, memory, disks, processes, and operating system services. Review installed software, patches, host logs, and file integrity. Manage Agent settings, upgrades, and rollbacks from the console.
+When a security advisory arrives, open **Security** to review outstanding findings by host and severity. Open [Vulnerabilities and fixes](docs/administrator.en.md#security) on an affected host to compare the installed package version with the fixed version listed in the advisory. After patching the host, check the remediation status and history once the Agent completes its next inventory.
 
-### Applications
+![Windows-VM findings list showing two Important vulnerabilities and one Critical vulnerability, all marked Fixed](docs/images/en/vulnerability-list.jpg)
 
-Configure a telemetry source and a health check for each application. Use OpenTelemetry and a Collector to investigate changes in metrics, logs, and traces alongside health history. An application has its own identity and can run across hosts without being tied to any one of them.
+All three findings shown for Windows-VM are marked **Fixed**. Select **Details** to review the remediation history for each finding. The warning above the table indicates that Microsoft product mappings and update catalog checks are incomplete, so other findings may still show **Unknown**.
 
-### Security and vulnerabilities
+Coverage depends on the operating system and advisory source. For example, Linux hosts using DNF list pending security updates from the local cache so you can check advisories against package versions.
 
-Compare software and patch inventories with known vulnerabilities, review configuration drift, and investigate suspicious activity. Examine the events and evidence behind detections from Sigma rules, indicators of compromise (IOCs), and optional YARA scans.
+## Where do you start when users report a slowdown?
 
-### Events and notifications
+Select the affected group and time range in **Overview**. Use the [event timeline](docs/administrator.en.md#events) to identify when the slowdown began, then compare application latency, host load, and network speed for that period.
 
-Follow status changes on a shared timeline and inspect the evidence for each event. Administrators can configure notifications, including LINE, to reach the people responsible for responding.
+| [Host performance](docs/administrator.en.md#hosts) | [Network speed](docs/administrator.en.md#speed) |
+| --- | --- |
+| ![Host CPU usage spikes shortly after 16:50 UTC](docs/images/en/host-performance.jpg) | ![Upload speed drops sharply twice while download speed stays relatively steady](docs/images/en/speed-trend.jpg) |
+| Find a CPU spike and check the host logs a few minutes before and after it. | Compare upload and download speeds. The test measures the internet connection used by the platform's speed test worker. |
 
-### Public visibility
+You can also use the console for routine operations.
 
-Choose which groups and devices to publish. Visitors who open the console without signing in see only public resources and statistics calculated from those resources.
+- **File security.** Check file integrity or [scan selected files with YARA rules](docs/administrator.en.md#security).
+- **Notifications.** [Set up LINE notifications](docs/administrator.en.md#events) to group incidents that occur close together into a single message.
+- **Access and sharing.** [Manage accounts, API credentials, and public visibility](docs/administrator.en.md#accounts). Signed-out visitors use the same interface and see only public resources and their statistics.
 
-### Groups, roles, and integrations
+## Quick start
 
-Organize resources by site, environment, or system. A device or application can belong to multiple groups. Assign the **Administrator** or **Read only** role to each user and use the Web API to integrate other tools.
+Use **Docker Compose** to try the full platform on one host. You'll need a host that can run Linux x64 containers, Bash, curl, and OpenSSL. No .NET SDK is required.
 
-## Get started
+1. Follow the [deployment guide](docs/installation.en.md#docker) to download `compose.yaml` and `packaging/server/compose-instance.sh` from the same release. [Generate the initial `.env` file](docs/installation.en.md#credentials).
+2. For [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3), check that `VIGILOOM_IMAGE_TAG=0.1.0-preview.3`. The `latest` tag tracks stable releases only. Run these commands in the directory containing `compose.yaml`.
 
-- **Try the platform on one host.** [Deploy with Docker Compose](docs/installation.en.md#docker) to generate credentials and start the full stack from Docker Hub.
-- **Manage services individually.** [Install the Windows or Linux packages](docs/installation.en.md#native) from GitHub Releases.
-- **Use an existing deployment.** Follow the [administrator guide](docs/administrator.en.md) to add a device, install an Agent, or receive application telemetry.
+   ```bash
+   docker compose pull
+   docker compose up -d --no-build
+   docker compose ps -a
+   ```
 
-## Run a development environment from source
+3. Wait for both `sql-init` and `migrator` to show `Exited (0)`. Open [initial setup](https://localhost:7043/account/setup) on the deployment host, then [create the first administrator and remove the setup key](docs/installation.en.md#setup).
+4. Sign in and select **Self** in **Overview**. Check that the platform services are reporting, then [add your first Ping device](docs/administrator.en.md#ping).
 
-From the repository root, [create the initial `.env` file](docs/installation.en.md#credentials) or keep your existing one. With Docker Compose set to use Linux containers, build the services from their Dockerfiles.
+To manage services individually on Windows or Linux, [install the packages from GitHub Releases](docs/installation.en.md#native). Each package includes the .NET runtime. Before upgrading an existing deployment, review [persistent storage and backups](docs/installation.en.md#storage).
+
+## Build from source
+
+Use the .NET 11 SDK to build the solution from the repository root.
+
+```sh
+dotnet build Vigiloom.slnx --configuration Release
+```
+
+To run local changes in Docker, keep your existing `.env` or [create one on first run](docs/installation.en.md#credentials). Load both [compose.yaml](compose.yaml) and [compose.dev.yaml](compose.dev.yaml) to build each service from its Dockerfile. Keep both `-f` options in subsequent Compose commands for this development environment.
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
-Once `sql-init` and `migrator` both exit successfully, [create the first administrator](docs/installation.en.md#setup). Include both `-f compose.yaml -f compose.dev.yaml` options in subsequent Compose commands. Review [persistent storage](docs/installation.en.md#storage) before rebuilding or upgrading.
+## License
 
-## Build the solution
-
-Install the .NET 11 SDK or later and run this command from the repository root.
-
-```sh
-dotnet build Vigiloom.slnx --configuration Release
-```
+Vigiloom is licensed under the [Apache License 2.0](LICENSE).
