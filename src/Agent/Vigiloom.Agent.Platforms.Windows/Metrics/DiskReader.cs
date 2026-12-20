@@ -49,7 +49,7 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
             if (Collect(query!) != 0) throw new InvalidOperationException("Unable to collect Windows disk counters.");
             bool warmed = previousTimestamp is not null;
             previousTimestamp = clock.GetTimestamp();
-            if (!warmed) return new([], true);
+            if (!warmed) return new([], incomplete || counters.Count == 0);
             List<DiskReading> readings = new(counters.Count);
             bool missing = incomplete;
             Span<double?> values = stackalloc double?[6];

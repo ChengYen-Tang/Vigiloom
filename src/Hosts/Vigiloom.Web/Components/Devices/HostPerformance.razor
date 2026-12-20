@@ -168,7 +168,12 @@
             memory = used / 1_073_741_824;
             memoryAt = total.OccurredAt;
         }
-        (HostMetricValue Total, double Used)[] volumes = Usage(byKind[AgentMetricKind.VolumeTotalBytes], byKind[AgentMetricKind.VolumeAvailableBytes]);
+        IEnumerable<HostMetricValue> totals = byKind[AgentMetricKind.VolumeTotalBytes];
+        if (totals.MaxBy(item => item.OccurredAt) is not { } latest) return;
+        // Only compare disks from the same collection. Older mounts may no longer exist.
+        bool InLatestSample(HostMetricValue item) => item.AgentId == latest.AgentId && item.OccurredAt == latest.OccurredAt;
+        (HostMetricValue Total, double Used)[] volumes = Usage(totals.Where(InLatestSample),
+            byKind[AgentMetricKind.VolumeAvailableBytes].Where(InLatestSample));
         if (volumes.OrderByDescending(item => item.Used / item.Total.Value).FirstOrDefault() is { Total: { } volumeSample, Used: double usedVolume })
         {
             disk = 100 * usedVolume / volumeSample.Value;

@@ -33,7 +33,7 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
             if (Collect(query!) != 0) throw new InvalidOperationException("Unable to collect Windows CPU counters.");
             bool elapsedSample = previousTimestamp is not null;
             previousTimestamp = clock.GetTimestamp();
-            if (!elapsedSample) return new(new Dictionary<string, double>(), null, true);
+            if (!elapsedSample) return new(new Dictionary<string, double>(), null, incomplete || counters.Count == 0);
             Dictionary<string, double> values = new(StringComparer.Ordinal);
             double? total = null;
             bool failed = incomplete;

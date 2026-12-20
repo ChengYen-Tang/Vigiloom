@@ -71,8 +71,9 @@ public static class VolumeReader
             ReadOnlySpan<char> left = line.AsSpan(0, separator);
             if (left.Split(fields, ' ', StringSplitOptions.RemoveEmptyEntries) < fields.Length ||
                 !TryDecodeMount(left[fields[4]], out string mount)) { invalid++; malformed = true; continue; }
-            if (localTypes.Contains(right[..end])) local.Add(mount);
-            else unknownOrRemote.Add(mount);
+            ReadOnlySpan<char> type = right[..end];
+            if (!localTypes.Contains(type)) unknownOrRemote.Add(mount);
+            else if (!IsWslSystemMount(mount, type, left[fields[5]])) local.Add(mount);
         }
         HashSet<string>.AlternateLookup<ReadOnlySpan<char>> remoteMounts = unknownOrRemote.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (string? mount in local)
@@ -86,6 +87,17 @@ public static class VolumeReader
         }
         return new(mounts, invalid, truncated, malformed);
     }
+
+    // WSL exposes kernel images and WSLg aliases as mounts, not independent storage.
+    private static bool IsWslSystemMount(string mount, ReadOnlySpan<char> type, ReadOnlySpan<char> options) =>
+        type switch
+        {
+            "overlay" or "overlayfs" => mount is "/mnt/wslg/doc" or "/mnt/wslg/versions.txt" or "/usr/lib/wsl/lib"
+                || (mount.StartsWith("/usr/lib/modules/", StringComparison.Ordinal) && mount.EndsWith("-WSL2", StringComparison.OrdinalIgnoreCase)),
+            "ext4" => options.StartsWith("ro", StringComparison.Ordinal) && (mount == "/mnt/wslg/distro"
+                || (mount.StartsWith("/usr/src/linux-headers-", StringComparison.Ordinal) && mount.EndsWith("-WSL2", StringComparison.OrdinalIgnoreCase))),
+            _ => false
+        };
 
     private static bool IsCovered(ReadOnlySpan<char> mount, HashSet<string>.AlternateLookup<ReadOnlySpan<char>> unknownOrRemote)
     {

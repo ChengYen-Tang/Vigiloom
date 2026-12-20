@@ -63,6 +63,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        ILocator diskCard = host.Locator(".stat").Filter(new() { HasText = "磁碟使用" });
+        await Assertions.Expect(diskCard.Locator("meter")).ToHaveAttributeAsync("value", "60");
+        await Assertions.Expect(diskCard).ToContainTextAsync("/data");
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
             .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
@@ -317,7 +320,16 @@ public sealed class HostDetailsSnapshotBrowserTests
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
         public bool MetricsUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
-            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null : [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
+            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null :
+            [
+                new(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/", 100) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/", 80) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/data", 100) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/data", 40) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeTotalBytes, "volume", "/removed", 100) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/removed", 0) { AgentId = agent }
+            ]);
         public Task LogGate { get; set; } = Task.CompletedTask;
         public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
         {
