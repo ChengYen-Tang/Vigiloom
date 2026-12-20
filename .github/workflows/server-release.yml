@@ -100,7 +100,10 @@ jobs:
             $project = "src/Hosts/Vigiloom.$name/Vigiloom.$name.csproj"
             $directory = $name.ToLowerInvariant()
             $output = Join-Path $package $directory
-            dotnet publish $project -c Release -r $env:RELEASE_RID --self-contained true -o $output "-p:Version=$env:RELEASE_VERSION"
+            $allowDuplicatePublishFiles = if ($name -eq 'Migrator') { 'false' } else { 'true' }
+            dotnet publish $project -c Release -r $env:RELEASE_RID --self-contained true -o $output `
+              "-p:Version=$env:RELEASE_VERSION" `
+              "-p:ErrorOnDuplicatePublishOutputFiles=$allowDuplicatePublishFiles"
             if ($LASTEXITCODE -ne 0) { throw "Publishing $name failed." }
             $executable = if ($IsWindows) { "Vigiloom.$name.exe" } else { "Vigiloom.$name" }
             $dockerfile.Replace('__SERVICE_DIRECTORY__', $directory).Replace('__SERVICE_EXECUTABLE__', $executable) |
