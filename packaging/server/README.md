@@ -1,7 +1,12 @@
 # Vigiloom central platform package
 
 Each service has its own Linux x64 TAR.GZ and Windows x64 ZIP, with a SHA-256
-checksum for each archive. The separate `vigiloom-deployment-<version>.tar.gz`
+checksum for each archive. Starting with Server 0.1.0-preview.3, the downloadable
+service packages use ReadyToRun (R2R). Docker images use a separate publish
+output without R2R for the service assemblies. Blazor browser code remains
+WebAssembly.
+
+The separate `vigiloom-deployment-<version>.tar.gz`
 contains `compose.microservices.yaml` and deployment configuration. Compose
 starts the services, RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
 to services at `garnet:6379` through `ConnectionStrings:Garnet`.

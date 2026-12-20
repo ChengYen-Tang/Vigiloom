@@ -24,8 +24,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: source
+        shell: bash
+        run: bash .github/scripts/release-source.sh server
       - id: version
         shell: bash
         env:
@@ -92,6 +98,18 @@ jobs:
             "$hash  $filename" | Set-Content -Encoding ascii "$archive.sha256"
           }
 
+          function Assert-ReadyToRun($assembly) {
+            $reader = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($assembly))
+            try {
+              $header = $reader.PEHeaders.CorHeader.ManagedNativeHeaderDirectory
+              if ($header.Size -lt 4 -or $reader.GetSectionData($header.RelativeVirtualAddress).GetReader().ReadUInt32() -ne 0x00525452) {
+                throw "Missing ReadyToRun header in $assembly"
+              }
+            } finally {
+              $reader.Dispose()
+            }
+          }
+
           $release = Get-Content packaging/server/release.json -Raw | ConvertFrom-Json -AsHashtable
           $dockerfile = Get-Content "packaging/server/$env:RELEASE_DOCKERFILE" -Raw
           $extension = if ($IsWindows) { 'zip' } else { 'tar.gz' }
@@ -100,23 +118,31 @@ jobs:
             $project = "src/Hosts/Vigiloom.$name/Vigiloom.$name.csproj"
             $directory = $name.ToLowerInvariant()
             $output = Join-Path $package $directory
-            $allowDuplicatePublishFiles = if ($name -eq 'Migrator') { 'false' } else { 'true' }
-            dotnet publish $project -c Release -r $env:RELEASE_RID --self-contained true -o $output `
-              "-p:Version=$env:RELEASE_VERSION" `
-              "-p:ErrorOnDuplicatePublishOutputFiles=$allowDuplicatePublishFiles"
-            if ($LASTEXITCODE -ne 0) { throw "Publishing $name failed." }
+            $publishArgs = @(
+              $project, '-c', 'Release', '-r', $env:RELEASE_RID, '--self-contained', 'true',
+              "-p:Version=$env:RELEASE_VERSION",
+              "-p:ErrorOnDuplicatePublishOutputFiles=$($name -ne 'Migrator')"
+            )
+            $download = Join-Path $env:RUNNER_TEMP "download-$env:RELEASE_RID-$directory"
+            dotnet publish @publishArgs -o $download -p:PublishReadyToRun=true
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $name for GitHub failed." }
+            Assert-ReadyToRun (Join-Path $download "Vigiloom.$name.dll")
+            Copy-Item LICENSE $download
+            Write-ReleaseArchive $download "vigiloom-$($service.Key)-$env:RELEASE_VERSION-$env:RELEASE_RID.$extension"
+
+            # Reuse the compiled IL without copying the larger ReadyToRun files into the image.
+            dotnet publish @publishArgs -o $output --no-build -p:PublishReadyToRun=false
+            if ($LASTEXITCODE -ne 0) { throw "Publishing $name for Docker failed." }
             $executable = if ($IsWindows) { "Vigiloom.$name.exe" } else { "Vigiloom.$name" }
             $dockerfile.Replace('__SERVICE_DIRECTORY__', $directory).Replace('__SERVICE_EXECUTABLE__', $executable) |
               Set-Content -LiteralPath (Join-Path $output 'Dockerfile') -Encoding utf8
             Copy-Item LICENSE $output
-            Write-ReleaseArchive $output "vigiloom-$($service.Key)-$env:RELEASE_VERSION-$env:RELEASE_RID.$extension"
           }
           if (-not $IsWindows) {
             $deployment = Join-Path $env:RUNNER_TEMP 'vigiloom-deployment'
-            New-Item -ItemType Directory -Force (Join-Path $deployment 'docs') | Out-Null
+            New-Item -ItemType Directory -Force $deployment | Out-Null
             Copy-Item LICENSE, packaging/server/README.md, packaging/server/compose-instance.sh, packaging/server/compose.microservices.yaml $deployment
-            Copy-Item -Recurse docs/architecture (Join-Path $deployment 'docs/architecture')
-            Copy-Item docs/getting-started.md (Join-Path $deployment 'docs/getting-started.md')
+            Copy-Item -Recurse docs $deployment
             Copy-Item -Recurse packaging/temporal, packaging/server/systemd $deployment
             $composeEnvironment = Join-Path $deployment 'container.env.example'
             Copy-Item packaging/server/container.env.example $composeEnvironment
@@ -202,6 +228,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ needs.prepare.outputs.source }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_PREFIX: server-v
         run: |
@@ -210,4 +237,4 @@ jobs:
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
           previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
           [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Server $RELEASE_VERSION" --generate-notes packages/*
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" "${flags[@]}" --title "Server $RELEASE_VERSION" --generate-notes packages/*

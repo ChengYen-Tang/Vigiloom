@@ -17,8 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: source
+        shell: bash
+        run: bash .github/scripts/release-source.sh agent
       - id: version
         shell: bash
         env:
@@ -97,6 +103,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE: ${{ needs.prepare.outputs.source }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_PREFIX: agent-v
         run: |
@@ -113,4 +120,4 @@ jobs:
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
           previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
           [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
-          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" --title "Agent $RELEASE_VERSION" --generate-notes packages/*
+          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" "${flags[@]}" --title "Agent $RELEASE_VERSION" --generate-notes packages/*
