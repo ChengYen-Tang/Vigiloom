@@ -1,0 +1,34 @@
+# Administrator guide
+
+[Documentation](../README.md) · [繁體中文](../../zh-Hant/administrator/README.md)
+
+If the platform has no administrator yet, [complete initial setup](../installation/setup.md).
+
+## Getting started
+
+- [Sign in and read the overview](overview.md)
+- [Create a group and manage members](groups.md)
+- [Manage accounts and public access](accounts.md)
+- [Manage API and OTLP credentials](credentials.md)
+
+## Devices and hosts
+
+- [Add a Ping device](ping.md)
+- [Install an Agent on a host](agent.md)
+- [Inspect host performance and logs](hosts.md)
+- [Change collection settings and update the Agent](agent-settings.md)
+- [Check vulnerabilities and fixes](security.md)
+- [Check files with YARA](yara.md)
+- [Archive, restore, or permanently delete a device](archive.md)
+
+## Applications
+
+- [Add an application](application.md)
+- [Configure the Collector and verify telemetry](telemetry.md)
+- [Configure application health reports](push-health.md)
+
+## Network and alerts
+
+- [Check network speed and schedule tests](speed.md)
+- [Investigate incidents on the event timeline](events.md)
+- [Set up LINE notifications](notifications.md)

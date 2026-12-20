@@ -1,0 +1,34 @@
+# 管理員操作手冊
+
+[文件首頁](../README.md) · [English](../../en/administrator/README.md)
+
+還沒建立管理員帳號？請先[完成首次設定](../installation/setup.md)。
+
+## 開始使用
+
+- [登入與查看監控總覽](overview.md)
+- [建立群組與管理成員](groups.md)
+- [管理帳號與公開範圍](accounts.md)
+- [管理 API 與 OTLP 憑證](credentials.md)
+
+## 設備與主機
+
+- [新增 Ping 設備](ping.md)
+- [安裝 Agent 監控主機](agent.md)
+- [檢查主機效能與日誌](hosts.md)
+- [調整採集設定與更新 Agent](agent-settings.md)
+- [查漏洞與修補](security.md)
+- [使用 YARA 檢查檔案](yara.md)
+- [封存、恢復或永久刪除設備](archive.md)
+
+## 應用服務
+
+- [加入應用服務](application.md)
+- [設定 Collector 並驗證遙測](telemetry.md)
+- [設定應用主動回報](push-health.md)
+
+## 網路與告警
+
+- [查看網路測速與設定排程](speed.md)
+- [從事件時間線追查異常](events.md)
+- [設定 LINE 通知](notifications.md)

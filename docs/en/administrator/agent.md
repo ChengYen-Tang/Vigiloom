@@ -1,0 +1,50 @@
+# Install an Agent on a host
+
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-Hant/administrator/agent.md)
+
+Open **Devices & hosts → Install Agent**. The installer registers the host with Vigiloom. You can skip creating a Ping device and entering a device ID.
+
+## Choose a package
+
+If **Install** already lists the version you need, download it there. Otherwise, open **Package library → Sync GitHub releases**, find the release for the target OS, and select **Cache on platform**. Syncing retrieves the release list. Caching downloads the package for installation.
+
+Return to **Install**. Choose the platform, architecture, CPU compatibility, and version for the target host. For older processors, expand **Which CPU edition?** for guidance. Click **Select package**, then use the download link. The version shown below is an example. Agent and Server releases have independent version numbers.
+
+![Install Agent with Windows x64 and the Standard CPU edition selected on the left and a copyable PowerShell command on the right](../images/agent-install.jpg)
+
+## Run the installer on the target host
+
+Extract the package and open a terminal in the extracted directory. Select **Copy install command** on the installation page.
+
+On Windows, open PowerShell as an administrator.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+On Linux, use an account with sudo access.
+
+```bash
+sudo bash ./install.sh
+```
+
+When prompted, enter **a Gateway URL reachable from the target host** and your Vigiloom administrator credentials. If Vigiloom runs on another computer, use that computer's URL. On the target host, `localhost` refers to the computer where you are installing the Agent.
+
+## Verify that the Agent is reporting
+
+Open **Agent status → Recently reporting hosts**. Check the host name and report time. Find the host in **Devices & hosts**, select **Edit** to add it to a group, then **View** to check performance and logs.
+
+![The Agent tab compares the current and assigned versions and shows when settings were last applied](../images/agent-status.jpg)
+
+- If the host is missing, verify that it can reach the Gateway, installation finished, and the Agent service is running.
+- If heartbeats arrive but a data category is empty, check the host's collection settings, log sources, and selected time range. Platform defaults are under **Platform settings → Agent settings**.
+
+<a id="uninstall"></a>
+
+## Uninstall the Agent
+
+To uninstall locally, open **Uninstall** on the installation page. The default procedure keeps local data. For a full local cleanup, add `-Purge` on Windows or `--purge` on Linux. Uninstalling the Agent leaves the device and its history on the platform.
+
+---
+
+[Inspect host performance and logs](hosts.md) · [Change collection settings and update the Agent](agent-settings.md)
