@@ -25,7 +25,7 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
         if (!allOwners || !administrator) all = all.Where(x => x.CreatedBy == account.Id);
         IQueryable<ApiCredential> query = filter switch
         {
-            CredentialFilter.Active => all.Where(x => x.RevokedAt == null && x.ExpiresAt > now),
+            CredentialFilter.Active => all.Where(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now)),
             CredentialFilter.Expired => all.Where(x => x.RevokedAt == null && x.ExpiresAt <= now),
             CredentialFilter.Revoked => all.Where(x => x.RevokedAt != null),
             CredentialFilter.All => all,
@@ -48,7 +48,7 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
     public async Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal actor, string name, bool canWrite, int days,
         string password, CancellationToken token = default, TokenUse uses = TokenUse.Api)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || days is < 1 or > 365 ||
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || days is < 0 or > 365 ||
             uses is not (TokenUse.Api or TokenUse.Mcp or TokenUse.Both))
             return new(ApiCredentialStatus.InvalidInput, null);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
@@ -59,7 +59,7 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
         try
         {
             ApiCredential credential = new(name.Trim(), ApiCredentialVerifier.Digest(secretBytes, uses), canWrite,
-                DateTimeOffset.UtcNow.AddDays(days), account.Id, uses);
+                days == 0 ? null : DateTimeOffset.UtcNow.AddDays(days), account.Id, uses);
             db.ApiCredentials.Add(credential);
             db.ApiCredentialAuditEvents.Add(new ApiCredentialAuditEvent(account.Id, credential.Id, "ApiCredentialIssued", DateTimeOffset.UtcNow));
             await db.SaveChangesAsync(token);

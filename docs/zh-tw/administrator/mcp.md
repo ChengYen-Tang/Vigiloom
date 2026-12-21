@@ -2,7 +2,7 @@
 
 [管理員操作手冊](README.md) · [部署方式](../installation/mcp.md) · [English](../../en/administrator/mcp.md)
 
-1. 開啟右上角使用者選單，選擇 **個人存取權杖 → 建立 PAT**。填入名稱與有效天數（1～365 天），勾選 **MCP**。需要共用同一張權杖呼叫 API 時，也勾選 **API**。
+1. 開啟右上角使用者選單，選擇 **個人存取權杖 → 建立 PAT**。填入名稱與有效天數（預設 30 天，可填 1～365 天，填 `0` 表示永不到期），勾選 **MCP**。需要共用同一張權杖呼叫 API 時，也勾選 **API**。
 2. 選擇權限，輸入自己的目前密碼，按 **建立 PAT**。複製 MCP 伺服器網址，並將只會顯示一次的 PAT 存入用戶端的密鑰管理功能。
 3. 選擇 **Streamable HTTP**，填入以 `/mcp` 結尾的 HTTPS Gateway 網址。設定用戶端每次請求帶上 `Authorization: Bearer <PAT>`。請勿將 Token 貼到對話、網址或工具參數。
 4. 列出工具，先以 `{"page":1}` 呼叫 `list_groups`。從結果選一個群組 ID，作為 `get_workspace` 的 `groupId`。完整對照見[工具清單](../../mcp-coverage.md)。

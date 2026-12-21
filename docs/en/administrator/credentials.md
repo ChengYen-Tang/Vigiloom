@@ -5,7 +5,7 @@
 ## Create a personal access token (PAT)
 
 1. Sign in and open the username menu in the upper right. Select **Personal access tokens → Create PAT**.
-2. Enter a name and a lifetime of 1–365 days. Select **API**, [**MCP**](mcp.md) or both. Selecting both lets the two clients use the same token.
+2. Enter a name and a lifetime of 1–365 days (default 30). Enter `0` for a token that never expires. Select **API**, [**MCP**](mcp.md) or both. Selecting both lets the two clients use the same token.
 3. Access defaults to read only. Administrators can also grant administrator access. Enter your own current password, select **Create PAT** and save the token in the client's secret store. It appears only once.
 4. Send `Authorization: Bearer <PAT>` over HTTPS. Choose **Revoke** in the token list to stop access.
 

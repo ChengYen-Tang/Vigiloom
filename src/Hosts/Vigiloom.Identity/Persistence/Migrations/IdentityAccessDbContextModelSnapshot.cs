@@ -17,7 +17,7 @@ partial class IdentityAccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221121339_PersonalAccessTokens";
+    public override string LastMigrationId => "20261221175126_AllowNonExpiringPersonalAccessTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -272,7 +272,7 @@ partial class IdentityAccessDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("uniqueidentifier");
 
-                b.Property<DateTimeOffset>("ExpiresAt")
+                b.Property<DateTimeOffset?>("ExpiresAt")
                     .HasColumnType("datetimeoffset");
 
                 b.Property<Guid?>("McpActorId")

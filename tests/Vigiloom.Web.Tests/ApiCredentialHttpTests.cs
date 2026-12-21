@@ -90,7 +90,7 @@ public sealed class ApiCredentialHttpTests
                 Assert.IsNull(readForm.QuerySelector("[name='Input.CanWrite']"));
                 Assert.IsNotNull(readForm.QuerySelector("[name='Input.Mcp']"));
                 Assert.IsNotNull(readForm.QuerySelector("[name='Input.Api']"));
-                using HttpResponseMessage denied = await reader.GetAsync("/settings/report-key", token);
+                using HttpResponseMessage denied = await reader.GetAsync("/settings/otlp-networks", token);
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
@@ -104,10 +104,15 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(HttpStatusCode.OK, wrongPassword.StatusCode);
                 Assert.IsNull((await new HtmlParser().ParseDocumentAsync(await wrongPassword.Content.ReadAsStringAsync(token), token)).QuerySelector("textarea[readonly]"));
             }
-            async Task<string> Issue(string name, bool canWrite)
+            IDocument issueForm = (await Form("/account/api-credentials?issue=true", "api-credential")).Document;
+            IElement lifetime = issueForm.QuerySelector("input[name='Input.Days']")!;
+            Assert.AreEqual("0", lifetime.GetAttribute("min"));
+            Assert.AreEqual("365", lifetime.GetAttribute("max"));
+            Assert.AreEqual("30", lifetime.GetAttribute("value"));
+            async Task<string> Issue(string name, bool canWrite, string days)
             {
                 using HttpResponseMessage response = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", name),
-                    ("Input.Days", "90"), ("Input.Api", "true"), ("Input.CanWrite", canWrite ? "true" : "false"), ("Input.Password", "Strong-Password-123"));
+                    ("Input.Days", days), ("Input.Api", "true"), ("Input.CanWrite", canWrite ? "true" : "false"), ("Input.Password", "Strong-Password-123"));
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
                 IDocument doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
@@ -116,14 +121,16 @@ public sealed class ApiCredentialHttpTests
                 Assert.IsFalse(string.IsNullOrEmpty(secret));
                 return secret!;
             }
-            string first = await Issue("integration rotation", false);
-            string second = await Issue("integration rotation", true);
+            string first = await Issue("integration rotation", false, "0");
+            string second = await Issue("integration rotation", true, "365");
             using (HttpResponseMessage list = await admin.GetAsync("/account/api-credentials", token))
             {
                 string html = await list.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain(first, html);
                 Assert.DoesNotContain(second, html);
                 Assert.Contains("integration rotation", html);
+                IDocument active = await new HtmlParser().ParseDocumentAsync(html, token);
+                Assert.Contains("永不到期", active.QuerySelector("tbody")!.TextContent);
             }
             Guid id = Guid.ParseExact(first.Substring(4, 36), "D");
             Assert.AreEqual('7', id.ToString("D")[14]);
@@ -131,6 +138,8 @@ public sealed class ApiCredentialHttpTests
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 ApiCredential record = await db.ApiCredentials.SingleAsync(x => x.Id == id, token);
+                Assert.IsNull(record.ExpiresAt);
+                Assert.IsNotNull((await db.ApiCredentials.SingleAsync(x => x.Id == secondId, token)).ExpiresAt);
                 Assert.AreSequenceEqual(SHA256.HashData(WebEncoders.Base64UrlDecode(first[41..])), record.Verifier);
                 Assert.AreEqual(2, await db.ApiCredentialAuditEvents.CountAsync(token));
                 await db.Database.OpenConnectionAsync(token);

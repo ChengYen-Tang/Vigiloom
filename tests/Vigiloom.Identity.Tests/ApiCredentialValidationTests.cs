@@ -43,14 +43,19 @@ public sealed class ApiCredentialValidationTests
             byte[] verifier = SHA256.HashData([.. "MCP:"u8, .. secret]);
             ApiCredential mcp = new("mcp", verifier, false, DateTimeOffset.UtcNow.AddDays(1), owner.Id, TokenUse.Mcp);
             ApiCredential expired = new("expired", verifier, true, DateTimeOffset.UtcNow.AddDays(-1), owner.Id, TokenUse.Mcp);
-            ApiCredential dual = new("combined", verifier, true, DateTimeOffset.UtcNow.AddDays(1), owner.Id, TokenUse.Both);
+            ApiCredential dual = new("combined", verifier, true, null, owner.Id, TokenUse.Both);
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
             {
-                await db.Database.MigrateAsync(token);
+                await db.Database.MigrateAsync("20261221121339_PersonalAccessTokens", token);
                 db.Users.Add(owner);
                 db.Roles.AddRange(admin, reader);
                 db.UserRoles.Add(new() { UserId = owner.Id, RoleId = admin.Id });
-                db.ApiCredentials.AddRange(credential, mcp, expired, dual);
+                db.ApiCredentials.AddRange(credential, mcp, expired);
+                await db.SaveChangesAsync(token);
+                await db.Database.MigrateAsync(token);
+                Assert.AreEqual(credential.ExpiresAt, await db.ApiCredentials.Where(x => x.Id == credential.Id)
+                    .Select(x => x.ExpiresAt).SingleAsync(token));
+                db.ApiCredentials.Add(dual);
                 await db.SaveChangesAsync(token);
             }
             string value = $"vlg_{credential.Id:D}.{WebEncoders.Base64UrlEncode(secret)}";

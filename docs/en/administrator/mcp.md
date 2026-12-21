@@ -2,7 +2,7 @@
 
 [Administrator guide](README.md) · [Deployment](../installation/mcp.md) · [繁體中文](../../zh-tw/administrator/mcp.md)
 
-1. Open the username menu and select **Personal access tokens → Create PAT**. Enter a name and a lifetime of 1–365 days. Select **MCP**. To use the same PAT for the API, select **API** too.
+1. Open the username menu and select **Personal access tokens → Create PAT**. Enter a name and a lifetime of 1–365 days (default 30). Enter `0` for a token that never expires. Select **MCP**. To use the same PAT for the API, select **API** too.
 2. Choose the access level, enter your current password and select **Create PAT**. Copy the displayed MCP URL and save the PAT in the client’s secret store. The PAT appears only once.
 3. Select **Streamable HTTP** and the displayed Gateway URL ending in `/mcp`. Configure the client to send `Authorization: Bearer <PAT>` with each request. Use HTTPS. Keep the token out of chat, URLs and tool arguments.
 4. List tools and call `list_groups` with `{"page":1}`. Use a returned ID as `groupId` in `get_workspace`. See the [tool inventory](../../mcp-coverage.md).

@@ -29,7 +29,8 @@ public sealed class ApiCredentialVerifier(IdentityAccessDbContext db)
                join owner in db.Users on credential.CreatedBy equals owner.Id
                join membership in db.UserRoles on owner.Id equals membership.UserId
                join role in db.Roles on membership.RoleId equals role.Id
-               where credential.RevokedAt == null && credential.ExpiresAt > now && (credential.Uses & use) == use
+               where credential.RevokedAt == null && (credential.ExpiresAt == null || credential.ExpiresAt > now)
+                     && (credential.Uses & use) == use
                      && (!owner.LockoutEnabled || owner.LockoutEnd == null || owner.LockoutEnd <= now)
                      && (role.Name == BuiltInRoles.Administrator || role.Name == BuiltInRoles.ReadOnly)
                select new ActiveToken
