@@ -32,8 +32,8 @@ public sealed class ResourcesDataMigrationTests
             { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64",
                 Sha256 = new string('a', 64), ManifestSha256 = new string('b', 64), Size = 1024 };
             Guid sourceId = Guid.CreateVersion7();
-            ApplicationCandidate candidate = new(sourceId, "new-api", "Production", "New API", "", now);
-            ApplicationService approved = new(sourceId, "order-api", "Production", "Orders", "", now);
+            ApplicationCandidate candidate = new(false, "new-api", "Production", "New API", "", now);
+            ApplicationService approved = new(false, "order-api", "Production", "Orders", "", now);
             Device device = new("Server", "server.example", true, DateTimeOffset.UtcNow);
             device.SetPublication(true, Vigiloom.Contracts.Publishing.PublicationPolicy.BaselineVersion, now);
             Group group = new("Servers", DateTimeOffset.UtcNow);
@@ -93,7 +93,7 @@ public sealed class ResourcesDataMigrationTests
                 Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == device.Id && x.IsPublic, token));
                 Assert.IsTrue(await db.DeviceGroups.AnyAsync(x => x.DeviceId == device.Id && x.GroupId == group.Id, token));
                 Assert.IsTrue(await db.ServiceGroups.AnyAsync(x => x.ServiceId == serviceId && x.GroupId == group.Id, token));
-                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.Id == candidate.Id && x.SourceId == sourceId, token));
+                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.Id == candidate.Id && !x.IsSelf, token));
                 Assert.IsTrue(await db.ApplicationServices.AnyAsync(x => x.Id == approved.Id && x.DisplayName == "Orders", token));
                 Assert.IsTrue(await db.AgentPackages.AnyAsync(x => x.Id == package.Id && x.Version == package.Version && x.Sha256 == package.Sha256, token));
                 Assert.IsTrue(await db.Agents.AnyAsync(x => x.Id == agent.Id && x.DeviceId == device.Id, token));

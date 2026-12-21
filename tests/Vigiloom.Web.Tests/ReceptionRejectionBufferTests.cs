@@ -34,7 +34,6 @@ public sealed class ReceptionRejectionBufferTests
         FailingFactory factory = new();
         CaptureLogger logger = new();
         ReceptionRejectionDiagnostics diagnostics = new(() => factory, logger);
-        Assert.Throws<ArgumentException>(() => diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ReceptionIngress.Otlp, Guid.CreateVersion7()));
         diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ReceptionIngress.Otlp);
         await diagnostics.FlushAsync(CancellationToken.None);
         await diagnostics.FlushAsync(CancellationToken.None);

@@ -7,11 +7,10 @@ public sealed class ApplicationCandidate
 {
     private ApplicationCandidate() { }
 
-    public ApplicationCandidate(Guid sourceId, string serviceKey, string environment, string displayName, string serviceNamespace, DateTimeOffset now)
+    public ApplicationCandidate(bool isSelf, string serviceKey, string environment, string displayName, string serviceNamespace, DateTimeOffset now)
     {
-        ArgumentOutOfRangeException.ThrowIfEqual(sourceId, Guid.Empty);
         Id = ResourceIds.Create();
-        SourceId = sourceId;
+        IsSelf = isSelf;
         ServiceKey = ValidText(serviceKey, 128, nameof(serviceKey));
         ServiceNamespace = ValidNamespace(serviceNamespace);
         Environment = ValidText(environment, 64, nameof(environment));
@@ -21,7 +20,7 @@ public sealed class ApplicationCandidate
 
     public Guid Id { get; private set; }
     public long RowId { get; private set; }
-    public Guid SourceId { get; private set; }
+    public bool IsSelf { get; private set; }
     public string ServiceKey { get; private set; } = "";
     public string ServiceNamespace { get; private set; } = "";
     public byte[] ServiceNamespaceBytes { get; private set; } = [];

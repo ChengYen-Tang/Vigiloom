@@ -22,14 +22,13 @@ public sealed class MetricSchemaTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "collector", "prod", "Collector", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "collector", "prod", "Collector", now), now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104045143_SourceCredentialVersion", token);
                 // Seed only columns available before the metric-name migration.
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.SourceId},{service.CandidateId},{service.ServiceKey},{service.ServiceNamespace},{service.Environment},{service.DisplayName},{service.ApprovedAt},{service.CreatedAt},{service.UpdatedAt},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({service.Id},{"legacy"},{new byte[32]},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.Id},{service.CandidateId},{service.ServiceKey},{service.ServiceNamespace},{service.Environment},{service.DisplayName},{service.ApprovedAt},{service.CreatedAt},{service.UpdatedAt},{false})", token);
                 byte[] payload = [1, 2, 3];
                 await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[MetricContexts] ([ServiceId],[ResourcePayload],[ScopePayload],[MetricPayload],[ResourceSchemaUrl],[ScopeSchemaUrl]) VALUES ({service.Id},{payload},{payload},{payload},{""},{""})", token);
                 await db.Database.MigrateAsync(token);
@@ -49,14 +48,13 @@ public sealed class MetricSchemaTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService first = new(new ServiceCandidate(source.Id, "one", "prod", "One", now), now);
-            MonitoredService second = new(new ServiceCandidate(source.Id, "two", "prod", "Two", now), now);
+            MonitoredService first = new(new ServiceCandidate(false, "one", "prod", "One", now), now);
+            MonitoredService second = new(new ServiceCandidate(false, "two", "prod", "Two", now), now);
             long contextId;
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.AddRange(first, second);
+                db.Services.AddRange(first, second);
                 MetricContext shared = new() { ServiceId = first.Id, ResourcePayload = [1], ScopePayload = [2], MetricPayload = [3], ResourceSchemaUrl = "r", ScopeSchemaUrl = "s" };
                 db.MetricPoints.Add(new MetricPoint { ServiceId = first.Id, Context = shared, OccurredAt = now, ReceivedAt = now, Kind = 1, PointPayload = [4] });
                 await db.SaveChangesAsync(token);

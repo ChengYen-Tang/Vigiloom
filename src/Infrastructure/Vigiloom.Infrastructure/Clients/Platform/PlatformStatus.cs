@@ -11,12 +11,11 @@ public enum ObservationState { Unknown, Healthy, Unhealthy }
 public sealed record SchedulerObservation(ObservationState State, DateTimeOffset? LastHeartbeat, int Current, int Stale, int Unknown, bool Available);
 public sealed record PlatformStatusSnapshot(
     DateTimeOffset ObservedAt, ObservationState Database, SchedulerObservation Scheduler,
-    WorkerDiagnosticsInfo? Workers, DateTimeOffset? LastAgentBatch, bool AgentQueryAvailable,
-    IReadOnlyList<SourceReceptionSummary>? TelemetrySources);
+    WorkerDiagnosticsInfo? Workers, DateTimeOffset? LastAgentBatch, bool AgentQueryAvailable);
 
 /// <summary>Combines independent, non-secret observations without equating liveness and health.</summary>
 public sealed class PlatformStatus(
-    RemoteJobOverview operations, IAgentReceiverMonitoring receiver, ReceptionManagement telemetry, TimeProvider clock, ILogger<PlatformStatus> logger)
+    RemoteJobOverview operations, IAgentReceiverMonitoring receiver, TimeProvider clock, ILogger<PlatformStatus> logger)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SchedulerStaleAfter = TimeSpan.FromMinutes(1);
@@ -40,7 +39,6 @@ public sealed class PlatformStatus(
         WorkerDiagnosticsInfo? snapshots = null;
         DateTimeOffset? lastBatch = null;
         bool receiverAvailable = false;
-        IReadOnlyList<SourceReceptionSummary>? telemetrySources = null;
         if (database == ObservationState.Healthy)
         {
             try
@@ -78,16 +76,7 @@ public sealed class PlatformStatus(
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception exception) { logger.LogWarning("Agent receiver observation unavailable: {ExceptionType}", exception.GetType().Name); }
-
-            try
-            {
-                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                timeout.CancelAfter(Timeout);
-                telemetrySources = await telemetry.ListAsync(1, timeout.Token);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception exception) { logger.LogWarning("Application telemetry observation unavailable: {ExceptionType}", exception.GetType().Name); }
         }
-        return new(now, database, scheduler, snapshots, lastBatch, receiverAvailable, telemetrySources);
+        return new(now, database, scheduler, snapshots, lastBatch, receiverAvailable);
     }
 }

@@ -43,7 +43,7 @@ public static class OperationAuditValidation
             IntelligencePolicyChanged change when IsValid(change) => (AuditKinds.IntelligencePolicyChangedV1, JsonSerializer.Serialize(change)),
             AdvisoryImportAbandoned change when IsValid(change) => (AuditKinds.AdvisoryImportAbandonedV1, JsonSerializer.Serialize(change)),
             AdvisoryCredentialChanged change => (AuditKinds.AdvisoryCredentialChangedV1, JsonSerializer.Serialize(change)),
-            ServiceApproved change when change.SourceId.Version == 7 => (AuditKinds.ServiceApprovedV1, JsonSerializer.Serialize(change)),
+            ServiceApproved change when change.SourceId is null or { Version: 7 } => (AuditKinds.ServiceApprovedV1, JsonSerializer.Serialize(change)),
             ServiceSourceChanged change when change.Action is ServiceSourceAction.Issued or ServiceSourceAction.Revoked or ServiceSourceAction.CredentialRotated => (AuditKinds.ServiceSourceChangedV1, JsonSerializer.Serialize(change)),
             GroupChanged change when IsValid(change) => (AuditKinds.GroupChangedV1, JsonSerializer.Serialize(change)),
             PublicationChanged change when IsValid(change) => (AuditKinds.PublicationChangedV1, JsonSerializer.Serialize(change)),
@@ -166,7 +166,7 @@ public static class OperationAuditValidation
         change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored or ServiceInstanceAction.Deleted;
     public static bool IsValid(DeploymentLinkChanged change) => change.DeviceId.Version == 7 && change.ServiceInstanceId.Version == 7 &&
         change.Action is DeploymentLinkAction.Created or DeploymentLinkAction.Ended;
-    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored or ServiceCollectionAction.SourceRelinked;
+    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored or ServiceCollectionAction.SourceRelinked or ServiceCollectionAction.ReportKeyRotated;
     public static bool IsValid(HealthTargetChanged change) => change.ServiceId.Version == 7 && ValidHealthTarget(change.Current) &&
         IsVersion(change.CurrentVersion) && (change.Action == HealthTargetAction.Created
             ? change.Previous is null && change.PreviousVersion == ""

@@ -2,11 +2,10 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Observability.Application;
+using Microsoft.EntityFrameworkCore;
+using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Authentication;
-using Vigiloom.Observability.Telemetry;
-
 
 namespace Vigiloom.Observability.Telemetry;
 
@@ -22,7 +21,7 @@ internal static class ServiceObservationEndpoint
         MaxDepth = 4
     };
 
-    public static async Task<IResult> ReceiveAsync(HttpContext context, ICandidateObserver candidates, CancellationToken token, ReceptionRejectionDiagnostics? diagnostics = null)
+    public static async Task<IResult> ReceiveAsync(HttpContext context, IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token, ReceptionRejectionDiagnostics? diagnostics = null)
     {
         if (context.Request.Headers.ContainsKey("Content-Encoding") || !context.Request.HasJsonContentType())
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
@@ -46,25 +45,23 @@ internal static class ServiceObservationEndpoint
             ServiceObservation? observation;
             try { observation = JsonSerializer.Deserialize<ServiceObservation>(buffer.AsSpan(0, count), Options); }
             catch (JsonException) { return Results.BadRequest(); }
-            AuthenticatedSource? source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
-            if (observation is null || source is null || observation.ServiceNamespace is { Length: > 128 } ||
+            Guid? keyId = ReportKeyHandler.FromPrincipal(context.User);
+            if (observation is null || keyId is null || observation.ServiceNamespace is { Length: > 128 } ||
                 observation.ServiceNamespace is { } serviceNamespace && !ResourceIdentity.IsValidUnicode(serviceNamespace))
                 return Results.BadRequest();
             try
             {
-                CandidateObservation result = await candidates.ObserveAsync(source, observation.ServiceKey, observation.Environment, observation.DisplayName, token, observation.ServiceNamespace);
-                if (result == CandidateObservation.SourceUnavailable) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Discovery, source.SourceId);
-                if (result is CandidateObservation.CapacityReached or CandidateObservation.Busy)
-                    context.Response.Headers.RetryAfter = "60";
-                return result switch
-                {
-                    CandidateObservation.Recorded or CandidateObservation.AlreadyApproved => Results.NoContent(),
-                    CandidateObservation.SourceUnavailable => Results.Unauthorized(),
-                    _ => Results.Problem(statusCode: 503, title: "Discovery is unavailable; retry later.")
-                };
+                await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+                byte[] ns = System.Text.Encoding.Unicode.GetBytes(Domain.ServiceCandidate.ValidNamespace(observation.ServiceNamespace));
+                if (await db.Services.AsNoTracking().AnyAsync(x => !x.IsSelf && x.ReportKeyId == keyId &&
+                    x.ServiceKey == observation.ServiceKey && x.Environment == observation.Environment &&
+                    x.ServiceNamespaceBytes == ns && x.RevokedAt == null && x.ArchivedAt == null, token))
+                    return Results.NoContent();
+
+                diagnostics?.Record(ReceptionRejectionKind.ServiceNotAuthorized, ReceptionIngress.Discovery);
+                return Results.Unauthorized();
             }
             catch (ArgumentException) { return Results.BadRequest(); }
-            catch (HttpRequestException) { return Results.Problem(statusCode: 503, title: "Discovery is unavailable; retry later."); }
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }

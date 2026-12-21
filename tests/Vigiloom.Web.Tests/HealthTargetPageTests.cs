@@ -66,7 +66,7 @@ public sealed class HealthTargetPageTests(TestContext context)
 
     private sealed class Applications(Guid id) : IApplicationManagement
     {
-        private ManagedServiceSummary Item => new(id, "Orders", "prod", Guid.CreateVersion7(), null, "v1", "Source");
+        private ManagedServiceSummary Item => new(id, "Orders", "prod", null, "v1");
         public Task<IReadOnlyList<ManagedServiceSummary>> ListServicesAsync(int page, CancellationToken token) => Task.FromResult<IReadOnlyList<ManagedServiceSummary>>([Item]);
         public Task<ManagedServiceSummary?> GetServiceAsync(Guid requested, CancellationToken token) => Task.FromResult<ManagedServiceSummary?>(requested == id ? Item : null);
         public Task<ApplicationStateChangeStatus> SetStoppedAsync(Guid id, string version, bool stopped, Guid actor, CancellationToken token) => throw new NotSupportedException();

@@ -28,7 +28,7 @@ public sealed class RemoteApplicationBoundaryTests(TestContext context)
             Assert.AreEqual("archive", change.Action);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ApplicationStateChangeStatus.Updated) };
         })) { BaseAddress = new Uri("http://resources/") };
-        RegisterApplicationResult registrationResult = await new ApplicationRegistrationClient(client).RegisterAsync(new(source, "api", "prod", "API", "", actor), context.CancellationToken);
+        RegisterApplicationResult registrationResult = await new ApplicationRegistrationClient(client).RegisterAsync(new("api", "prod", "API", "", actor), context.CancellationToken);
         Assert.IsTrue(registrationResult.Created);
         Assert.AreEqual(service, registrationResult.ServiceId);
         ApplicationStateChangeStatus result = await new RemoteApplicationManagement(client).SetArchivedAsync(service, "version", true, actor, context.CancellationToken);

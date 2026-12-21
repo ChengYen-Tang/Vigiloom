@@ -28,7 +28,7 @@ public sealed class PublicServiceHistoryTests(TestContext context)
         using HttpClient observations = new(new Handler(request =>
         {
             string path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/versions", StringComparison.Ordinal)) return Json(new[] { new PublicObservationVersions(id, [1], [2]) });
+            if (path.EndsWith("/versions", StringComparison.Ordinal)) return Json(new[] { new PublicObservationVersions(id, [2]) });
             if (path.EndsWith("/time", StringComparison.Ordinal)) return Json(now);
             if (path.EndsWith("/history", StringComparison.Ordinal))
             {
@@ -82,7 +82,7 @@ public sealed class PublicServiceHistoryTests(TestContext context)
                 services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
                 {
                     string path = request.RequestUri!.AbsolutePath;
-                    if (path.EndsWith("/versions", StringComparison.Ordinal)) return Json(new[] { new PublicObservationVersions(id, [1], [2]) });
+                    if (path.EndsWith("/versions", StringComparison.Ordinal)) return Json(new[] { new PublicObservationVersions(id, [2]) });
                     if (path.EndsWith("/time", StringComparison.Ordinal)) return Json(now);
                     if (path.EndsWith("/history", StringComparison.Ordinal)) return tooLarge
                         ? new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)

@@ -25,12 +25,11 @@ public sealed class HealthHistoryReaderTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
-            ServiceSource source = new("source", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             IntervalReadBarrier interceptor = new(true);
             interceptor.Release.TrySetResult();
@@ -57,22 +56,21 @@ public sealed class HealthHistoryReaderTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
             DateTimeOffset stopped = start.AddSeconds(30);
-            ServiceSource source = new("source", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
             HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 3600, 5, 3, 2, start);
             target.SetEnabled(true, start);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 if (snapshot) await db.Database.ExecuteSqlRawAsync("ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON", token);
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.Add(target);
+                db.Services.Add(service); db.HealthTargets.Add(target);
                 HealthSchedule schedule = new(target.Id, true, start);
                 schedule.SetEvaluation(1, start, 1, 2, start, start);
                 db.HealthSchedules.Add(schedule); db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 1, 1, start));
                 HealthNetworkPolicy policy = new(["127.0.0.0/8"], start);
                 db.HealthNetworkPolicies.Add(policy);
                 await db.SaveChangesAsync(token);
-                schedule.SetVersions(source.Version, service.Version, null, target.Version, policy.Version);
+                schedule.SetVersions(service.Version, null, target.Version, policy.Version);
                 await db.SaveChangesAsync(token);
             }
             IntervalReadBarrier interceptor = new(failFirstRead);
@@ -121,14 +119,13 @@ public sealed class HealthHistoryReaderTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
-            ServiceSource source = new("source", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
             HealthTarget first = new(service.Id, null, "http://127.0.0.1/a", 30, 5, 3, 2, start);
             HealthTarget second = new(service.Id, null, "http://127.0.0.1/b", 30, 5, 3, 2, start);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.AddRange(first, second);
+                db.Services.Add(service); db.HealthTargets.AddRange(first, second);
                 Add(first.Id, 1, 0, 50);
                 Add(second.Id, 1, 0, 10);
                 Add(second.Id, 4, 20, 30);

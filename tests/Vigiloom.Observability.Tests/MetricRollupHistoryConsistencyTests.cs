@@ -31,14 +31,13 @@ public sealed class MetricRollupHistoryConsistencyTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-5);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), start.AddDays(-1));
             MetricRollupWindow window = new()
             { ServiceId = service.Id, WindowStart = start, InputRevision = 1,
                 ProjectedRevision = 1, ProjectionVersion = 1, ProjectedAt = now, IsComplete = true };
             await using (ServiceObservabilityDbContext setup = new(options))
             {
-                setup.Sources.Add(source); setup.Services.Add(service); setup.MetricRollupWindows.Add(window);
+                setup.Services.Add(service); setup.MetricRollupWindows.Add(window);
                 await setup.SaveChangesAsync(token);
                 setup.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id,
                     IdentityHash = new byte[32], IdentityBytes = [1], Mode = MetricRollupMode.GaugeSnapshot,

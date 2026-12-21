@@ -39,8 +39,6 @@ internal static class PublicationTestSite
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IHostedService>();
-                    services.RemoveAll<IApplicationSourceVerifier>();
-                    services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
                 });
             });
             using HttpClient resourceClient = resources.CreateClient();
@@ -81,7 +79,7 @@ internal static class PublicationTestSite
             object result = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
             {
                 ["internal", "v1", "services", string id] => new Vigiloom.Contracts.Services.ServiceDetails(
-                    Guid.Parse(id), "Orders", "orders", "", "production", now, false, false, null, null, null, now),
+                    Guid.Parse(id), "Orders", "orders", "", "production", now, false, null, null, null, now),
                 ["internal", "v1", "health", _, "status"] => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
                 ["internal", "v1", "health", _, "history"] => new ServiceHealthHistory([], null, 1),
                 ["internal", "v1", "services", _, "http-metrics"] => new ServiceHttpMetrics("Missing", null, null, null, null, null),
@@ -91,11 +89,6 @@ internal static class PublicationTestSite
         }
     }
 
-    private sealed class ActiveSources : IApplicationSourceVerifier
-    {
-        public Task<ApplicationSourceStatus> GetAsync(Guid sourceId, CancellationToken token) =>
-            Task.FromResult(new ApplicationSourceStatus(true, "Source"));
-    }
 
     private sealed class History : HttpMessageHandler
     {

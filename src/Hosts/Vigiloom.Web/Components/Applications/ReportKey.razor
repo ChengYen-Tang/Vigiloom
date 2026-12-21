@@ -1,10 +1,10 @@
-@page "/settings/report-key"
+@page "/services/{Id:guid}/report-key"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Web.Components.Management
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
-@inject SourceManagement Sources
+@inject ReportKeyManagement Keys
 @inject RemotePasswordLogin Login
 
 <PageTitle>@Title - Vigiloom</PageTitle>
@@ -24,13 +24,13 @@ else
                 <a class="button" href="@Back">@T("完成", "完成", "Done")</a>
             </div>
         }
-        else if (selected is { } source)
+        else if (selected is { } application)
         {
-            <strong>@source.Name</strong>
+            <strong>@application.Name</strong>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <form method="post" @formname="report-key" @onsubmit="RotateAsync" class="detail-stack">
                 <AntiforgeryToken />
-                <input type="hidden" name="version" value="@source.Version" />
+                <input type="hidden" name="version" value="@application.Version" />
                 <label>@T("管理員密碼", "管理员密码", "Administrator password")<input name="password" type="password" autocomplete="current-password" required maxlength="1024" /></label>
                 <div class="detail-note">
                     @T("僅供主動健康回報及服務探索使用。產生後舊金鑰立即失效。", "仅供主动健康上报及服务发现使用。生成后旧密钥立即失效。", "For health reports and discovery only. Generating a key invalidates the previous key immediately.")
@@ -48,25 +48,35 @@ else
 
 @code {
     private static string Title => T("主動回報金鑰", "主动上报密钥", "Reporting key");
-    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromQuery] private Guid? Source { get; set; }
-    [SupplyParameterFromQuery] private int? Page { get; set; }
-    private ServiceSourceSummary? selected;
+    private ManagedServiceSummary? selected;
+    [Parameter] public Guid Id { get; set; }
     private string? error;
     private string? secret;
     private bool unavailable;
-    private int Number => Math.Clamp(Page ?? 1, 1, 200);
-    private string Back => SettingsDialog.Link("/settings/collector", SettingsSearch, Number);
-    private static string Conflict => T("來源已變更或無法輪替，請重新查看來源。", "来源已变化或无法轮换，请重新查看来源。", "This source changed or is unavailable. Review the source list.");
+    [SupplyParameterFromQuery(Name = "back")] private string? ReturnPath { get; set; }
+    private string Back
+    {
+        get
+        {
+            string service = $"/services/{Id:D}";
+            if (ReturnPath is { } path && !path.Any(char.IsControl))
+            {
+                string page = path.Split('?', 2)[0];
+                if (page == "/services" || page == service || page == $"{service}/health" ||
+                    page == $"{service}/instances" || page == $"{service}/incident-evidence") return path;
+            }
+            return $"{service}/health?edit=true";
+        }
+    }
+    private static string Conflict => T("應用狀態已變更或無法產生金鑰。", "应用状态已变化或无法生成密钥。", "The application changed or cannot issue a reporting key.");
 
     protected override async Task OnInitializedAsync()
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
         try
         {
-            IReadOnlyList<ServiceSourceSummary> batch = await Sources.ListAsync(Number, HttpContext.RequestAborted);
-            selected = batch.FirstOrDefault(item => !item.IsSelf && item.Id == Source && !item.RevokedAt.HasValue);
+            selected = await Keys.GetAsync(Id, HttpContext.RequestAborted);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
         {
@@ -78,7 +88,7 @@ else
     {
         CancellationToken token = HttpContext.RequestAborted;
         IFormCollection form = await HttpContext.Request.ReadFormAsync(token);
-        if (selected is not { } source || source.Version != form["version"].ToString())
+        if (selected is not { } application || application.Version != form["version"].ToString())
         {
             error = Conflict;
             return;
@@ -90,13 +100,13 @@ else
                 error = T("請確認管理員密碼。", "请确认管理员密码。", "Check your administrator password.");
                 return;
             }
-            SourceRotationResult result = await Sources.RotateAsync(source.Id, Convert.FromBase64String(source.Version), actor, token);
-            if (result.Status == SourceRotationStatus.Rotated && !string.IsNullOrEmpty(result.Credential)) secret = result.Credential;
+            ReportKeyRotationResult result = await Keys.RotateAsync(application.Id, Convert.FromBase64String(application.Version), actor, token);
+            if (result.Status == ReportKeyRotationStatus.Rotated && !string.IsNullOrEmpty(result.Credential)) secret = result.Credential;
             else error = Conflict;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
         {
-            error = T("無法確認輪替結果，請重新檢查來源。", "无法确认轮换结果，请重新检查来源。", "Could not confirm the rotation. Check the source again.");
+            error = T("無法確認輪替結果，請重新檢查應用。", "无法确认轮换结果，请重新检查应用。", "Could not confirm the rotation. Check the application again.");
         }
     }
 }

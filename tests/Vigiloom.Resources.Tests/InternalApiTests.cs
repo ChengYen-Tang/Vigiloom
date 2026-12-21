@@ -55,9 +55,9 @@ public sealed class InternalApiTests
             Group group = new("Applications", now);
             Group self = new("Self", now);
             Device hostDevice = new("QA host", "qa.test", true, now);
-            ApplicationService selfService = new(source, "self", "prod", "Self", "", now);
+            ApplicationService selfService = new(true, "self", "prod", "Self", "", now);
             ApplicationService[] services = Enumerable.Range(0, 301).Select(index =>
-                new ApplicationService(source, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
+                new ApplicationService(false, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
             await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);

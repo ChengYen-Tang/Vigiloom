@@ -74,13 +74,13 @@ builder.Services.AddAuthentication(options =>
 }).AddIdentityCookies();
 builder.Services.AddAuthentication().AddVigiloomApiCredentials()
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AgentAuthentication>(AgentAuthentication.SchemeName, _ => { })
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SourceAuthentication>(SourceAuthentication.SchemeName, _ => { });
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ReportAuthentication>(ReportAuthentication.SchemeName, _ => { });
 builder.Services.AddHttpClient(AgentAuthentication.SchemeName, (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }).AddServiceDiscovery();
-builder.Services.AddHttpClient(SourceAuthentication.SchemeName, (services, client) =>
+builder.Services.AddHttpClient(ReportAuthentication.SchemeName, (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Vigiloom:Gateway:SourceIdentityAddress"] ?? "http://vigiloom-observability";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
@@ -102,7 +102,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
 builder.Services.AddAuthorization(options =>
 {
     options.AddVigiloomAccessPolicies();
-    options.AddPolicy("GatewaySource", policy => policy.AddAuthenticationSchemes(SourceAuthentication.SchemeName).RequireAuthenticatedUser());
+    options.AddPolicy("GatewayReportKey", policy => policy.AddAuthenticationSchemes(ReportAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy("GatewayAgent", policy => policy.AddAuthenticationSchemes(AgentAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy("GatewayAdministrator", policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
         .RequireAuthenticatedUser().RequireRole(WorkspaceAccess.Administrator));

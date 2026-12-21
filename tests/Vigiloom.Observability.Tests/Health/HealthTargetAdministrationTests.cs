@@ -27,11 +27,11 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                service.SetReportKey(Guid.CreateVersion7(), new byte[32], now);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             HealthTargetAdministration admin = new(factory, TimeProvider.System, new OperationAuditWriter());
@@ -43,10 +43,10 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             Assert.IsEmpty(await store.ClaimAsync(1, token));
             Guid reportId = Guid.CreateVersion7();
             DateTimeOffset reportedAt = await store.NowAsync(token);
-            Assert.IsFalse(await store.CommitPushAsync(targetId, new(Guid.CreateVersion7(), source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
-            Assert.IsTrue(await store.CommitPushAsync(targetId, new(source.Id, source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
-            Assert.IsTrue(await store.CommitPushAsync(targetId, new(source.Id, source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
-            Assert.IsFalse(await store.CommitPushAsync(targetId, new(source.Id, source.Version), Guid.CreateVersion7(), reportedAt.AddSeconds(-1), HealthObservationKind.Unhealthy, token));
+            Assert.IsFalse(await store.CommitPushAsync(targetId, Guid.CreateVersion7(), reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsTrue(await store.CommitPushAsync(targetId, service.ReportKeyId, reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsTrue(await store.CommitPushAsync(targetId, service.ReportKeyId, reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsFalse(await store.CommitPushAsync(targetId, service.ReportKeyId, Guid.CreateVersion7(), reportedAt.AddSeconds(-1), HealthObservationKind.Unhealthy, token));
             ServiceHealthStatus? status = await new HealthStatusReader(factory).ReadAsync(service.Id, token);
             Assert.AreEqual(ServiceHealthState.Healthy, status!.State);
             await using ServiceObservabilityDbContext verify = await factory.CreateDbContextAsync(token);
@@ -66,11 +66,10 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using (ServiceObservabilityDbContext db = new(serviceOptions))
             {
-                db.Sources.Add(source);
+
                 db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
@@ -113,7 +112,7 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
                 Assert.AreEqual((byte)0, (await db.HealthStateIntervals.SingleAsync(x => x.TargetId == created.Target.Id && x.EndedAt == null, token)).State);
             await using (ServiceObservabilityDbContext db = new(serviceOptions))
             {
-                (await db.Sources.SingleAsync(token)).Revoke(DateTimeOffset.UtcNow);
+                (await db.Services.SingleAsync(token)).Revoke(DateTimeOffset.UtcNow);
                 await db.SaveChangesAsync(token);
             }
             HealthTargetResult unavailable = await administration.UpdateAsync(created.Target.Id,
@@ -132,22 +131,20 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DateTimeOffset observed = DateTimeOffset.UtcNow.AddSeconds(-100);
             DateTimeOffset changed = observed.AddSeconds(10);
-            ServiceSource source = new("source", new byte[32], observed);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", observed), observed);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", observed), observed);
             HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, observed);
             target.SetEnabled(true, observed);
             HealthNetworkPolicy policy = new(["127.0.0.0/8"], observed);
             HealthSchedule schedule = new(target.Id, true, observed);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.Add(target);
+                db.Services.Add(service); db.HealthTargets.Add(target);
                 db.HealthSchedules.Add(schedule); db.HealthNetworkPolicies.Add(policy);
                 db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 1, 1, observed));
                 await db.SaveChangesAsync(token);
                 schedule.SetEvaluation(1, observed, 1, 2, observed, observed);
-                schedule.SetVersions(source.Version, service.Version, null, target.Version, policy.Version);
-                db.HealthObservations.Add(new HealthObservation(target.Id, 1, policy.Generation, source.Version,
-                    service.Version, null, target.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
+                schedule.SetVersions(service.Version, null, target.Version, policy.Version);
+                db.HealthObservations.Add(new HealthObservation(target.Id, 1, policy.Generation, service.Version, null, target.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
                 policy.ReplaceNetworks([], changed);
                 db.HealthNetworkRevisions.Add(new HealthNetworkRevision(policy, Guid.CreateVersion7(), changed));
                 await db.SaveChangesAsync(token);
@@ -177,11 +174,10 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using (ServiceObservabilityDbContext db = new(serviceOptions))
             {
-                db.Sources.Add(source); db.Services.Add(service);
+                db.Services.Add(service);
                 db.HealthTargets.AddRange(Enumerable.Range(0, HealthTargetAdministration.MaxTargetsPerService - 1)
                     .Select(i => new HealthTarget(service.Id, null, $"https://example.test/{i}", 30, 5, 3, 2, now)));
                 await db.SaveChangesAsync(token);

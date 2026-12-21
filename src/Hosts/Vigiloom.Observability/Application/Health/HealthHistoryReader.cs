@@ -41,8 +41,7 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
         DateTimeOffset startAt, DateTimeOffset endAt, CancellationToken token)
     {
         bool isSelf = await (from service in db.Services.AsNoTracking()
-                            join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-                            where service.Id == serviceId select source.IsSelf).SingleAsync(token);
+                            where service.Id == serviceId select service.IsSelf).SingleAsync(token);
         HistoryRow[] rows = await (from entry in HealthIntervalHistory.Read(db)
                           join schedule in db.HealthSchedules.AsNoTracking() on entry.Target.Id equals schedule.TargetId into schedules
                           from schedule in schedules.DefaultIfEmpty()

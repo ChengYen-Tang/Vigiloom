@@ -73,12 +73,11 @@ public sealed class LogRetentionTests(TestContext context)
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options))
                 await db.Database.MigrateAsync(token);
             DateTimeOffset start = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow).AddMinutes(-2);
-            ServiceSource source = self ? ServiceSource.CreateSelf(start) : new("external", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(self, "orders", "prod", "Orders", start), start);
             await using (ServiceObservabilityDbContext db = await services.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
-                db.AddRange(source, service);
+                db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
             Delivery delivery = new(new(logs, new TimelineWriter()), new(logs));
@@ -99,7 +98,7 @@ public sealed class LogRetentionTests(TestContext context)
                 new LogRecord { SeverityNumber = SeverityNumber.Error }, new LogRecord { SeverityNumber = SeverityNumber.Warn } } };
             ResourceLogs resource = new() { Resource = new Resource { Attributes = { Field("service.name", "orders"),
                 Field("deployment.environment.name", "prod"), Field("service.instance.id", "node") } }, ScopeLogs = { scope } };
-            ExportResult result = await export.LogsAsync(new(source.Id, source.Version), new() { ResourceLogs = { resource } }, token);
+            ExportResult result = await export.LogsAsync(self, new() { ResourceLogs = { resource } }, token);
             Assert.AreEqual(ExportStatus.Complete, result.Status);
             Assert.AreEqual(2, delivery.Additional);
             Assert.HasCount(2, latest.Attributes);

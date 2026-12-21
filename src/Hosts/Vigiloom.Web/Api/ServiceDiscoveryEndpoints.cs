@@ -10,42 +10,17 @@ internal static class ServiceDiscoveryEndpoints
 {
     public static void MapServiceDiscoveryEndpoints(this WebApplication app)
     {
-        RouteGroupBuilder sources = app.MapGroup("/api/v1/service-discovery/sources")
-            .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
-        sources.MapGet("/", async (HttpContext context, SourceManagement administration, CancellationToken token, int page = 1) =>
-        {
-            if (page is < 1 or > 200) return Results.BadRequest();
-            context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(await administration.ListAsync(page, token));
-        }).Produces<IReadOnlyList<ServiceSourceSummary>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
-        sources.MapPost("/", async (ServiceSourceRequest request, HttpContext context, SourceManagement administration, CancellationToken token) =>
-            await ApiMutation.ExecuteAsync(context, async actor =>
-            {
-                if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 128) return Results.BadRequest();
-                SourceCreated created = await administration.CreateAsync(request.Name, actor, token);
-                context.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(created);
-            }, allowApiCredential: false))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))
-            .Produces<SourceCreated>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(413).ProducesProblem(429);
-        sources.MapPost("/{sourceId:guid}/revoke", async (Guid sourceId, HttpContext context, SourceManagement administration, CancellationToken token) =>
-            await ApiMutation.ExecuteAsync(context, async actor =>
-            {
-                if (sourceId.Version != 7) return Results.BadRequest();
-                return await administration.RevokeAsync(sourceId, actor, token) ? Results.NoContent() : Results.NotFound();
-            }, allowApiCredential: false))
-            .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         RouteGroupBuilder services = app.MapGroup("/api/v1/service-discovery/services").RequireAuthorization(AccessPolicies.Administrator)
             .RequireRateLimiting("api-client");
         services.MapPost("/", async (RegisterApplicationInput request, HttpContext context,
             ApplicationRegistrationClient registration, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                if (request.SourceId is { Version: not 7 } || string.IsNullOrWhiteSpace(request.ServiceKey) ||
+                if (string.IsNullOrWhiteSpace(request.ServiceKey) ||
                     string.IsNullOrWhiteSpace(request.Environment) || string.IsNullOrWhiteSpace(request.DisplayName)) return Results.BadRequest();
                 try
                 {
-                    RegisterApplicationResult result = await registration.RegisterAsync(new(request.SourceId, request.ServiceKey, request.Environment,
+                    RegisterApplicationResult result = await registration.RegisterAsync(new(request.ServiceKey, request.Environment,
                         request.DisplayName, request.ServiceNamespace ?? "", actor), token);
                     return Results.Ok(result);
                 }
@@ -74,5 +49,5 @@ internal static class ServiceDiscoveryEndpoints
     }
 }
 
-/// <summary>Application identity and telemetry source selected by an administrator.</summary>
-internal sealed record RegisterApplicationInput(Guid? SourceId, string ServiceKey, string Environment, string DisplayName, string? ServiceNamespace);
+/// <summary>Application identity selected by an administrator.</summary>
+internal sealed record RegisterApplicationInput(string ServiceKey, string Environment, string DisplayName, string? ServiceNamespace);

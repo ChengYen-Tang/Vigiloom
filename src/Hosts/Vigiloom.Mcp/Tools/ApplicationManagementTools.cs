@@ -29,15 +29,9 @@ internal sealed class ApplicationManagementTools(IApplicationManagement applicat
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = false, UseStructuredContent = true),
-     Description("Register an application by service identity. Omit sourceId to create a dedicated source.")]
-    public Task<RegisterApplicationResult> RegisterApplication(string serviceKey, string environment, string displayName, string serviceNamespace, CancellationToken token, Guid? sourceId = null) =>
-        registration.RegisterAsync(new(sourceId, serviceKey, environment, displayName, serviceNamespace, http.ActorId()), token);
-
-    [Authorize(Roles = WorkspaceAccess.Administrator)]
-    [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Switch to an unbound telemetry source. Existing history stays with the service.")]
-    public async Task<Change<ApplicationStateChangeStatus>> RelinkApplication(Guid id, string version, Guid sourceId, CancellationToken token) =>
-        new(await registration.RelinkAsync(id, version, sourceId, http.ActorId(), token));
+     Description("Register an application by service identity.")]
+    public Task<RegisterApplicationResult> RegisterApplication(string serviceKey, string environment, string displayName, string serviceNamespace, CancellationToken token) =>
+        registration.RegisterAsync(new(serviceKey, environment, displayName, serviceNamespace, http.ActorId()), token);
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true),

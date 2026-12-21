@@ -8,14 +8,11 @@ public static class ObservabilityDataMigration
 {
     private static readonly SqlTableDataMigration.TableMapping[] Tables =
     [
-        new("service", "Sources", "service", "Sources", OptionalSourceColumns: ["IsSelf"]),
         new("logquota", "TracePolicies", "logquota", "TracePolicies"),
         new("service", "Candidates", "service", "Candidates"),
         new("service", "Services", "service", "Services"),
         new("service", "Instances", "service", "Instances"),
         new("service", "InstancePolicies", "service", "InstancePolicies"),
-        new("service", "Collectors", "service", "Collectors"),
-        new("service", "CollectorRoutes", "service", "CollectorRoutes"),
         new("service", "ReceptionRejections", "service", "ReceptionRejections"),
         new("service", "HealthNetworkPolicies", "service", "HealthNetworkPolicies"),
         new("service", "HealthNetworkRevisions", "service", "HealthNetworkRevisions"),
@@ -40,7 +37,7 @@ public static class ObservabilityDataMigration
         await using SqlCommand command = new("""
             IF (SELECT COUNT(*) FROM service.ReceptionRejections) <> 3 OR EXISTS
                 (SELECT 1 FROM service.ReceptionRejections WHERE Kind NOT IN (1, 2, 3) OR ObservedCount <> 0
-                    OR FirstRecordedAt IS NOT NULL OR LastRecordedAt IS NOT NULL OR ExampleIngress IS NOT NULL OR ExampleSourceId IS NOT NULL)
+                    OR FirstRecordedAt IS NOT NULL OR LastRecordedAt IS NOT NULL OR ExampleIngress IS NOT NULL)
                 THROW 50000, 'The target rejection counters are not the initial values.', 1;
             DELETE FROM service.ReceptionRejections;
             """, target, transaction);

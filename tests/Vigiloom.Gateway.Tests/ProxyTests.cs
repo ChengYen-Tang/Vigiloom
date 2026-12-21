@@ -638,11 +638,11 @@ public sealed class ProxyTests
         byte[]? received = [];
         string? identityAddress = null;
         string? upstreamAddress = null;
-        observability.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
+        observability.MapGet("/internal/telemetry/report-key/identity", (HttpContext context) =>
         {
             identityAddress = context.Request.Headers["X-Forwarded-For"].ToString();
             return context.Request.Headers.Authorization == "Bearer valid-source"
-                ? Results.Json(new { SourceId = sourceId }) : Results.Unauthorized();
+                ? Results.Json(new { KeyId = sourceId }) : Results.Unauthorized();
         });
         observability.MapGet("/internal/v1/reception/networks", () => new Vigiloom.Contracts.Services.OtlpNetworks(true, [], ""));
         observability.MapPost("/api/v1/otlp/v1/metrics", async (HttpContext context) =>
@@ -690,7 +690,7 @@ public sealed class ProxyTests
         Assert.AreEqual("192.0.2.42", upstreamAddress);
         using HttpResponseMessage discovery = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, discovery.StatusCode);
-        using HttpResponseMessage internalEndpoint = await client.GetAsync("/internal/telemetry/source/identity", TestContext.CancellationToken);
+        using HttpResponseMessage internalEndpoint = await client.GetAsync("/internal/telemetry/report-key/identity", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NotFound, internalEndpoint.StatusCode);
         using HttpClient insecure = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost"), AllowAutoRedirect = false });
         insecure.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");
@@ -826,7 +826,7 @@ public sealed class ProxyTests
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         WebApplication app = builder.Build();
-        app.MapGet("/internal/telemetry/source/identity", () => Results.Unauthorized());
+        app.MapGet("/internal/telemetry/report-key/identity", () => Results.Unauthorized());
         app.MapGet("/openapi/v1.json", () => name + "-doc");
         app.MapMethods("/{**path}", ["GET", "POST", "PUT", "PATCH", "DELETE"], () => name);
         await app.StartAsync(token);

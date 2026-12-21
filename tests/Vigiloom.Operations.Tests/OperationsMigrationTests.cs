@@ -170,13 +170,12 @@ public sealed class OperationsMigrationTests(TestContext context)
                 await db.Database.ExecuteSqlAsync($"INSERT INTO agent.AgentAudits (DeviceId,AgentId,ActorId,Action,OccurredAt,PreviousPackageId) VALUES ({device.Id},{agentId},{null},'AgentEnrolled',{now.AddSeconds(-2)},{null}), ({device.Id},{agentId},{legacyActor},'VersionAssignmentCancelled',{now.AddSeconds(-1)},{oldPackage})", token);
                 await db.Database.ExecuteSqlAsync($"INSERT INTO agent.YaraScans (Id,DeviceId,CompletedAt,FilePath,Outcome) VALUES ({Guid.CreateVersion7()},{device.Id},{now},'C:/sample',1)", token);
             }
-            ServiceSource telemetrySource = new("source", new byte[32], now);
-            MonitoredService application = new(new ServiceCandidate(telemetrySource.Id, "orders", "production", "Orders", now), now);
+            MonitoredService application = new(new ServiceCandidate(false, "orders", "production", "Orders", now), now);
             OldContext logContext = new() { ServiceId = application.Id, ResourcePayload = [1], ScopePayload = [2], ResourceSchemaUrl = "resource", ScopeSchemaUrl = "scope" };
             ObservabilityHost::Vigiloom.Observability.Domain.Health.HealthTarget healthTarget = new(application.Id, null, "https://example.com/health", 30, 5, 1, 1, now);
             await using (ServiceObservabilityDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
             {
-                db.Sources.Add(telemetrySource); db.Services.Add(application);
+                db.Services.Add(application);
                 db.LogRecords.Add(new OldRecord { ServiceId = application.Id, Context = logContext, OccurredAt = now, ReceivedAt = now, RecordPayload = [3] });
                 ObservabilityHost::Vigiloom.Observability.Domain.Telemetry.TraceContext traceContext = new()
                     { ServiceId = application.Id, ResourcePayload = [1], ScopePayload = [2], ResourceSchemaUrl = "resource", ScopeSchemaUrl = "scope" };
@@ -186,7 +185,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 db.HealthTargets.Add(healthTarget);
                 db.HealthSchedules.Add(new ObservabilityHost::Vigiloom.Observability.Domain.Health.HealthSchedule(healthTarget.Id, true, now));
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, SourceVersion, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
             }
             Guid auditActor = Guid.CreateVersion7(); Guid auditGroup = Guid.CreateVersion7();
             PingAlert pingAlert = new() { DeviceId = device.Id, Target = "server.example", OpenedAt = now.AddMinutes(-1), RecoveredAt = now };

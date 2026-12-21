@@ -12,7 +12,7 @@ public sealed class ReceptionRejectionReader(IDbContextFactory<ServiceObservabil
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         ReceptionRejectionCount[] rows = await db.ReceptionRejections.AsNoTracking().OrderBy(x => x.Kind)
             .Select(x => new ReceptionRejectionCount(x.Kind, x.ObservedCount, x.FirstRecordedAt, x.LastRecordedAt,
-                x.ExampleIngress, x.ExampleSourceId, db.Sources.Where(source => source.Id == x.ExampleSourceId).Select(source => source.Name).SingleOrDefault())).ToArrayAsync(token);
+                x.ExampleIngress)).ToArrayAsync(token);
         if (rows.Length != 3 || rows[0].Kind != 1 || rows[1].Kind != 2 || rows[2].Kind != 3)
             throw new InvalidOperationException("Reception rejection summaries are incomplete.");
         return rows;

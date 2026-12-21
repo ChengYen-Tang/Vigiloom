@@ -35,11 +35,7 @@
 {
     <section class="card">
         <h2>@T("此範圍沒有已保存的 Trace 或日誌", "此范围没有已保存的 Trace 或日志", "No retained traces or logs in this range")</h2>
-        @if (Workspace.Detail.SourceRevoked)
-        {
-            <p class="muted">@T("遙測來源已撤銷，已停止接收新資料。", "遥测来源已撤销，已停止接收新数据。", "The telemetry source was revoked. New data is no longer received.")</p>
-        }
-        else if (Workspace.Detail.CollectionStopped)
+        @if (Workspace.Detail.CollectionStopped)
         {
             <p class="muted">@T("已停止收集遙測。", "已停止收集遥测。", "Telemetry collection has stopped.")</p>
         }

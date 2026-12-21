@@ -44,7 +44,7 @@ internal sealed class ApplicationListReader(IDbContextFactory<ServiceObservabili
             double? p95 = total is { Requests: > 0, Distribution: string distribution }
                 ? JsonSerializer.Deserialize<MetricDistribution>(distribution)?.Percentile(total.Requests, 0.95) : null;
             return new ApplicationListSummary(new PublicHealthOverview(status.Status, status.LastEvaluatedAt,
-                status.CollectionStopped, status.SourceRevoked), activeInstances.GetValueOrDefault(item.Key),
+                status.CollectionStopped), activeInstances.GetValueOrDefault(item.Key),
                 status.InstanceStates?.Values.Count(value => value == ServiceHealthState.Healthy), errorRatio, p95, total?.Incomplete == true);
         });
     }

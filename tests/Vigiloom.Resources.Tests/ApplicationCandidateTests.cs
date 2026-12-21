@@ -10,7 +10,7 @@ public sealed class ApplicationCandidateTests
     public void Observe_ContinuousAndExpiredReportsUseTheCorrectWindow()
     {
         DateTimeOffset first = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
-        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", first);
+        ApplicationCandidate candidate = new(false, "orders", "production", "Orders", "", first);
         candidate.Observe("Orders API", first.AddMinutes(3));
         Assert.AreEqual(first, candidate.FirstSeen);
         Assert.AreEqual(first.AddMinutes(3), candidate.LastSeen);
@@ -26,10 +26,10 @@ public sealed class ApplicationCandidateTests
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         Guid source = Guid.CreateVersion7();
-        ApplicationCandidate candidate = new(source, "orders", "production", "Orders", "", now);
+        ApplicationCandidate candidate = new(false, "orders", "production", "Orders", "", now);
         ApplicationService service = new(candidate, now);
         Assert.AreEqual(7, service.Id.Version);
-        Assert.AreEqual(source, service.SourceId);
+        Assert.IsFalse(service.IsSelf);
         Assert.AreEqual("orders", service.ServiceKey);
         Assert.AreEqual("production", service.Environment);
         Assert.IsFalse(service.IsPublic);
@@ -40,7 +40,7 @@ public sealed class ApplicationCandidateTests
     public void PublicationPeriod_OnlyRestartsAfterPrivacyIsRevoked()
     {
         DateTimeOffset now = new(2026, 11, 14, 0, 0, 0, TimeSpan.Zero);
-        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", now);
+        ApplicationCandidate candidate = new(false, "orders", "production", "Orders", "", now);
         ApplicationService service = new(candidate, now);
         Assert.IsNull(service.PublicSince);
 

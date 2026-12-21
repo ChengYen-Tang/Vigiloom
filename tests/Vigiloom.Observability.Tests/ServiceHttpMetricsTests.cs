@@ -28,11 +28,10 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("range-source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), start.AddDays(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             ResourceMetrics resource = new() { Resource = new Resource() };
@@ -50,7 +49,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                     BucketCounts = { count }, Attributes = { new KeyValue { Key = "http.response.status_code", Value = new AnyValue { IntValue = status } } } });
             }
             Metric metric = new() { Name = "http.server.request.duration", Unit = "s", Histogram = histogram };
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, scope, metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, scope, metric, token));
             Contracts.Services.ServiceHttpMetrics result = await new HttpMetricRangeReader(factory).ReadAsync(service.Id, start, start.AddMinutes(5), token);
             Assert.AreEqual("Available", result.State);
             Assert.AreEqual(4L, result.RequestCount);
@@ -67,11 +66,10 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("range-source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), start.AddDays(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             ResourceMetrics resource = new() { Resource = new Resource() };
@@ -84,7 +82,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 TimeUnixNano = (ulong)start.AddMinutes(5).ToUnixTimeMilliseconds() * 1_000_000, Count = 1, Sum = 0.1,
                 BucketCounts = { 1 }, Attributes = { new KeyValue { Key = "http.response.status_code", Value = new AnyValue { IntValue = 200 } } } });
             Metric metric = new() { Name = "http.server.request.duration", Unit = "s", Histogram = histogram };
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, scope, metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, scope, metric, token));
             Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(factory).MaterializeAsync(service.Id, start, token));
             Contracts.Services.ServiceHttpMetrics result = await new HttpMetricRangeReader(factory).ReadAsync(service.Id, start.AddSeconds(90), start.AddSeconds(100), token);
             Assert.AreEqual("Incomplete", result.State);
@@ -99,11 +97,10 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-15);
-            ServiceSource source = new("range-source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), start.AddDays(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             ResourceMetrics resource = new() { Resource = new Resource() };
@@ -118,7 +115,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                     TimeUnixNano = (ulong)start.AddMinutes(minute).ToUnixTimeMilliseconds() * 1_000_000,
                     Count = count, Sum = sum, BucketCounts = { count }, Attributes = { new KeyValue { Key = "http.response.status_code", Value = new AnyValue { IntValue = 200 } } } });
             Metric metric = new() { Name = "http.server.request.duration", Unit = "s", Histogram = histogram };
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, scope, metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, scope, metric, token));
             Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(factory).MaterializeAsync(service.Id, start, token));
             await using (ServiceObservabilityDbContext db = new(options))
             {
@@ -149,11 +146,10 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("http-source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), start.AddDays(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             ResourceMetrics resource = new() { Resource = new Resource() };
@@ -192,14 +188,14 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                     KeyValue[] reordered = exportResource.Resource.Attributes.Reverse().ToArray();
                     exportResource.Resource.Attributes.Clear(); exportResource.Resource.Attributes.Add(reordered);
                 }
-                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, exportResource, scope, metric, token));
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, exportResource, scope, metric, token));
             }
             if (scenario == 0)
             {
                 Metric other = new() { Name = "unrelated.metric", Gauge = new Gauge() };
                 for (int i = 0; i < 1001; i++)
                     other.Gauge.DataPoints.Add(new NumberDataPoint { TimeUnixNano = first, AsInt = i });
-                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, scope, other, token));
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, scope, other, token));
             }
             if (scenario == 2)
             {
@@ -213,7 +209,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 await using ServiceObservabilityDbContext diagnostic = new(options);
                 MetricWindow.TryForSample((ulong)start.ToUnixTimeMilliseconds() * 1_000_000, out MetricWindow metricWindow);
                 MetricWindowInputs.Result raw = await MetricWindowInputs.ReadAsync(diagnostic, service.Id, metricWindow, token);
-                MetricWindowGrouping.Result grouped = MetricWindowGrouping.Group(source.Id, service.Id, metricWindow, raw.Points);
+                MetricWindowGrouping.Result grouped = MetricWindowGrouping.Group(service.Id, service.Id, metricWindow, raw.Points);
                 IEnumerable<string> details = grouped.Series.Select(x => MetricRollupEncoding.Encode(x, metricWindow))
                     .Select(x => $"{x?.Mode}:{x?.QualityFlags}:{x?.ResultPayload?.Length}");
                 Assert.Fail($"State={result.State}, raw={raw.Points.Count}, requiresRaw={grouped.RequiresRaw}, series={string.Join(',', details)}");
@@ -260,7 +256,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 ResourceMetrics duplicateProfile = resource.Clone();
                 duplicateProfile.Resource.Attributes.Add(new KeyValue { Key = "example.pipeline", Value = new AnyValue { StringValue = "other" } });
                 Assert.IsNotNull(metric);
-                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, duplicateProfile, scope, metric, token));
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, duplicateProfile, scope, metric, token));
                 Contracts.Services.ServiceHttpMetrics ambiguous = await new ServiceHttpMetricsReader(factory).ReadAsync(service.Id, token);
                 Assert.AreEqual("AmbiguousSource", ambiguous.State);
                 Assert.IsNull(ambiguous.RequestCount);
@@ -270,7 +266,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
             else
             {
                 Assert.IsNotNull(metric);
-                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, scope, metric, token));
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, scope, metric, token));
                 Contracts.Services.ServiceHttpMetrics replay = await new ServiceHttpMetricsReader(factory).ReadAsync(service.Id, token);
                 Assert.AreEqual("Incomplete", replay.State);
                 Assert.IsNull(replay.RequestCount);
@@ -291,8 +287,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("http-source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), start.AddDays(-1));
             Guid instance = Guid.CreateVersion7();
             Guid otherInstance = Guid.CreateVersion7();
             MetricRollupWindow window = new()
@@ -300,11 +295,11 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 ProjectedRevision = 1, ProjectionVersion = MetricRollupMaterializer.ProjectionVersion, ProjectedAt = now, IsComplete = true, RawPruned = true };
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); db.MetricRollupWindows.Add(window);
+                db.Services.Add(service); db.MetricRollupWindows.Add(window);
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{"node-a"},{now},{now})", token);
                 if (staggered)
-                    await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({otherInstance},{service.Id},{source.Id},{"node-b"},{now},{now})", token);
+                    await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({otherInstance},{service.Id},{"node-b"},{now},{now})", token);
                 List<(int Status, ulong Population, double Seconds, Guid Instance, int Offset)> inputs = new()
                 {
                     (200, 8, 1.6, instance, 0), (500, 2, 0.8, instance, 0)

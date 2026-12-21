@@ -31,13 +31,11 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            ServiceSource other = new("other", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now.AddMinutes(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now.AddMinutes(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.AddRange(source, other);
+
                 db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
@@ -55,17 +53,17 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             ExportLogsServiceRequest request = new() { ResourceLogs = { resource } };
             RecordingDelivery? delivery = new() { Status = LogReceiptStatus.Accepted };
             LogExport export = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new Fixtures.RecordingCandidateObserver(), delivery);
-            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(other.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(true, request, token)).Status);
             log.TimeUnixNano = (ulong)now.AddMinutes(-2).ToUnixTimeMilliseconds() * 1_000_000;
-            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(false, request, token)).Status);
             log.TimeUnixNano = 0;
             log.ObservedTimeUnixNano = (ulong)now.AddMinutes(-2).ToUnixTimeMilliseconds() * 1_000_000;
-            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(false, request, token)).Status);
             log.ObservedTimeUnixNano = (ulong)now.AddHours(1).ToUnixTimeMilliseconds() * 1_000_000;
-            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(false, request, token)).Status);
             Assert.AreEqual(0, delivery.Count);
             log.ObservedTimeUnixNano = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             ApplicationLogResource sentResource = Assert.ContainsSingle(delivery.Batch!.Resources);
             ApplicationLogScope sentScope = Assert.ContainsSingle(sentResource.Scopes);
             ApplicationLogItem? item = Assert.ContainsSingle(sentScope.Items);
@@ -82,10 +80,10 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             Assert.AreEqual("accepted", parsed.Body.StringValue);
             Assert.AreEqual(SeverityNumber.Error, parsed.SeverityNumber);
             Assert.AreEqual("ERROR", parsed.SeverityText);
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             Assert.AreEqual(2, delivery.Count);
             log.ObservedTimeUnixNano = 0;
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             item = Assert.ContainsSingle(Assert.ContainsSingle(Assert.ContainsSingle(delivery.Batch!.Resources).Scopes).Items);
             Assert.IsTrue(item.UsedReceivedTime);
             Assert.IsFalse(item.UsedObservedTime);
@@ -98,12 +96,11 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "approved", "prod", "Approved", now), now.AddMinutes(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "approved", "prod", "Approved", now), now.AddMinutes(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source);
+
                 db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
@@ -119,10 +116,10 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             Fixtures.RecordingCandidateObserver candidates = new();
             RecordingDelivery? delivery = new() { Status = LogReceiptStatus.Accepted };
             LogExport export = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), candidates, delivery);
-            ExportResult result = await export.WriteAsync(source.Id, request, token);
+            ExportResult result = await export.WriteAsync(false, request, token);
             Assert.AreEqual(ExportStatus.Partial, result.Status);
             Assert.AreEqual(1L, result.Rejected);
-            Assert.Contains("pending", candidates.Observed);
+            Assert.IsEmpty(candidates.Observed);
             ApplicationLogResource resource = Assert.ContainsSingle(delivery.Batch!.Resources);
             ApplicationLogScope scope = Assert.ContainsSingle(resource.Scopes);
             ApplicationLogItem item = Assert.ContainsSingle(scope.Items);
@@ -138,12 +135,11 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source);
-                db.Services.Add(new MonitoredService(new ServiceCandidate(source.Id, "api", "prod", "API", now), now.AddMinutes(-1)));
+
+                db.Services.Add(new MonitoredService(new ServiceCandidate(false, "api", "prod", "API", now), now.AddMinutes(-1)));
                 await db.SaveChangesAsync(token);
             }
             ResourceLogs resource = new() { Resource = new Resource() };
@@ -156,10 +152,10 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             RecordingDelivery? delivery = new();
             LogExport export = new(factory, new ApprovedCandidates(), delivery);
             ExportLogsServiceRequest request = new() { ResourceLogs = { resource } };
-            Assert.AreEqual(ExportStatus.Retry, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Retry, (await export.WriteAsync(false, request, token)).Status);
             await using (ServiceObservabilityDbContext db = new(options)) Assert.AreEqual(0, await db.Instances.CountAsync(token));
             delivery.Status = LogReceiptStatus.Accepted;
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             Assert.HasCount(1, delivery.Batch!.Resources);
             Assert.HasCount(2, delivery.Batch.Resources[0].Scopes);
             await using ServiceObservabilityDbContext verify = new(options);
@@ -186,7 +182,6 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
     }
     private sealed class ApprovedCandidates : ICandidateObserver
     {
-        public Task<CandidateObservation> ObserveAsync(AuthenticatedSource source, string serviceKey, string environment, string displayName, CancellationToken token, string? serviceNamespace = null) => Task.FromResult(CandidateObservation.AlreadyApproved);
-        public Task<CandidateObservation> ObserveAsync(Guid sourceId, string serviceKey, string environment, string displayName, CancellationToken token, string? serviceNamespace = null) => Task.FromResult(CandidateObservation.AlreadyApproved);
+        public Task<CandidateObservation> ObserveAsync(string serviceKey, string environment, string displayName, CancellationToken token, string? serviceNamespace = null) => Task.FromResult(CandidateObservation.AlreadyApproved);
     }
 }

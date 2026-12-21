@@ -137,7 +137,7 @@ public enum LineAuditAction { Channel = 1, Group = 2 }
 public sealed record LineSettingsChanged(LineAuditAction Action, bool Enabled, bool AccessTokenChanged, bool ChannelSecretChanged) : OperationAuditDetails;
 
 /// <summary>Approval references only the trusted source; names and credentials are not recorded.</summary>
-public sealed record ServiceApproved(Guid SourceId) : OperationAuditDetails;
+public sealed record ServiceApproved(Guid? SourceId = null) : OperationAuditDetails;
 
 public enum ServiceSourceAction { Issued = 1, Revoked = 2, CredentialRotated = 3 }
 /// <summary>Records only the action; the credential and source name are never audited.</summary>
@@ -156,7 +156,7 @@ public sealed record ServiceInstanceChanged(ServiceInstanceAction Action, Guid S
 public enum DeploymentLinkAction { Created = 1, Ended = 2 }
 /// <summary>Only resource identifiers are audited; the administrator's evidence text is excluded.</summary>
 public sealed record DeploymentLinkChanged(DeploymentLinkAction Action, Guid DeviceId, Guid ServiceInstanceId) : OperationAuditDetails;
-public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4, SourceRelinked = 5 }
+public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4, SourceRelinked = 5, ReportKeyRotated = 6 }
 public sealed record ServiceCollectionChanged(ServiceCollectionAction Action) : OperationAuditDetails;
 public enum CollectorAction { Registered = 1, RouteAdded = 2, RouteRemoved = 3 }
 /// <summary>Records identifiers only, never credentials or arbitrary exporter text.</summary>

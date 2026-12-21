@@ -26,7 +26,7 @@ public sealed class MetricRollupMaterializer(IDbContextFactory<ServiceObservabil
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
+        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.MetricSeriesScope).SingleOrDefaultAsync(token);
         if (sourceId is null) return MetricRollupStatus.ServiceNotFound;
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), serviceId, token))
             return MetricRollupStatus.Busy;

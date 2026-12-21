@@ -198,7 +198,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                 Assert.AreEqual(stopped, Assert.ContainsSingle(ids!));
                 return await Json(new Dictionary<Guid, ApplicationListSummary>
                 {
-                    [stopped] = new(new(new(ServiceHealthState.Unknown, 0, 0), null, true, false), 0, null, null, null)
+                    [stopped] = new(new(new(ServiceHealthState.Unknown, 0, 0), null, true), 0, null, null, null)
                 });
             }
             if (request.RequestUri.AbsolutePath == "/internal/v1/public-observation/statuses") StatusRequests++;
@@ -213,9 +213,9 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual("/internal/v1/public-observation/statuses", request.RequestUri.AbsolutePath);
             return await Json(new Dictionary<Guid, PublicHealthOverview>
             {
-                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
-                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
-                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
+                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false),
+                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false),
+                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true)
             });
         }
     }

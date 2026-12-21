@@ -59,7 +59,7 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
             })));
         using HttpClient startup = resources.CreateClient();
         IHttpClientFactory clients = resources.Services.GetRequiredService<IHttpClientFactory>();
-        foreach (string? name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion", "ObservationSourceVerifier" })
+        foreach (string? name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion" })
         {
             using HttpClient client = clients.CreateClient(name);
             Assert.AreEqual("host", await client.GetStringAsync("http://test-host/probe", context.CancellationToken));
@@ -96,4 +96,3 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
         Assert.AreEqual("identity", await client.GetStringAsync("/probe", context.CancellationToken));
     }
 }
-

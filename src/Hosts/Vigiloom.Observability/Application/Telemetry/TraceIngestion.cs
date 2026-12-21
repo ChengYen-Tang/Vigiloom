@@ -26,17 +26,17 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     // Six parameters per span plus four shared by the group, below SQL Server's 2,100-parameter limit.
     private const int SpansPerInsert = 256;
 
-    internal async Task<TraceIngestionStatus> WriteAsync(Guid authenticatedSourceId, ResourceSpans resource,
+    internal async Task<TraceIngestionStatus> WriteAsync(Guid approvedServiceId, ResourceSpans resource,
         ScopeSpans scope, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(scope);
-        if (authenticatedSourceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null || !ValidGroup(resource, scope))
+        if (approvedServiceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null || !ValidGroup(resource, scope))
             return TraceIngestionStatus.Invalid;
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), authenticatedSourceId,
+        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), approvedServiceId,
             identity.ServiceKey, identity.Environment, identity.InstanceId, token, identity.ServiceNamespace);
         if (binding.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             return binding.Status switch
@@ -50,7 +50,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         TraceIngestionStatus timing = CheckTimes(scope, binding.Service!.ApprovedAt, received);
         if (timing != TraceIngestionStatus.Accepted) return timing;
         TraceAdmission? charge = await TraceAdmission.PrepareAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-            [new(authenticatedSourceId, binding.Service.ServiceId, scope.Spans.Count)], token);
+            [new(approvedServiceId, binding.Service.ServiceId, scope.Spans.Count)], token);
         if (charge is null) return TraceIngestionStatus.BatchTooLarge;
         TraceWriteGroup[] groups = [new(resource, scope, binding)];
         TraceContext[] shared = await ResolveContextsAsync(db, groups, token);

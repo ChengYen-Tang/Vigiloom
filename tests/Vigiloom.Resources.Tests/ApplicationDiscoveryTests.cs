@@ -24,12 +24,12 @@ public sealed class ApplicationDiscoveryTests
             await using (ResourcesDbContext db = new(options)) await db.Database.MigrateAsync(token);
             PooledDbContextFactory<ResourcesDbContext> factory = new(options);
             ApplicationDiscovery discovery = new(factory);
-            ApplicationObservation observation = new(Guid.CreateVersion7(), "api", "prod", "API", "A");
+            ApplicationObservation observation = new("api", "prod", "API", "A");
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation, token));
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation with { ServiceNamespace = "B" }, token));
             await using (ResourcesDbContext db = new(options))
             {
-                db.ApplicationServices.Add(new ApplicationService(observation.SourceId, observation.ServiceKey, observation.Environment,
+                db.ApplicationServices.Add(new ApplicationService(false, observation.ServiceKey, observation.Environment,
                     observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UtcNow));
                 await db.SaveChangesAsync(token);
             }
@@ -46,12 +46,12 @@ public sealed class ApplicationDiscoveryTests
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
             await using (ResourcesDbContext db = new(options)) await db.Database.MigrateAsync(token);
             ApplicationDiscovery discovery = new(new PooledDbContextFactory<ResourcesDbContext>(options));
-            ApplicationObservation observation = new(Guid.CreateVersion7(), "orders", "production", "Orders", "company");
+            ApplicationObservation observation = new("orders", "production", "Orders", "company");
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation, token));
             await using (ResourcesDbContext db = new(options)) Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(token));
             await using (ResourcesDbContext db = new(options))
             {
-                db.ApplicationServices.Add(new ApplicationService(observation.SourceId, observation.ServiceKey, observation.Environment,
+                db.ApplicationServices.Add(new ApplicationService(false, observation.ServiceKey, observation.Environment,
                     observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UtcNow));
                 await db.SaveChangesAsync(token);
             }

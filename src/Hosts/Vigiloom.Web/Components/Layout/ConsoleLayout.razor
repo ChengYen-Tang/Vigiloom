@@ -117,7 +117,7 @@
             @if (admin)
             {
                 bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
-                    || Path is "/account/manage" or "/settings/report-key";
+                    || Path is "/account/manage" || Path.EndsWith("/report-key", StringComparison.OrdinalIgnoreCase);
                 <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
             }
             <RepositoryLink />

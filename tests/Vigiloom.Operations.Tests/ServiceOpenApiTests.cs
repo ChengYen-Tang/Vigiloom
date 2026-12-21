@@ -21,7 +21,7 @@ public sealed class ServiceOpenApiTests(TestContext context)
         await VerifyAsync<NetworkHost::Program>("/api/v1/devices/{id}/ping", "get", "ApiBearer");
         await VerifyAsync<HostMonitoring::Program>("/api/v1/agent/heartbeat", "post", "AgentBearer");
         await VerifyAsync<Program>("/api/v1/devices/{deviceId}/host-logs", "get", "ApiBearer");
-        await VerifyAsync<ObservabilityHost::Program>("/api/v1/health-reports/{targetId}", "post", "ServiceSourceBearer");
+        await VerifyAsync<ObservabilityHost::Program>("/api/v1/health-reports/{targetId}", "post", "ReportKeyBearer");
     }
 
     private async Task VerifyAsync<TProgram>(string path, string method, string scheme) where TProgram : class
@@ -71,11 +71,11 @@ public sealed class ServiceOpenApiTests(TestContext context)
                 Assert.IsTrue(!export.TryGetProperty("security", out JsonElement required) || required.GetArrayLength() == 0);
             }
             JsonElement observation = paths.GetProperty("/api/v1/service-discovery/observations").GetProperty("post");
-            Assert.IsTrue(observation.GetProperty("security")[0].TryGetProperty("ServiceSourceBearer", out _));
+            Assert.IsTrue(observation.GetProperty("security")[0].TryGetProperty("ReportKeyBearer", out _));
             Assert.IsTrue(observation.GetProperty("responses").TryGetProperty("413", out _));
             Assert.IsTrue(observation.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _));
         }
-        if (scheme != "ServiceSourceBearer")
+        if (scheme != "ReportKeyBearer")
         {
             string schemaPath = scheme == "AgentBearer" ? "/api/v1/devices/{deviceId}/host-metrics" : path;
             JsonElement response = paths.GetProperty(schemaPath).GetProperty("get").GetProperty("responses").GetProperty("200");

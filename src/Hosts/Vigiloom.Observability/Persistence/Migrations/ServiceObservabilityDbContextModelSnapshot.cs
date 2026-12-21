@@ -17,7 +17,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221142520_OtlpNetworkPolicy";
+    public override string LastMigrationId => "20261221155026_ApplicationReporting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,84 +28,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.CollectorRegistration", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<Guid>("MonitoringServiceId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("nvarchar(128)");
-
-                var rowId = b.Property<long>("RowId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint");
-
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<byte[]>("Version")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("rowversion");
-
-                var key = b.HasKey("Id");
-
-                SqlServerKeyBuilderExtensions.IsClustered(key, false);
-
-                b.HasIndex("MonitoringServiceId")
-                    .IsUnique();
-
-                var index = b.HasIndex("RowId")
-                    .IsUnique();
-
-                SqlServerIndexBuilderExtensions.IsClustered(index);
-
-                b.ToTable("Collectors", "service");
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.CollectorRoute", b =>
-            {
-                b.Property<Guid>("CollectorId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("Exporter")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("nvarchar(128)")
-                    .UseCollation("Latin1_General_100_BIN2");
-
-                b.Property<byte[]>("ExporterBytes")
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("varbinary(256)")
-                    .HasComputedColumnSql("CONVERT(varbinary(256), [Exporter])", true);
-
-                var key = b.HasKey("CollectorId", "SourceId");
-
-                SqlServerKeyBuilderExtensions.IsClustered(key);
-
-                b.HasIndex("SourceId");
-
-                b.HasIndex("CollectorId", "ExporterBytes")
-                    .IsUnique();
-
-                b.ToTable("CollectorRoutes", "service");
-            });
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthNetworkPolicy", b =>
             {
@@ -128,7 +50,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4608)
                     .HasColumnType("nvarchar(max)");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -143,14 +65,14 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
                 b.HasIndex("Name")
                     .IsUnique();
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
@@ -165,7 +87,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthNetworkRevision", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -188,7 +110,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PolicyId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -200,7 +122,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthObservation", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -234,10 +156,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("binary(8)");
 
-                b.Property<byte[]>("SourceVersion")
-                    .IsRequired()
-                    .HasColumnType("binary(8)");
-
                 b.Property<Guid>("TargetId")
                     .HasColumnType("uniqueidentifier");
 
@@ -245,7 +163,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("binary(8)");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -268,7 +186,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthSchedule", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -312,9 +230,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<byte[]>("ServiceVersion")
                     .HasColumnType("binary(8)");
 
-                b.Property<byte[]>("SourceVersion")
-                    .HasColumnType("binary(8)");
-
                 b.Property<byte>("State")
                     .HasColumnType("tinyint");
 
@@ -339,7 +254,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -358,7 +273,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthStateInterval", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -379,7 +294,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("TargetId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -429,7 +344,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("RecoveryThreshold")
                     .HasColumnType("int");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -450,11 +365,11 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
@@ -485,7 +400,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("PerService")
                     .HasColumnType("int");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -506,14 +421,14 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
                 b.HasIndex("Name")
                     .IsUnique();
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
@@ -557,8 +472,14 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsPublic")
                     .HasColumnType("bit");
 
+                b.Property<bool>("IsSelf")
+                    .HasColumnType("bit");
+
                 b.Property<DateTimeOffset?>("MetricRetainedAfter")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MetricSeriesScope")
+                    .HasColumnType("uniqueidentifier");
 
                 b.Property<string>("PublicPolicyVersion")
                     .HasMaxLength(32)
@@ -567,10 +488,16 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("PublicSince")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<Guid?>("ReportKeyId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("ReportVerifier")
+                    .HasColumnType("binary(32)");
+
                 b.Property<DateTimeOffset?>("RevokedAt")
                     .HasColumnType("datetimeoffset");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -596,9 +523,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("varbinary(256)")
                     .HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", true);
 
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("uniqueidentifier");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -608,7 +532,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
@@ -616,13 +540,15 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasFilter("[CandidateId] IS NOT NULL");
 
-                var index = b.HasIndex("RowId")
+                b.HasIndex("ReportKeyId")
+                    .HasFilter("[ReportKeyId] IS NOT NULL");
+
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
 
-                b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
-                    .IsUnique();
+                b.HasIndex("IsSelf", "ServiceNamespaceBytes", "ServiceKey", "Environment");
 
                 b.ToTable("Services", "service", t =>
                     {
@@ -634,7 +560,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.ReceptionRejectionSummary", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -642,9 +568,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<byte?>("ExampleIngress")
                     .HasColumnType("tinyint");
-
-                b.Property<Guid?>("ExampleSourceId")
-                    .HasColumnType("uniqueidentifier");
 
                 b.Property<DateTimeOffset?>("FirstRecordedAt")
                     .HasColumnType("datetimeoffset");
@@ -658,11 +581,9 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("ObservedCount")
                     .HasColumnType("bigint");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
-
-                b.HasIndex("ExampleSourceId");
 
                 b.HasIndex("Kind")
                     .IsUnique();
@@ -695,10 +616,13 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("FirstSeen")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("IsSelf")
+                    .HasColumnType("bit");
+
                 b.Property<DateTimeOffset>("LastSeen")
                     .HasColumnType("datetimeoffset");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -724,25 +648,21 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("varbinary(256)")
                     .HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", true);
 
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("uniqueidentifier");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
                 b.HasIndex("LastSeen");
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
 
-                b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
-                    .IsUnique();
+                b.HasIndex("IsSelf", "ServiceNamespaceBytes", "ServiceKey", "Environment");
 
                 b.ToTable("Candidates", "service");
             });
@@ -769,7 +689,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("RetiredAt")
                     .HasColumnType("datetimeoffset");
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -778,9 +698,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServiceId")
                     .HasColumnType("uniqueidentifier");
 
-                b.Property<Guid>("SourceScopeId")
-                    .HasColumnType("uniqueidentifier");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -790,11 +707,11 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
@@ -802,72 +719,18 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Id", "ServiceId")
                     .IsUnique();
 
-                b.HasIndex("ServiceId", "SourceScopeId", "ExternalInstanceIdBytes")
+                b.HasIndex("ServiceId", "ExternalInstanceIdBytes")
                     .IsUnique()
                     .HasFilter("[RetiredAt] IS NULL");
 
-                b.HasIndex("ServiceId", "SourceScopeId", "ExternalInstanceIdBytes", "RetiredAt");
+                b.HasIndex("ServiceId", "ExternalInstanceIdBytes", "RetiredAt");
 
                 b.ToTable("Instances", "service");
             });
 
-        modelBuilder.Entity("Vigiloom.Observability.Domain.ServiceSource", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<bool>("IsSelf")
-                    .HasColumnType("bit");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("nvarchar(128)");
-
-                b.Property<DateTimeOffset?>("RevokedAt")
-                    .HasColumnType("datetimeoffset");
-
-                var rowId = b.Property<long>("RowId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint");
-
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<byte[]>("Verifier")
-                    .IsRequired()
-                    .HasColumnType("binary(32)");
-
-                b.Property<byte[]>("Version")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("rowversion");
-
-                var key = b.HasKey("Id");
-
-                SqlServerKeyBuilderExtensions.IsClustered(key, false);
-
-                b.HasIndex("IsSelf")
-                    .IsUnique()
-                    .HasFilter("[IsSelf] = 1");
-
-                var index = b.HasIndex("RowId")
-                    .IsUnique();
-
-                SqlServerIndexBuilderExtensions.IsClustered(index);
-
-                b.ToTable("Sources", "service");
-            });
-
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.IncidentEvidence", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -898,7 +761,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<byte>("Signal")
                     .HasColumnType("tinyint");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -913,7 +776,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.LogContext", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -940,7 +803,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServiceId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -954,7 +817,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.LogRecord", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -991,7 +854,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("UsedReceivedTime")
                     .HasColumnType("bit");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1019,7 +882,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.MetricContext", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1066,7 +929,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("WindowsTracked")
                     .HasColumnType("bit");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1087,7 +950,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.MetricPoint", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1115,7 +978,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServiceId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1141,7 +1004,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.MetricRollupSeries", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1191,7 +1054,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("WindowRowId")
                     .HasColumnType("bigint");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1212,7 +1075,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.MetricRollupWindow", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1248,11 +1111,11 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("WindowStart")
                     .HasColumnType("datetimeoffset");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
-                var index = b.HasIndex("WindowStart");
+                IndexBuilder index = b.HasIndex("WindowStart");
 
                 SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "ServiceId", "RawPruned" });
 
@@ -1324,7 +1187,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.StabilityMetric", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1372,7 +1235,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("Start")
                     .HasColumnType("datetimeoffset");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1386,7 +1249,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.StabilityMetricCursor", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1412,7 +1275,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServiceId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1444,7 +1307,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("InstanceCausesJson")
                     .HasColumnType("nvarchar(max)");
 
-                var key = b.HasKey("ServiceId");
+                KeyBuilder key = b.HasKey("ServiceId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1474,7 +1337,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("int")
                     .HasDefaultValue(365);
 
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1495,11 +1358,11 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAddOrUpdate()
                     .HasColumnType("rowversion");
 
-                var key = b.HasKey("Id");
+                KeyBuilder key = b.HasKey("Id");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key, false);
 
-                var index = b.HasIndex("RowId")
+                IndexBuilder index = b.HasIndex("RowId")
                     .IsUnique();
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
@@ -1519,7 +1382,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.TraceContext", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1549,7 +1412,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServiceId")
                     .HasColumnType("uniqueidentifier");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1564,7 +1427,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.TraceSpan", b =>
             {
-                var rowId = b.Property<long>("RowId")
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("bigint");
 
@@ -1603,7 +1466,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("binary(16)");
 
-                var key = b.HasKey("RowId");
+                KeyBuilder key = b.HasKey("RowId");
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
@@ -1628,30 +1491,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_TraceSpans_Utc", "DATEPART(TZOFFSET, [StartedAt]) = 0 AND DATEPART(TZOFFSET, [EndedAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");
                     });
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.CollectorRegistration", b =>
-            {
-                b.HasOne("Vigiloom.Observability.Domain.MonitoredService", null)
-                    .WithMany()
-                    .HasForeignKey("MonitoringServiceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.CollectorRoute", b =>
-            {
-                b.HasOne("Vigiloom.Observability.Domain.CollectorRegistration", null)
-                    .WithMany()
-                    .HasForeignKey("CollectorId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Vigiloom.Observability.Domain.ServiceSource", null)
-                    .WithMany()
-                    .HasForeignKey("SourceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("Vigiloom.Observability.Domain.Health.HealthNetworkRevision", b =>
@@ -1705,38 +1544,11 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-        modelBuilder.Entity("Vigiloom.Observability.Domain.MonitoredService", b =>
-            {
-                b.HasOne("Vigiloom.Observability.Domain.ServiceSource", null)
-                    .WithMany()
-                    .HasForeignKey("SourceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.ReceptionRejectionSummary", b =>
-            {
-                b.HasOne("Vigiloom.Observability.Domain.ServiceSource", null)
-                    .WithMany()
-                    .HasForeignKey("ExampleSourceId")
-                    .OnDelete(DeleteBehavior.SetNull);
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.ServiceCandidate", b =>
-            {
-                b.HasOne("Vigiloom.Observability.Domain.ServiceSource", null)
-                    .WithMany()
-                    .HasForeignKey("SourceId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Vigiloom.Observability.Domain.ServiceInstance", b =>
             {
                 b.HasOne("Vigiloom.Observability.Domain.MonitoredService", null)
                     .WithMany()
-                    .HasForeignKey("ServiceId", "SourceScopeId")
-                    .HasPrincipalKey("Id", "SourceId")
+                    .HasForeignKey("ServiceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

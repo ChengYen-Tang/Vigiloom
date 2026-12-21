@@ -23,7 +23,6 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         ServiceDetails? result = await db.Services.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new ServiceDetails(x.Id, x.DisplayName, x.ServiceKey, x.ServiceNamespace, x.Environment, x.ApprovedAt, x.RevokedAt != null,
-                db.Sources.Any(source => source.Id == x.SourceId && source.RevokedAt != null),
                 db.LogRecords.Where(log => log.ServiceId == x.Id).Max(log => (DateTimeOffset?)log.ReceivedAt),
                 db.MetricPoints.Where(metric => metric.ServiceId == x.Id).Max(metric => (DateTimeOffset?)metric.ReceivedAt),
                 db.TraceSpans.Where(span => span.ServiceId == x.Id).Max(span => (DateTimeOffset?)span.ReceivedAt), default))

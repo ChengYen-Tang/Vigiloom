@@ -36,8 +36,8 @@ public sealed class PublicStatusStreamTests(TestContext context)
         using HttpClient observation = Client(request =>
         {
             object body = request.RequestUri!.AbsolutePath.EndsWith("/versions", StringComparison.Ordinal)
-                ? new[] { new PublicObservationVersions(id, [1], [2]) }
-                : new Dictionary<Guid, PublicHealthOverview> { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false, false) };
+                ? new[] { new PublicObservationVersions(id, [2]) }
+                : new Dictionary<Guid, PublicHealthOverview> { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false) };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
         });
         PublicReader reader = new(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observation)));

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Identity.Persistence;
+using Vigiloom.Migrator;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
@@ -73,7 +74,12 @@ switch (service)
         await RoleInitializer.InitializeAsync(identity, CancellationToken.None);
         break;
     case "resources":
-        await MigrateAsync<ResourcesDbContext>(target, "resources");
+        await using (ResourcesDbContext db = await Factory<ResourcesDbContext>(target, "resources", "__EFMigrationsHistory").CreateDbContextAsync())
+        {
+            await db.Database.OpenConnectionAsync();
+            await ApplicationOrigins.PrepareAsync((SqlConnection)db.Database.GetDbConnection());
+            await db.Database.MigrateAsync();
+        }
         await MigrateAsync<ResourceDeploymentLinksDbContext>(target, "resources", ResourceDeploymentLinksDbContext.MigrationHistory);
         if (source is not null) await ResourcesDataMigration.CopyAsync(source, target);
         break;
@@ -92,6 +98,7 @@ switch (service)
         else await HostMonitoringDataMigration.InitializeFreshAsync(host);
         break;
     case "observability":
+        await ApplicationOrigins.RequireResourcesFirstAsync(target);
         await MigrateAsync<ServiceObservabilityDbContext>(target, "service");
         await MigrateAsync<LogAdmissionDbContext>(target, "logquota");
         if (source is not null) await ObservabilityDataMigration.CopyAsync(source, target);

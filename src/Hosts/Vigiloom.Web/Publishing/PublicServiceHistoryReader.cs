@@ -29,7 +29,7 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
         if (before?.PublicSince is not { } publicSince ||
             (before.PolicyVersion != PublicationPolicy.ServiceHistoryDetailsVersion &&
              (requireDetails || before.PolicyVersion != PublicationPolicy.ServiceHistoryVersion))) return null;
-        SourceVersions? source = await RemoteVersionsAsync(observation, id, token);
+        ServiceVersions? source = await RemoteVersionsAsync(observation, id, token);
         if (source is null) return null;
         DateTimeOffset now = await observation.TimeAsync(token);
         DateTimeOffset first = from > publicSince ? from : publicSince;
@@ -44,18 +44,18 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
             if (rows is null) return null;
             result = project(first, last, now, rows.Intervals);
         }
-        SourceVersions? current = await RemoteVersionsAsync(observation, id, token);
-        return current is not null && source.Service.AsSpan().SequenceEqual(current.Service) && source.Source.AsSpan().SequenceEqual(current.Source) &&
+        ServiceVersions? current = await RemoteVersionsAsync(observation, id, token);
+        return current is not null && source.Service.AsSpan().SequenceEqual(current.Service) &&
             before == await remote.ServicePolicyAsync(id, token) ? result : null;
     }
 
-    private static async Task<SourceVersions?> RemoteVersionsAsync(PublicObservationClient client, Guid id, CancellationToken token)
+    private static async Task<ServiceVersions?> RemoteVersionsAsync(PublicObservationClient client, Guid id, CancellationToken token)
     {
         Dictionary<Guid, PublicObservationVersions> versions = await client.VersionsAsync([id], token);
-        return versions.TryGetValue(id, out PublicObservationVersions? value) ? new(value.Service, value.Source) : null;
+        return versions.TryGetValue(id, out PublicObservationVersions? value) ? new(value.Service) : null;
     }
 
-    private sealed record SourceVersions(byte[] Service, byte[] Source);
+    private sealed record ServiceVersions(byte[] Service);
 
     internal static IReadOnlyList<PublicHealthPeriod> ToPeriods(IReadOnlyList<ServiceHealthInterval> intervals)
     {

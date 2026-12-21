@@ -126,14 +126,7 @@
                                         }
                                         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                                             <Authorized>
-                                                @if (service.Summary?.Health is { SourceRevoked: true, CollectionStopped: false })
-                                                {
-                                                    <a class="button" aria-haspopup="dialog" href="@Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(DetailLink(service.Id), "sources", "true")">@T("管理來源", "管理来源", "Manage sources")</a>
-                                                }
-                                                else
-                                                {
-                                                    <a class="button" aria-haspopup="dialog" href="@Link(Number, edit: service.Id)">@T("健康檢查", "健康检查", "Health checks")</a>
-                                                }
+                                                <a class="button" aria-haspopup="dialog" href="@Link(Number, edit: service.Id)">@T("健康檢查", "健康检查", "Health checks")</a>
                                             </Authorized>
                                             <NotAuthorized><a class="button" href="@DetailLink(service.Id)">@T("查看", "查看", "View")</a></NotAuthorized>
                                         </AuthorizeView>
@@ -345,7 +338,7 @@
         bool HasPublicHistory = false)
     {
         internal ApplicationStatus Status => Summary is { Health: { } health }
-            ? new(health.Status, health.CollectionStopped, health.SourceRevoked)
+            ? new(health.Status, health.CollectionStopped)
             : new(new ServiceHealthStatus(State, 0, 0));
     }
 }

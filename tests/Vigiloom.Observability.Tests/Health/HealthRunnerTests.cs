@@ -10,6 +10,7 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Health;
@@ -33,8 +34,10 @@ namespace Vigiloom.Observability.Tests.Health;
 public sealed class HealthRunnerTests(TestContext context)
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task MigrationPreservesHealthEvidenceAndPolicyInvalidation() =>
+    public Task MigrationPreservesHealthEvidenceAndPolicyInvalidation(bool legacy) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (source, outer) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
             {
@@ -55,7 +58,6 @@ public sealed class HealthRunnerTests(TestContext context)
                 await using (ServiceObservabilityDbContext targetDb = new(targetOptions)) await targetDb.Database.MigrateAsync(token);
                 await using (ServiceObservabilityDbContext db = new(sourceOptions))
                 {
-                    ServiceSource sourceRow = await db.Sources.SingleAsync(token);
                     MonitoredService service = await db.Services.SingleAsync(token);
                     serviceId = service.Id;
                     HealthTarget check = await db.HealthTargets.SingleAsync(token);
@@ -63,8 +65,8 @@ public sealed class HealthRunnerTests(TestContext context)
                     HealthSchedule schedule = await db.HealthSchedules.SingleAsync(token);
                     DateTimeOffset observed = DateTimeOffset.UtcNow.AddSeconds(-10);
                     schedule.SetEvaluation(1, observed, 1, 1, observed, observed);
-                    schedule.SetVersions(sourceRow.Version, service.Version, null, check.Version, policy.Version);
-                    db.HealthObservations.Add(new HealthObservation(id, 1, policy.Generation, sourceRow.Version, service.Version,
+                    schedule.SetVersions(service.Version, null, check.Version, policy.Version);
+                    db.HealthObservations.Add(new HealthObservation(id, 1, policy.Generation, service.Version,
                         null, check.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
                     await db.Database.ExecuteSqlAsync($"UPDATE service.HealthStateIntervals SET State = 1, Reason = 1, StartedAt = {observed} WHERE TargetId = {id}", token);
                     policy.ReplaceNetworks(["10.0.0.0/8"], observed.AddSeconds(1));
@@ -81,13 +83,17 @@ public sealed class HealthRunnerTests(TestContext context)
                     await db.SaveChangesAsync(token);
                     await db.Database.ExecuteSqlAsync($"UPDATE service.HealthSchedules SET Generation = 42, LeaseUntil = SYSDATETIMEOFFSET() WHERE TargetId = {id}", token);
                 }
+                if (legacy)
+                {
+                    await using ServiceObservabilityDbContext old = new(sourceOptions);
+                    await old.GetService<IMigrator>().MigrateAsync("20261221142520_OtlpNetworkPolicy", token);
+                }
                 await ObservabilityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
                 LogQuotaSnapshot copiedQuota = await QuotaPolicyStore.GetTraceAsync(new PooledDbContextFactory<LogAdmissionDbContext>(targetQuotaOptions), token);
                 Assert.AreEqual(25, copiedQuota.Values.SourceRate);
                 Assert.AreEqual(200, copiedQuota.Values.GlobalBurst);
                 await using ServiceObservabilityDbContext verify = new(targetOptions);
                 HealthSchedule result = await verify.HealthSchedules.SingleAsync(token);
-                Assert.AreSequenceEqual((await verify.Sources.SingleAsync(token)).Version, result.SourceVersion);
                 Assert.AreSequenceEqual((await verify.Services.SingleAsync(token)).Version, result.ServiceVersion);
                 Assert.AreSequenceEqual((await verify.HealthTargets.SingleAsync(token)).Version, result.TargetVersion);
                 Assert.AreSequenceEqual(new byte[8], result.NetworkVersion);
@@ -433,18 +439,17 @@ public sealed class HealthRunnerTests(TestContext context)
                 degradedListener.Start();
                 DbContextOptions<ServiceObservabilityDbContext> options = Options(database.ConnectionString);
                 Guid healthyTarget = await SeedAsync(options, ((IPEndPoint)healthyListener.LocalEndpoint).Port, token);
-                Guid serviceId, sourceId, degradedTarget;
+                Guid serviceId, degradedTarget;
                 await using (ServiceObservabilityDbContext db = new(options))
                 {
                     serviceId = (await db.Services.SingleAsync(token)).Id;
-                    sourceId = (await db.Sources.SingleAsync(token)).Id;
                 }
                 async Task<Guid> ResolveAsync(string externalId)
                 {
                     await using ServiceObservabilityDbContext db = new(options);
                     await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                     InstanceResolution? result = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-                        sourceId, "orders", "prod", externalId, token);
+                        serviceId, "orders", "prod", externalId, token);
                     Assert.AreEqual(InstanceResolutionStatus.Resolved, result.Status);
                     Assert.IsNotNull(result.InstanceId);
                     Assert.AreEqual(serviceId, result.Service!.ServiceId);
@@ -704,14 +709,13 @@ public sealed class HealthRunnerTests(TestContext context)
             DateTimeOffset changed = observed.AddSeconds(10);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                ServiceSource source = await db.Sources.SingleAsync(token);
                 MonitoredService service = await db.Services.SingleAsync(token);
                 HealthTarget target = await db.HealthTargets.SingleAsync(token);
                 HealthNetworkPolicy policy = await db.HealthNetworkPolicies.SingleAsync(token);
                 HealthSchedule schedule = await db.HealthSchedules.SingleAsync(token);
                 schedule.SetEvaluation(1, observed, 1, 2, observed, observed);
-                schedule.SetVersions(source.Version, service.Version, null, target.Version, policy.Version);
-                db.HealthObservations.Add(new HealthObservation(targetId, 1, policy.Generation, source.Version, service.Version,
+                schedule.SetVersions(service.Version, null, target.Version, policy.Version);
+                db.HealthObservations.Add(new HealthObservation(targetId, 1, policy.Generation, service.Version,
                     null, target.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
                 await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [State] = 1, [Reason] = 1, [StartedAt] = {observed} WHERE [TargetId] = {targetId}", token);
                 policy.ReplaceNetworks([], changed);
@@ -810,7 +814,7 @@ public sealed class HealthRunnerTests(TestContext context)
                         Assert.AreEqual(ServiceCollectionStatus.Updated, await manager.SetArchivedAsync(service.Id, Convert.ToBase64String(service.Version), true, Guid.CreateVersion7(), token));
                     }
                     else if (change == 1) (await db.HealthNetworkPolicies.SingleAsync(token)).ReplaceNetworks([], DateTimeOffset.UtcNow);
-                    else if (change == 3) (await db.Sources.SingleAsync(token)).Revoke(DateTimeOffset.UtcNow);
+                    else if (change == 3) (await db.Services.SingleAsync(token)).Revoke(DateTimeOffset.UtcNow);
                     else if (change == 2)
                     {
                         MonitoredService service = await db.Services.SingleAsync(token);
@@ -911,11 +915,10 @@ public sealed class HealthRunnerTests(TestContext context)
         await using ServiceObservabilityDbContext db = new(options);
         await db.Database.MigrateAsync(token);
         DateTimeOffset now = DateTimeOffset.UtcNow.AddSeconds(-1);
-        ServiceSource source = new("source", new byte[32], now);
-        MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+        MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
         HealthTarget target = new(service.Id, null, $"http://127.0.0.1:{port}/health", 30, 5, 3, 2, now);
         target.SetEnabled(true, now);
-        db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.Add(target);
+        db.Services.Add(service); db.HealthTargets.Add(target);
         db.HealthSchedules.Add(new HealthSchedule(target.Id, true, now));
         db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 0, 0, now));
         db.HealthNetworkPolicies.Add(new HealthNetworkPolicy(["127.0.0.0/8"], now));

@@ -5,21 +5,20 @@ public sealed class ServiceCandidate
 {
     private ServiceCandidate() { }
 
-    public ServiceCandidate(Guid sourceId, string serviceKey, string environment, string displayName, DateTimeOffset now, string? serviceNamespace = null)
+    public ServiceCandidate(bool isSelf, string serviceKey, string environment, string displayName, DateTimeOffset now, string? serviceNamespace = null)
     {
-        if (sourceId == Guid.Empty) throw new ArgumentException("A source is required.", nameof(sourceId));
         ServiceKey = ValidText(serviceKey, 128, nameof(serviceKey));
         ServiceNamespace = ValidNamespace(serviceNamespace);
         Environment = ValidText(environment, 64, nameof(environment));
         DisplayName = ValidText(displayName, 128, nameof(displayName));
         Id = Guid.CreateVersion7();
-        SourceId = sourceId;
+        IsSelf = isSelf;
         FirstSeen = LastSeen = CreatedAt = UpdatedAt = now.ToUniversalTime();
     }
 
     public Guid Id { get; private set; }
     public long RowId { get; private set; }
-    public Guid SourceId { get; private set; }
+    public bool IsSelf { get; private set; }
     public string ServiceKey { get; private set; } = "";
     public string ServiceNamespace { get; private set; } = "";
     public byte[] ServiceNamespaceBytes { get; private set; } = [];

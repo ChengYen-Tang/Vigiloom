@@ -70,7 +70,7 @@ public sealed class DeploymentLinkPageTests(TestContext context)
         private string evidence = "Verified deployment";
         public string Evidence => evidence;
         public Task<DeploymentLinkPage?> ListAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new(
-            Exists ? [new(Id, device, "Host", instance, "node-1", evidence, DateTimeOffset.UtcNow, "version", false, false, false, false)] : [], false));
+            Exists ? [new(Id, device, "Host", instance, "node-1", evidence, DateTimeOffset.UtcNow, "version", false, false, false)] : [], false));
         public Task<DeploymentLinkResult> CreateAsync(Guid id, CreateDeploymentLink input, Guid actor, CancellationToken token)
         {
             Assert.AreEqual(service, id); Assert.AreEqual(device, input.DeviceId); Assert.AreEqual(instance, input.ServiceInstanceId);
@@ -92,7 +92,7 @@ public sealed class DeploymentLinkPageTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            ManagedServiceSummary service = new(id, "Orders", "prod", Guid.CreateVersion7(), null, "version");
+            ManagedServiceSummary service = new(id, "Orders", "prod", null, "version");
             JsonContent body = request.RequestUri?.AbsolutePath == "/internal/v1/application-services"
                 ? JsonContent.Create(new[] { service })
                 : JsonContent.Create(service);

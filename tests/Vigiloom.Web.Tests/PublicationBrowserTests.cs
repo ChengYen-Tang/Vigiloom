@@ -24,7 +24,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         factory.UseKestrel(0);
         factory.StartServer();
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        ApplicationService service = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", now);
+        ApplicationService service = new(false, "orders", "production", "Orders", "", now);
         IDbContextFactory<ResourcesDbContext> contexts = resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
         await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
         {

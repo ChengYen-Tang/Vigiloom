@@ -23,8 +23,8 @@ public sealed class ReusableServiceDatabaseTests(TestContext context)
             await ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
             {
                 await using ServiceObservabilityDbContext db = Open(database.ConnectionString);
-                Assert.AreEqual(0, await db.Sources.CountAsync(token));
-                db.Sources.Add(new ServiceSource(name, new byte[32], DateTimeOffset.UtcNow));
+                Assert.AreEqual(0, await db.Services.CountAsync(token));
+                db.Services.Add(MonitoredService.FromResource(Guid.CreateVersion7(), false, name!, "prod", "Test", DateTimeOffset.UtcNow));
                 await db.SaveChangesAsync(token);
             }, context.CancellationToken);
         await AssertEmptyAsync();
@@ -49,8 +49,8 @@ public sealed class ReusableServiceDatabaseTests(TestContext context)
                     Assert.AreEqual(mode, await command.ExecuteScalarAsync(token));
                 }
                 await using ServiceObservabilityDbContext db = Open(database.ConnectionString);
-                Assert.AreEqual(0, await db.Sources.CountAsync(token));
-                db.Sources.Add(new ServiceSource("source", new byte[32], DateTimeOffset.UtcNow));
+                Assert.AreEqual(0, await db.Services.CountAsync(token));
+                db.Services.Add(MonitoredService.FromResource(Guid.CreateVersion7(), false, "source"!, "prod", "Test", DateTimeOffset.UtcNow));
                 await db.SaveChangesAsync(token);
             }, mode, context.CancellationToken);
         Assert.AreNotEqual(names[false], names[true]);
@@ -84,7 +84,7 @@ public sealed class ReusableServiceDatabaseTests(TestContext context)
         await Assert.ThrowsAsync<OperationCanceledException>(() => ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             await using ServiceObservabilityDbContext db = Open(database.ConnectionString);
-            db.Sources.Add(new ServiceSource("cancelled", new byte[32], DateTimeOffset.UtcNow));
+            db.Services.Add(MonitoredService.FromResource(Guid.CreateVersion7(), false, "cancelled"!, "prod", "Test", DateTimeOffset.UtcNow));
             await db.SaveChangesAsync(token);
             cancelled.Cancel();
             token.ThrowIfCancellationRequested();
@@ -93,7 +93,7 @@ public sealed class ReusableServiceDatabaseTests(TestContext context)
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             await using ServiceObservabilityDbContext db = Open(database.ConnectionString);
-            db.Sources.Add(new ServiceSource("failed", new byte[32], DateTimeOffset.UtcNow));
+            db.Services.Add(MonitoredService.FromResource(Guid.CreateVersion7(), false, "failed"!, "prod", "Test", DateTimeOffset.UtcNow));
             await db.SaveChangesAsync(token);
             throw new InvalidOperationException("Expected failure");
         }, context.CancellationToken));
@@ -171,7 +171,7 @@ public sealed class ReusableServiceDatabaseTests(TestContext context)
     private Task AssertEmptyAsync() => ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
     {
         await using ServiceObservabilityDbContext db = Open(database.ConnectionString);
-        Assert.AreEqual(0, await db.Sources.CountAsync(token));
+        Assert.AreEqual(0, await db.Services.CountAsync(token));
         await using SqlConnection connection = new(database.ConnectionString);
         await connection.OpenAsync(token);
         await using SqlCommand command = connection.CreateCommand();

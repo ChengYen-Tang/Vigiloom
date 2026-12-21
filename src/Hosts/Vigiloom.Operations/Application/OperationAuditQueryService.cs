@@ -420,7 +420,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
         try
         {
             ServiceApproved? value = JsonSerializer.Deserialize<ServiceApproved>(details, Options);
-            return value?.SourceId.Version == 7 ? value : null;
+            return value?.SourceId is null or { Version: 7 } ? value : null;
         }
         catch (JsonException) { return null; }
     }

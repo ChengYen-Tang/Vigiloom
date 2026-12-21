@@ -23,8 +23,7 @@ public sealed class MetricRollupSchemaTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddDays(-1));
             MetricRollupWindow window = new() { ServiceId = service.Id, WindowStart = start, InputRevision = 1 };
             string previousMigration;
             await using (ServiceObservabilityDbContext setup = new(options))
@@ -35,7 +34,7 @@ public sealed class MetricRollupSchemaTests(TestContext context)
                 IMigrator migrator = setup.GetService<IMigrator>();
                 await migrator.MigrateAsync(previousMigration, token);
                 await migrator.MigrateAsync(null, token);
-                setup.Sources.Add(source);
+
                 setup.Services.Add(service);
                 setup.MetricRollupWindows.Add(window);
                 await setup.SaveChangesAsync(token);

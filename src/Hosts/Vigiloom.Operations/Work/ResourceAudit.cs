@@ -34,7 +34,7 @@ internal static class ResourceAudit
         new PublicationChanged(value.Kind, value.PreviousPublic, value.CurrentPublic, value.NameChanged, value.TemplateChanged, value.PolicyChanged));
 
     private static OperationAudit Approval(ApplicationApprovalAudit value) => new(value.ActorId, value.ServiceId, value.OccurredAt,
-        new ServiceApproved(value.SourceId));
+        new ServiceApproved());
 
     private static OperationAudit ApplicationState(ApplicationStateAudit value) => new(value.ActorId, value.ServiceId, value.OccurredAt,
         new ServiceCollectionChanged(value.Action switch

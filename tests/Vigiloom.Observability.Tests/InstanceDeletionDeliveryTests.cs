@@ -62,15 +62,14 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Guid actor = Guid.CreateVersion7();
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
-            db.Sources.Add(source);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
+
             db.Services.Add(service);
             await db.SaveChangesAsync(token);
             await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
             {
                 await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-                    source.Id, "orders", "prod", "old", token);
+                    service.Id, "orders", "prod", "old", token);
                 await transaction.CommitAsync(token);
             }
             ServiceInstance instance = await db.Instances.AsNoTracking().SingleAsync(token);
@@ -88,7 +87,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await links.SaveChangesAsync(token);
             TimelineWriter timeline = new();
             ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), timeline);
-            ApplicationLogSubmission Report(Guid id) => new(source.Id, service.Id, id, [], [], "", "",
+            ApplicationLogSubmission Report(Guid id) => new(service.Id, service.Id, id, [], [], "", "",
                 [new(now, false, false, null, null, [1])]);
             ApplicationLogSubmission[] mixed = [Report(instance.Id), Report(other.ServiceInstanceId)];
             Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveBatchAsync(mixed, token)).Status);

@@ -165,10 +165,10 @@ public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStat
     }
 
     public static bool IsInactive(PublicHealthOverview state) =>
-        IsInactive(state.CollectionStopped, state.SourceRevoked, state.Status.UnknownReasons);
+        IsInactive(state.CollectionStopped, state.Status.UnknownReasons);
 
-    public static bool IsInactive(bool stopped, bool revoked, ServiceHealthUnknownReason? reason) =>
-        stopped || revoked || reason == ServiceHealthUnknownReason.Disabled;
+    public static bool IsInactive(bool stopped, ServiceHealthUnknownReason? reason) =>
+        stopped || reason == ServiceHealthUnknownReason.Disabled;
 
     public static WorkspaceSection SummarizeApplications(IEnumerable<PublicHealthOverview> states)
     {
@@ -214,11 +214,11 @@ public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStat
             foreach (GroupService? service in batch.Items)
             {
                 PublicHealthOverview state = states.TryGetValue(service.Id, out PublicHealthOverview? observed) ? observed :
-                    new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
+                    new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false);
                 int priority = counts.Add(state);
                 collect?.Invoke(service, state);
                 if (!includeHighlights) continue;
-                string name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
+                string name = state.CollectionStopped ? "收集已停止" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
                     state.Status.State switch { ServiceHealthState.Healthy => "正常", ServiceHealthState.Degraded => "降級", ServiceHealthState.Unhealthy => "異常", _ => "未知或資料不足" };
                 Keep(items, new(service.Id, service.Name, service.Environment, name, state.LastEvaluatedAt, priority));
             }

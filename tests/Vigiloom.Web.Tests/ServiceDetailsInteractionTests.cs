@@ -42,6 +42,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             builder.ConfigureTestServices(services =>
             {
                 services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => data);
+                services.AddHttpClient<Vigiloom.Web.Services.ReportKeyManagement>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<HealthAdmin>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
             });
@@ -56,10 +57,10 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         Assert.AreEqual(0, data.ProbeReads);
-        await Assertions.Expect(page.GetByText("來源已撤銷", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("收集已停止", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByText("尚無遙測資料", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "P95 延遲" })).ToHaveCountAsync(0);
-        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "健康與遙測來源" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "健康與遙測" })).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "近期健康檢查" }).ClickAsync();
         await Assertions.Expect(page.GetByText("連線失敗", new() { Exact = true })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "實例", Exact = true }).ClickAsync();
@@ -132,6 +133,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         string editUrl = new Uri(web.ClientOptions.BaseAddress, $"/services/{id:D}?edit=true").AbsoluteUri;
         data.Targets = [new(Guid.CreateVersion7(), id, null, "", 45, 6, 2, 3, true, "version-1", HealthCollectionMode.Push)];
         await admin.GotoAsync(editUrl);
+        await Assertions.Expect(editor.GetByRole(AriaRole.Link, new() { Name = "主動回報金鑰" })).ToBeVisibleAsync();
         await Assertions.Expect(editor.GetByLabel("間隔（秒）")).ToHaveValueAsync("45");
         await editor.GetByLabel("間隔（秒）").FillAsync("60");
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存" }).ClickAsync();
@@ -190,7 +192,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             }
             object data = uri.AbsolutePath.TrimEnd('/') switch
             {
-                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, true, null, null, null, now),
+                string path when path == $"/internal/v1/services/{id:D}/report-key" => new ManagedServiceSummary(id, "Orders", "prod", null, "version-1"),
+                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, true, null, null, null, now),
                 string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
                 string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
                 string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),

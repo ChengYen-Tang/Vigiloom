@@ -4,13 +4,13 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Clients.Management;
 using Vigiloom.Infrastructure.Clients.Overview;
 
 namespace Vigiloom.Mcp.Tools;
 
 internal sealed class OverviewTools(WorkspaceOverviewReader overview,
-    WorkspaceAlertHistory alerts,
-    SourceDirectory sources)
+    WorkspaceAlertHistory alerts, ReceptionManagement reception)
 {
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
      Description("Read Ping, Agent and application counts and highlights. Omit groupId for all groups excluding Self.")]
@@ -27,7 +27,7 @@ internal sealed class OverviewTools(WorkspaceOverviewReader overview,
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
-     Description("Find telemetry source IDs for registration or relinking. Select an active, unbound source.")]
-    public async Task<Rows<ServiceSourceSummary>> ListTelemetrySources(CancellationToken token, int page = 1) =>
-        new(await sources.ListAsync(page, token));
+     Description("Read telemetry rejection counts by reason.")]
+    public async Task<Rows<ReceptionRejectionCount>> GetTelemetryRejections(CancellationToken token) =>
+        new(await reception.RejectionsAsync(token));
 }

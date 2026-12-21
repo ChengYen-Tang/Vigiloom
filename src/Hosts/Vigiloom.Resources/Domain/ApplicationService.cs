@@ -12,7 +12,7 @@ public sealed class ApplicationService
     {
         Id = ResourceIds.Create();
         CandidateId = candidate.Id;
-        SourceId = candidate.SourceId;
+        IsSelf = candidate.IsSelf;
         ServiceKey = candidate.ServiceKey;
         ServiceNamespace = candidate.ServiceNamespace;
         Environment = candidate.Environment;
@@ -20,13 +20,13 @@ public sealed class ApplicationService
         ApprovedAt = CreatedAt = UpdatedAt = now.ToUniversalTime();
     }
 
-    public ApplicationService(Guid sourceId, string serviceKey, string environment, string displayName, string serviceNamespace, DateTimeOffset now)
-        : this(new ApplicationCandidate(sourceId, serviceKey, environment, displayName, serviceNamespace, now), now) =>
+    public ApplicationService(bool isSelf, string serviceKey, string environment, string displayName, string serviceNamespace, DateTimeOffset now)
+        : this(new ApplicationCandidate(isSelf, serviceKey, environment, displayName, serviceNamespace, now), now) =>
         CandidateId = null;
 
     public Guid Id { get; private set; }
     public long RowId { get; private set; }
-    public Guid SourceId { get; private set; }
+    public bool IsSelf { get; private set; }
     public Guid? CandidateId { get; private set; }
     public string ServiceKey { get; private set; } = "";
     public string ServiceNamespace { get; private set; } = "";
@@ -42,14 +42,6 @@ public sealed class ApplicationService
     public DateTimeOffset? PublicSince { get; private set; }
     public string? PublicPolicyVersion { get; private set; }
     public byte[] Version { get; private set; } = [];
-
-    public void Relink(Guid sourceId, DateTimeOffset now)
-    {
-        if (sourceId.Version != 7 || ArchivedAt is not null) throw new InvalidOperationException("Invalid source change.");
-        SourceId = sourceId;
-        CandidateId = null;
-        ApprovedAt = UpdatedAt = now.ToUniversalTime();
-    }
 
     public void Stop(DateTimeOffset now)
     {

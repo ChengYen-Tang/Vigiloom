@@ -20,7 +20,7 @@ public static class ServiceInstanceResolver
     private static readonly Encoding StrictUnicode = new UnicodeEncoding(false, false, true);
 
     /// <remarks>
-    /// The source comes from credential authentication, not telemetry. Keep this connection and
+    /// The service ID must be resolved by the trusted caller. Keep this connection and
     /// transaction through the write and commit; end it before discovery or network operations.
     /// Ordinarily a transaction must process only one logical service. A batch coordinator may
     /// process multiple services only after locking the instance policy and all participating
@@ -28,10 +28,10 @@ public static class ServiceInstanceResolver
     /// No result authorizes an event older than the returned service's approval time.
     /// </remarks>
     internal static async Task<InstanceResolution> ResolveAsync(DbConnection connection, DbTransaction transaction,
-        Guid authenticatedSourceId, string serviceKey, string environment, string? externalId, CancellationToken token, string? serviceNamespace = null)
+        Guid approvedServiceId, string serviceKey, string environment, string? externalId, CancellationToken token, string? serviceNamespace = null)
     {
         byte[]? key = EncodeInstanceId(externalId);
-        ServiceReceptionBinding? service = await ServiceReceptionAuthorization.LockAsync(connection, transaction, authenticatedSourceId, serviceKey, environment, token, serviceNamespace);
+        ServiceReceptionBinding? service = await ServiceReceptionAuthorization.LockAsync(connection, transaction, approvedServiceId, serviceKey, environment, token, serviceNamespace);
         if (service is null) return new(InstanceResolutionStatus.Unauthorized, null, null);
         if (key is null) return new(InstanceResolutionStatus.Unidentified, service, null);
 
@@ -42,7 +42,7 @@ public static class ServiceInstanceResolver
         if (!await LockServiceAsync(connection, transaction, service.ServiceId, token))
             return new(InstanceResolutionStatus.Busy, service, null);
 
-        return (await ResolveLockedAsync(connection, transaction, authenticatedSourceId, service, limits, externalId, key, null, token)).Instance;
+        return (await ResolveLockedAsync(connection, transaction, service, limits, externalId, key, null, token)).Instance;
     }
 
     internal static async Task<InstanceLimits> LockLimitsAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
@@ -55,13 +55,13 @@ public static class ServiceInstanceResolver
         return await reader.ReadAsync(token) ? new(reader.GetInt32(0), reader.GetInt32(1)) : DefaultLimits;
     }
 
-    // The batch has already authorized the source and binding and acquired the policy and service locks.
+    // The batch has already authorized the binding and acquired the policy and service locks.
     internal static Task<(InstanceResolution Instance, long? Total)> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
-        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, long? countedTotal, CancellationToken token) =>
-        ResolveLockedAsync(connection, transaction, sourceId, service, limits, externalId, EncodeInstanceId(externalId), countedTotal, token);
+        ServiceReceptionBinding service, InstanceLimits limits, string? externalId, long? countedTotal, CancellationToken token) =>
+        ResolveLockedAsync(connection, transaction, service, limits, externalId, EncodeInstanceId(externalId), countedTotal, token);
 
     private static async Task<(InstanceResolution Instance, long? Total)> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
-        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, byte[]? key, long? countedTotal, CancellationToken token)
+        ServiceReceptionBinding service, InstanceLimits limits, string? externalId, byte[]? key, long? countedTotal, CancellationToken token)
     {
         if (key is null) return (new(InstanceResolutionStatus.Unidentified, service, null), countedTotal);
         await using (DbCommand find = connection.CreateCommand())
@@ -70,11 +70,10 @@ public static class ServiceInstanceResolver
             // SQL Server sorts NULL first. The existing index can stop at the first match.
             find.CommandText = """
                 SELECT TOP (1) [Id], [RetiredAt] FROM [service].[Instances]
-                WHERE [ServiceId] = @service AND [SourceScopeId] = @source AND [ExternalInstanceIdBytes] = @key
+                WHERE [ServiceId] = @service AND [ExternalInstanceIdBytes] = @key
                 ORDER BY [RetiredAt] ASC
                 """;
             Add(find, "@service", DbType.Guid, service.ServiceId);
-            Add(find, "@source", DbType.Guid, sourceId);
             Add(find, "@key", DbType.Binary, key, 512);
             await using DbDataReader reader = await find.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
@@ -112,14 +111,13 @@ public static class ServiceInstanceResolver
                 RETURN;
             END
 
-            INSERT INTO [service].[Instances] ([Id], [ServiceId], [SourceScopeId], [ExternalInstanceId], [CreatedAt], [UpdatedAt])
-            VALUES (@id, @service, @source, @external, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'));
+            INSERT INTO [service].[Instances] ([Id], [ServiceId], [ExternalInstanceId], [CreatedAt], [UpdatedAt])
+            VALUES (@id, @service, @external, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'));
             SELECT @total + 1;
             """;
         Guid id = Guid.CreateVersion7();
         Add(insert, "@id", DbType.Guid, id);
         Add(insert, "@service", DbType.Guid, service.ServiceId);
-        Add(insert, "@source", DbType.Guid, sourceId);
         Add(insert, "@external", DbType.String, externalId!, 256);
         Add(insert, "@serviceLimit", DbType.Int32, limits.PerService);
         Add(insert, "@totalLimit", DbType.Int32, limits.Total);

@@ -10,27 +10,22 @@ namespace Vigiloom.Web.Tests;
 public sealed class RemoteReceptionTests(TestContext context)
 {
     [TestMethod]
-    public async Task OverviewAndRejectionsUseObservationService()
+    public async Task RejectionsUseObservationService()
     {
-        Guid id = Guid.CreateVersion7();
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        using HttpClient http = new(new Handler(id, now)) { BaseAddress = new Uri("http://observability/") };
+        using HttpClient http = new(new Handler(now)) { BaseAddress = new Uri("http://observability/") };
         ReceptionManagement client = new(http);
-        IReadOnlyList<SourceReceptionSummary> sources = await client.ListAsync(2, context.CancellationToken);
-        Assert.AreEqual(id, sources.Single().SourceId);
-        Assert.AreEqual(now, sources[0].LastLogAt);
         IReadOnlyList<ReceptionRejectionCount> rejected = await client.RejectionsAsync(context.CancellationToken);
         Assert.AreEqual(7L, rejected.Single().Count);
     }
 
-    private sealed class Handler(Guid id, DateTimeOffset now) : HttpMessageHandler
+    private sealed class Handler(DateTimeOffset now) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             object body = request.RequestUri!.PathAndQuery switch
             {
-                "/internal/v1/reception?page=2" => new[] { new SourceReceptionSummary(id, "Source", null, now, null, null) },
-                "/internal/v1/reception/rejections" => new[] { new ReceptionRejectionCount(1, 7, now, now, null, null, null) },
+                "/internal/v1/reception/rejections" => new[] { new ReceptionRejectionCount(1, 7, now, now, null) },
                 _ => throw new InvalidOperationException("Unexpected reception path.")
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) });

@@ -9,7 +9,7 @@ namespace Vigiloom.Observability.Application.Telemetry;
 /// <summary>A count for an authenticated source and a service authorized in the same transaction.</summary>
 public readonly record struct TraceSource(Guid SourceId, Guid ServiceId, int Count);
 
-/// <summary>Atomically admits trace spans against separate central and per-service-source budgets.</summary>
+/// <summary>Atomically admits trace spans against separate central and per-application budgets.</summary>
 public sealed class TraceAdmission
 {
     private readonly DbConnection connection;

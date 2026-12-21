@@ -10,9 +10,9 @@ using Vigiloom.Observability.Persistence;
 namespace Vigiloom.Observability.Application.Health;
 
 internal sealed record HealthLease(Guid TargetId, Guid Owner, long Generation);
-internal sealed record HealthWork(HealthLease Lease, Guid SourceId, Guid ServiceId, Guid? InstanceId, string Endpoint,
+internal sealed record HealthWork(HealthLease Lease, Guid ServiceId, Guid? InstanceId, string Endpoint,
     int IntervalSeconds, int TimeoutSeconds, int FailureThreshold, int RecoveryThreshold,
-    byte[] SourceVersion, byte[] ServiceVersion, byte[]? InstanceVersion, byte[] TargetVersion);
+     byte[] ServiceVersion, byte[]? InstanceVersion, byte[] TargetVersion);
 internal sealed record HealthNetworkSnapshot(Guid Id, long Generation, byte[] Version, IReadOnlyList<string> Networks, long TransportGeneration = 0);
 
 /// <summary>Claims bounded work and fences result writes against current authorization and settings.</summary>
@@ -82,8 +82,6 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (target is null) return null;
         Domain.MonitoredService? service = await db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.Id == target.ServiceId && x.RevokedAt == null, token);
         if (service is null) return null;
-        Domain.ServiceSource? source = await db.Sources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == service.SourceId && x.RevokedAt == null, token);
-        if (source is null) return null;
         byte[]? instanceVersion = null;
         if (target.InstanceId is { } id)
         {
@@ -91,9 +89,9 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             if (instance is null) return null;
             instanceVersion = instance.Version;
         }
-        return new(lease, source.Id, target.ServiceId, target.InstanceId, target.Endpoint, target.IntervalSeconds,
+        return new(lease, target.ServiceId, target.InstanceId, target.Endpoint, target.IntervalSeconds,
             target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold,
-            source.Version, service.Version, instanceVersion, target.Version);
+            service.Version, instanceVersion, target.Version);
     }
 
     internal async Task DeferAsync(HealthLease lease, int seconds, CancellationToken token)
@@ -155,10 +153,9 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (transitionSinks is not null)
         {
             Domain.MonitoredService service = db.Services.Local.Single(x => x.Id == identity.ServiceId);
-            Domain.ServiceSource source = db.Sources.Local.Single(x => x.Id == service.SourceId);
             schedule.AdvanceGeneration();
             HealthTransition transition = new(targetId, identity.ServiceId, identity.InstanceId, schedule.Generation,
-                source.IsSelf && identity.InstanceId is not null && reason == 8 ? ServiceHealthState.Unhealthy : ServiceHealthState.Unknown,
+                service.IsSelf && identity.InstanceId is not null && reason == 8 ? ServiceHealthState.Unhealthy : ServiceHealthState.Unknown,
                 expired, service.DisplayName, service.Environment, schedule.LastTransitionGeneration);
             foreach (IHealthTransitionSink? sink in transitionSinks)
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
@@ -174,10 +171,8 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (await HealthTargetAdministration.LockServiceAsync(db, work.ServiceId, work.InstanceId, true, token) != HealthTargetStatus.Saved) return false;
-        Domain.ServiceSource? source = db.Sources.Local.SingleOrDefault(x => x.Id == work.SourceId);
         Domain.MonitoredService? service = db.Services.Local.SingleOrDefault(x => x.Id == work.ServiceId);
-        if (source is null || service is null || service.SourceId != work.SourceId ||
-            !source.Version.AsSpan().SequenceEqual(work.SourceVersion) || !service.Version.AsSpan().SequenceEqual(work.ServiceVersion)) return false;
+        if (service is null || !service.Version.AsSpan().SequenceEqual(work.ServiceVersion)) return false;
         if (work.InstanceId is { } instanceId)
         {
             Domain.ServiceInstance? instance = db.Instances.Local.SingleOrDefault(x => x.Id == instanceId);
@@ -207,9 +202,9 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             .OrderByDescending(x => x.ObservedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
         if (latest is null)
             db.HealthObservations.Add(new HealthObservation(lease.TargetId, lease.Generation, network.Generation,
-                work.SourceVersion, work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
+                work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
         else
-            latest.Update(lease.Generation, network.Generation, work.SourceVersion, work.ServiceVersion, work.InstanceVersion,
+            latest.Update(lease.Generation, network.Generation, work.ServiceVersion, work.InstanceVersion,
                 work.TargetVersion, network.Version, kind, observedAt, receivedAt);
         await db.SaveChangesAsync(token);
         int completed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {work.IntervalSeconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", token);
@@ -218,7 +213,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         return true;
     }
 
-    internal async Task<bool> CommitPushAsync(Guid targetId, AuthenticatedSource authenticated, Guid reportId,
+    internal async Task<bool> CommitPushAsync(Guid targetId, Guid? reportKeyId, Guid reportId,
         DateTimeOffset observedAt, HealthObservationKind kind, CancellationToken token, DependencyCheck[]? dependencies = null)
     {
         if (targetId.Version != 7 || reportId.Version != 7 || observedAt.Offset != TimeSpan.Zero ||
@@ -230,8 +225,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (await HealthTargetAdministration.LockServiceAsync(db, identity.ServiceId, identity.InstanceId, true, token) != HealthTargetStatus.Saved) return false;
         Domain.MonitoredService service = db.Services.Local.Single(x => x.Id == identity.ServiceId);
-        Domain.ServiceSource? source = db.Sources.Local.Single(x => x.Id == service.SourceId);
-        if (source.Id != authenticated.SourceId || !source.Version.AsSpan().SequenceEqual(authenticated.Version)) return false;
+        if (service.IsSelf ? reportKeyId is not null : reportKeyId is null || service.ReportKeyId != reportKeyId) return false;
         HealthTarget? target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {targetId}").SingleOrDefaultAsync(token);
         if (target is null || !target.Enabled || target.Mode != HealthCollectionMode.Push) return false;
         HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {targetId}").SingleOrDefaultAsync(token);
@@ -244,11 +238,11 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (intervalStart is null || observedAt < intervalStart || observedAt > now || observedAt <= schedule.LastEvaluatedAt) return false;
         schedule.AdvanceGeneration();
         HealthLease lease = new(targetId, Guid.Empty, schedule.Generation);
-        HealthWork? work = new(lease, source.Id, service.Id, identity.InstanceId, "", target.IntervalSeconds,
-            target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold, source.Version, service.Version, instanceVersion, target.Version);
+        HealthWork? work = new(lease, service.Id, identity.InstanceId, "", target.IntervalSeconds,
+            target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold, service.Version, instanceVersion, target.Version);
         byte previousState = schedule.State;
         if (!await ApplyEvaluationAsync(db, schedule, work, null, kind, observedAt, now, token)) return false;
-        if (source.IsSelf)
+        if (service.IsSelf)
             schedule.DependenciesJson = dependencies is { Length: > 0 } ? JsonSerializer.Serialize(dependencies) : null;
         if (transitionSinks is not null && previousState != schedule.State)
         {
@@ -258,7 +252,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             schedule.LastTransitionGeneration = schedule.Generation;
         }
-        db.HealthObservations.Add(new HealthObservation(targetId, schedule.Generation, null, source.Version,
+        db.HealthObservations.Add(new HealthObservation(targetId, schedule.Generation, null,
             service.Version, instanceVersion, target.Version, null, kind, observedAt, now, reportId));
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
@@ -273,7 +267,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             (HealthStreak)schedule.Streak, schedule.StreakCount, schedule.StreakAt, schedule.LastEvaluatedAt);
         List<(byte State, byte Reason, DateTimeOffset At)> transitions = new(3);
         if (previous.LastObservationAt is { } last &&
-            (!SameVersion(schedule.SourceVersion, work.SourceVersion) || !SameVersion(schedule.ServiceVersion, work.ServiceVersion) ||
+            (!SameVersion(schedule.ServiceVersion, work.ServiceVersion) ||
              !SameVersion(schedule.InstanceVersion, work.InstanceVersion) || !SameVersion(schedule.TargetVersion, work.TargetVersion)))
             throw new InvalidOperationException("Health evidence was not invalidated when its authorization or target changed.");
         if (network is not null && previous.LastObservationAt is { } prior && !SameVersion(schedule.NetworkVersion, network.Version))
@@ -311,7 +305,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         }
         HealthEvaluationState state = expiry.State;
         schedule.SetEvaluation((byte)state.State, state.EvidenceAt, (byte)state.Streak, state.StreakCount, state.StreakAt, state.LastObservationAt);
-        schedule.SetVersions(work.SourceVersion, work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network?.Version);
+        schedule.SetVersions(work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network?.Version);
         return true;
     }
 

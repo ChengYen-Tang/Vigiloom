@@ -17,7 +17,6 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Proto.Collector.Logs.V1;
@@ -73,17 +72,7 @@ public sealed class CollectorInteropTests(TestContext context)
                 {
                     web.UseUrls("http://127.0.0.1:0");
                     web.UseSetting("ConnectionStrings:Resources", resourceDb.ConnectionString);
-                    web.UseSetting("Services:Observability:Url", "http://127.0.0.1:1");
-                    web.ConfigureTestServices(services =>
-                    {
-                        RemoveWorkers(services);
-                        services.AddHttpClient("ObservationSourceVerifier").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-                        {
-                            ServerCertificateCustomValidationCallback = (_, peer, _, errors) => peer is not null &&
-                                (errors & (SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateNotAvailable)) == 0 &&
-                                peer.RawData.AsSpan().SequenceEqual(certificate.RawData)
-                        });
-                    });
+                    web.ConfigureTestServices(RemoveWorkers);
                 });
                 resources.UseKestrel(0);
                 using HttpClient resourceClient = resources.CreateClient();
@@ -123,23 +112,13 @@ public sealed class CollectorInteropTests(TestContext context)
                 await using (LogAdmissionDbContext db = await observation.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await MigrateSchedulingAsync(observationDb.ConnectionString, token);
                 string address = observation.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(x => x.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
-                resources.Services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] = $"https://localhost:{new Uri(address).Port}";
-                // The source verifier uses the real observation host; test-local TLS is pinned to this certificate.
                 // Register approved identities directly so Collector delivery tests do not depend on approval UI.
-                SourceCreated sourceA, sourceB, monitor;
-                await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
+                foreach ((string service, string environment) in new[] { ("orders", "prod"), ("billing", "prod") })
                 {
-                    SourceAdministration sources = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
-                    sourceA = await sources.CreateAsync("source A", Guid.CreateVersion7(), token);
-                    sourceB = await sources.CreateAsync("source B", Guid.CreateVersion7(), token);
-                    monitor = await sources.CreateAsync("collector monitor", Guid.CreateVersion7(), token);
-                }
-                foreach ((SourceCreated source, string service, string environment) in new[] { (sourceA, "orders", "prod"), (sourceB, "billing", "prod"), (monitor, "vigiloom-collector", "monitoring") })
-                {
-                    ApplicationService approved = new(source.SourceId, service, environment, service, "", DateTimeOffset.UtcNow);
+                    ApplicationService approved = new(false, service, environment, service, "", DateTimeOffset.UtcNow);
                     await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token)) { db.ApplicationServices.Add(approved); await db.SaveChangesAsync(token); }
                     await using (ServiceObservabilityDbContext db = await observations.CreateDbContextAsync(token))
-                    { db.Services.Add(MonitoredService.FromResource(approved.Id, source.SourceId, service, environment, service, approved.ApprovedAt)); await db.SaveChangesAsync(token); }
+                    { db.Services.Add(MonitoredService.FromResource(approved.Id, false, service, environment, service, approved.ApprovedAt)); await db.SaveChangesAsync(token); }
                 }
                 string ingressA = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                 string ingressB = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -153,7 +132,6 @@ public sealed class CollectorInteropTests(TestContext context)
                     "--mount", $"type=bind,src={config},dst=/etc/collector.yaml,readonly",
                     "-p", "127.0.0.1::4318", "-p", "127.0.0.1::4328", "-p", "127.0.0.1::4327",
                     "-e", $"VIGILOOM_INGRESS_A_TOKEN={ingressA}", "-e", $"VIGILOOM_INGRESS_B_TOKEN={ingressB}",
-                    "-e", $"VIGILOOM_COLLECTOR_METRICS_ENDPOINT=https://host.docker.internal:{port}/api/v1/otlp/v1/metrics",
                     "-e", $"VIGILOOM_OTLP_ENDPOINT=https://host.docker.internal:{port}/api/v1/otlp",
                     "otel/opentelemetry-collector-contrib:0.164.0", "--config=/etc/collector.yaml"]);
                 int aPort = Port(await DockerAsync(token, "port", name, "4318/tcp"));
@@ -204,11 +182,11 @@ public sealed class CollectorInteropTests(TestContext context)
                             line.Contains("\"dropped_log_records\": 1}", StringComparison.Ordinal));
                         if (!sourceARejected) { await Task.Delay(250, token); continue; }
                         await using ResourcesDbContext candidates = await resourceContexts.CreateDbContextAsync(token);
-                        Assert.IsFalse(await candidates.ApplicationCandidates.AnyAsync(x => x.SourceId == sourceA.SourceId && x.ServiceKey == "unknown", token));
+                        Assert.IsFalse(await candidates.ApplicationCandidates.AnyAsync(x => x.ServiceKey == "unknown", token));
                         await using ServiceObservabilityDbContext observationDbContext = await observations.CreateDbContextAsync(token);
-                        Guid billingId = await observationDbContext.Services.Where(x => x.SourceId == sourceB.SourceId && x.ServiceKey == "billing")
+                        Guid billingId = await observationDbContext.Services.Where(x => x.ServiceKey == "billing")
                             .Select(x => x.Id).SingleAsync(token);
-                        var saved = await db.LogRecords.Select(x => new { x.ServiceId, x.RecordPayload }).ToArrayAsync(token);
+                        OperationsHost::Vigiloom.Operations.Domain.Logs.LogRecord[] saved = await db.LogRecords.AsNoTracking().ToArrayAsync(token);
                         Assert.HasCount(2, saved);
                         Assert.IsTrue(saved.All(x => x.ServiceId == billingId));
                         Assert.AreSequenceEqual(new[] { "collector-http", "collector-grpc" },

@@ -65,7 +65,7 @@ public sealed class RemoteDeviceManagementTests
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
                 await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
                 Guid existingSourceId = Guid.CreateVersion7();
-                ApplicationCandidate candidate = new(existingSourceId, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
+                ApplicationCandidate candidate = new(false, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
                 ApplicationService application = new(candidate, DateTimeOffset.UtcNow);
                 await using (ResourcesDbContext db = new(options)) { db.ApplicationServices.Add(application); await db.SaveChangesAsync(token); }
                 ClaimsPrincipal circuitPrincipal = new(new ClaimsIdentity());
@@ -80,8 +80,6 @@ public sealed class RemoteDeviceManagementTests
                     builder.UseSetting("Work:ObservabilityQueue", observabilityQueue);
                     builder.ConfigureTestServices(services =>
                     {
-                        services.RemoveAll<IApplicationSourceVerifier>();
-                        services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
                     });
                 });
                 using WebApplicationFactory<Program> webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -222,10 +220,6 @@ public sealed class RemoteDeviceManagementTests
 
     }
 
-    private sealed class ActiveSources : IApplicationSourceVerifier
-    {
-        public Task<ApplicationSourceStatus> GetAsync(Guid sourceId, CancellationToken token) => Task.FromResult(new ApplicationSourceStatus(true, "Receiver"));
-    }
 
     private static async Task CleanupWorkAsync(string connectionString, string address)
     {

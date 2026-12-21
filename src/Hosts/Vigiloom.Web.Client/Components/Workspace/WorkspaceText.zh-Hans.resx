@@ -150,9 +150,6 @@
   <data xml:space="preserve" name="收集已停止">
     <value>收集已停止</value>
   </data>
-  <data xml:space="preserve" name="來源已撤銷">
-    <value>来源已撤销</value>
-  </data>
   <data xml:space="preserve" name="健康檢查已停用">
     <value>健康检查已停用</value>
   </data>

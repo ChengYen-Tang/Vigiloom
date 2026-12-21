@@ -6,19 +6,19 @@ using Microsoft.Extensions.Options;
 
 namespace Vigiloom.Gateway.Authentication;
 
-internal sealed class SourceAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger,
+internal sealed class ReportAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger,
     UrlEncoder encoder, IHttpClientFactory clients) : RemoteBearerAuthentication(options, logger, encoder, clients)
 {
-    public const string SchemeName = "GatewaySource";
+    public const string SchemeName = "GatewayReportKey";
     protected override string ClientName => SchemeName;
-    protected override string IdentityPath => "internal/telemetry/source/identity";
+    protected override string IdentityPath => "internal/telemetry/report-key/identity";
     protected override bool VerifyRejectedRequests => true;
 
     protected override async Task<Claim[]?> ReadIdentityAsync(HttpResponseMessage response, CancellationToken token)
     {
-        SourceIdentity? source = await response.Content.ReadFromJsonAsync<SourceIdentity>(cancellationToken: token);
-        return source is null || source.SourceId == Guid.Empty ? null : [new(ClaimTypes.NameIdentifier, source.SourceId.ToString("D"))];
+        ReportIdentity? identity = await response.Content.ReadFromJsonAsync<ReportIdentity>(cancellationToken: token);
+        return identity is null || identity.KeyId == Guid.Empty ? null : [new(ClaimTypes.NameIdentifier, identity.KeyId.ToString("D"))];
     }
 
-    private sealed record SourceIdentity(Guid SourceId);
+    private sealed record ReportIdentity(Guid KeyId);
 }

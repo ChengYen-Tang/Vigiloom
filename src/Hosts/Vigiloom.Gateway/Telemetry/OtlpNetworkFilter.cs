@@ -46,7 +46,7 @@ internal sealed class OtlpNetworkFilter(IHttpClientFactory clients, TimeProvider
         try
         {
             if (Fresh() is { } cached) return cached;
-            using HttpClient client = clients.CreateClient(SourceAuthentication.SchemeName);
+            using HttpClient client = clients.CreateClient(ReportAuthentication.SchemeName);
             client.Timeout = TimeSpan.FromSeconds(3);
             long started = clock.GetTimestamp();
             OtlpNetworks? policy = await client.GetFromJsonAsync<OtlpNetworks>(OtlpNetworks.Path, token);

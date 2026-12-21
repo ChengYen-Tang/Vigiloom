@@ -7,7 +7,7 @@ using Vigiloom.Resources.Persistence;
 namespace Vigiloom.Resources.Application;
 
 /// <summary>Registers known platform services through the trusted internal endpoint.</summary>
-public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext> contexts, IApplicationSourceVerifier sources, ResourceWork outbox)
+public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext> contexts, ResourceWork outbox)
 {
     internal const string GroupName = "Self";
 
@@ -20,17 +20,17 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
 
     public async Task<Guid?> RegisterAsync(ApplicationObservation observation, CancellationToken token)
     {
-        if (!KnownServices.Contains(observation.ServiceKey) || !(await sources.GetAsync(observation.SourceId, token)).Active)
+        if (!KnownServices.Contains(observation.ServiceKey))
             return null;
 
-        ApplicationCandidate proposed = new(observation.SourceId, observation.ServiceKey, observation.Environment,
+        ApplicationCandidate proposed = new(true, observation.ServiceKey, observation.Environment,
             observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UnixEpoch);
         byte[] namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         // Routine heartbeats need no global discovery lock if registration is already complete.
-        IQueryable<ApplicationService> services = db.ApplicationServices.Where(s => s.SourceId == proposed.SourceId &&
+        IQueryable<ApplicationService> services = db.ApplicationServices.Where(s => s.IsSelf &&
             s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment);
-        IQueryable<ApplicationCandidate> candidates = db.ApplicationCandidates.Where(c => c.SourceId == proposed.SourceId &&
+        IQueryable<ApplicationCandidate> candidates = db.ApplicationCandidates.Where(c => c.IsSelf &&
             c.ServiceNamespaceBytes == namespaceBytes && c.ServiceKey == proposed.ServiceKey && c.Environment == proposed.Environment);
         Guid? registered = await (from active in services
                                  join membership in db.ServiceGroups on active.Id equals membership.ServiceId
@@ -48,7 +48,7 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
         bool created = service is null;
         if (created)
         {
-            service = new ApplicationService(proposed.SourceId, proposed.ServiceKey, proposed.Environment, proposed.DisplayName, proposed.ServiceNamespace, now);
+            service = new ApplicationService(true, proposed.ServiceKey, proposed.Environment, proposed.DisplayName, proposed.ServiceNamespace, now);
             db.ApplicationServices.Add(service);
         }
         Group? group = await db.Groups.SingleOrDefaultAsync(g => g.Name == GroupName, token);
@@ -65,7 +65,7 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
         if (created)
         {
 
-            await outbox.PublishAsync(db, new ApplicationApproved(service!.Id, service.SourceId, service.ServiceKey, service.Environment,
+            await outbox.PublishAsync(db, new ApplicationApproved(service!.Id, true, service.ServiceKey, service.Environment,
                 service.DisplayName, service.ServiceNamespace, service.ApprovedAt, service.Version), token);
             await db.Database.CurrentTransaction!.CommitAsync(token);
         }

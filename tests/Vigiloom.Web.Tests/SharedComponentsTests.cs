@@ -48,17 +48,16 @@ public sealed class SharedComponentsTests
     [TestMethod]
     public void FullApplicationPageKeepsInactiveServicesOutOfAttentionCounts()
     {
-        PublicHealthOverview healthy = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false);
+        PublicHealthOverview healthy = new(new(ServiceHealthState.Healthy, 1, 0), null, false);
         WorkspaceSection counts = WorkspaceOverviewReader.SummarizeApplications([
             healthy,
             healthy with { CollectionStopped = true },
-            healthy with { SourceRevoked = true },
-            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Disabled), null, false, false),
-            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false),
-            new(new(ServiceHealthState.Degraded, 2, 0), null, false, false),
-            new(new(ServiceHealthState.Unhealthy, 1, 0), null, false, false)
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Disabled), null, false),
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false),
+            new(new(ServiceHealthState.Degraded, 2, 0), null, false),
+            new(new(ServiceHealthState.Unhealthy, 1, 0), null, false)
         ]);
-        Assert.AreEqual(7, counts.Total);
+        Assert.AreEqual(6, counts.Total);
         Assert.AreEqual(1, counts.Healthy);
         Assert.AreEqual(2, counts.Affected);
         Assert.AreEqual(3, counts.Attention);

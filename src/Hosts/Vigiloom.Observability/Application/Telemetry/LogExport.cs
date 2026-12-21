@@ -28,10 +28,10 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         public int Stored { get; set; }
     }
 
-    internal async Task<ExportResult> WriteAsync(Guid? trustedSource, ExportLogsServiceRequest request, CancellationToken token, byte[]? version = null)
+    internal async Task<ExportResult> WriteAsync(bool isSelf, ExportLogsServiceRequest request, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (trustedSource is { Version: not 7 } || request.CalculateSize() > MaximumRequestBytes ||
+        if (request.CalculateSize() > MaximumRequestBytes ||
             request.ResourceLogs.Sum(x => (long)x.ScopeLogs.Count) > MaximumGroups ||
             request.ResourceLogs.Sum(x => x.ScopeLogs.Sum(y => (long)y.LogRecords.Count)) > MaximumRecords)
             return new(ExportStatus.Invalid, 0);
@@ -52,15 +52,14 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        if (trustedSource is Guid sourceId &&
-            await BatchAuthorization.ObserveAsync(candidates, sourceId, version, keys, token) is { } failure)
+        if (isSelf &&
+            await BatchAuthorization.ObserveAsync(candidates, keys, token) is { } failure)
             return failure;
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, trustedSource, keys, token, version, diagnostics?.Options);
-        if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, isSelf, keys, token, diagnostics?.Options);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
 
@@ -81,8 +80,8 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }
-            if (!sources.TryGetValue(binding.SourceId, out SourceLogs? logs))
-                sources.Add(binding.SourceId, logs = new());
+            if (!sources.TryGetValue(binding.ServiceId, out SourceLogs? logs))
+                sources.Add(binding.ServiceId, logs = new());
             logs.Accepted += group.Scope.LogRecords.Count;
             (IReadOnlyList<ApplicationLogItem> items, ScopeLogs? recent) =
                 LogRetention.Split(group.Scope, received, diagnostics is not null);

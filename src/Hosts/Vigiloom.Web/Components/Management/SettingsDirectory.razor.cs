@@ -103,7 +103,6 @@ public partial class SettingsDirectory
             (T("群組與成員", "群组与成员", "Groups and members"), "/groups"),
             (DeviceList.ArchiveTitle, "/devices/archived")]),
         new("account", T("帳號與接入", "账号与接入", "Accounts and access"), [
-            (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),
-            (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector")])
+            (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage")]),
     ];
 }

@@ -23,12 +23,12 @@ public sealed class OtlpHttpReceiverTests
         DefaultHttpContext context = Context(sourceId);
         bool called = false;
         IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
-            (AuthenticatedSource? actual, ExportLogsServiceRequest _, CancellationToken _) =>
+            (bool actual, ExportLogsServiceRequest _, CancellationToken _) =>
             {
                 called = true;
-                Assert.AreEqual(sourceId, actual?.SourceId);
+                Assert.IsTrue(actual);
                 return Task.FromResult(new ExportResult(ExportStatus.Retry, 0, TimeSpan.FromSeconds(2)));
-            }, _ => new ExportLogsServiceResponse(), CancellationToken.None, internalSource: new(sourceId, new byte[8]));
+            }, _ => new ExportLogsServiceResponse(), CancellationToken.None, isSelf: true);
         await result.ExecuteAsync(context);
         Assert.IsTrue(called);
         Assert.AreEqual(503, context.Response.StatusCode);
@@ -67,9 +67,9 @@ public sealed class OtlpHttpReceiverTests
         context.Request.Body = new MemoryStream(request.ToByteArray());
         bool seen = false;
         IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
-            (AuthenticatedSource? source, ExportLogsServiceRequest actual, CancellationToken _) =>
+            (bool source, ExportLogsServiceRequest actual, CancellationToken _) =>
             {
-                Assert.IsNull(source);
+                Assert.IsFalse(source);
                 seen = actual.ResourceLogs[0].Resource.Attributes[0].Value.StringValue == "payments";
                 return Task.FromResult(new ExportResult(ExportStatus.Complete, 0));
             }, _ => new ExportLogsServiceResponse(), TestContext.CancellationToken);

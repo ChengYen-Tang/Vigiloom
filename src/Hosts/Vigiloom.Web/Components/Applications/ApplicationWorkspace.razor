@@ -41,8 +41,8 @@
             <div class="actions">
                 <span class="badge @status.Tone">@status.Text</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-                    <a class="button @(status.SourceRevoked ? "primary" : "")" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
-                    <a class="button @(status.SourceRevoked ? "" : "primary")" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯健康檢查", "编辑健康检查", "Edit health checks")</a>
+                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("monitoring", true)">@T("健康與遙測", "健康与遥测", "Health & telemetry")</a>
+                    <a class="button primary" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯健康檢查", "编辑健康检查", "Edit health checks")</a>
                     <a class="button" href="@PublicationLink">@T("公開設定", "公开设置", "Publication settings")</a>
                 </AuthorizeView>
             </div>
@@ -214,9 +214,9 @@
         <RelatedEvents Title="@data.Detail.Name" Scope="@scope" Path="@RelatedLink" Close="@Link(Active, Number)"
                        Group="Group" Service="Id" From="data.From" Until="data.Until" />
     }
-    else if (!IsDialogBackground && data is not null && Sources)
+    else if (!IsDialogBackground && data is not null && Monitoring)
     {
-        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationSources Workspace="data" Close="@Link(Active, Number)" /></AuthorizeView>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationMonitoring Workspace="data" Close="@Link(Active, Number)" /></AuthorizeView>
     }
     else if (!IsDialogBackground && data is not null && Edit)
     {
@@ -238,7 +238,7 @@
     [SupplyParameterFromQuery(Name = "checks")] private bool ShowChecks { get; set; }
     [SupplyParameterFromQuery] private bool Related { get; set; }
     private string RelatedLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active, Number), "related", "true");
-    [SupplyParameterFromQuery] private bool Sources { get; set; }
+    [SupplyParameterFromQuery] private bool Monitoring { get; set; }
     [SupplyParameterFromQuery] private Guid? EvidenceInstance { get; set; }
     [SupplyParameterFromQuery] private string? TraceId { get; set; }
     [SupplyParameterFromQuery] private int? Choices { get; set; }

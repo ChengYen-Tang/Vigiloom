@@ -35,9 +35,9 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         MetricRollupWindow? window = await db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart <= cutoff)
             .OrderByDescending(x => x.WindowStart).FirstOrDefaultAsync(token);
         if (window is null) return Unavailable("NoData");
-        var service = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => new { x.SourceId, x.MetricRetainedAfter }).SingleOrDefaultAsync(token);
+        SeriesOwner? service = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => new SeriesOwner(x.MetricSeriesScope, x.MetricRetainedAfter)).SingleOrDefaultAsync(token);
         if (service is null || service.MetricRetainedAfter > window.WindowStart) return Unavailable("Incomplete");
-        Guid sourceId = service.SourceId;
+        Guid sourceId = service.MetricSeriesScope;
         IAsyncEnumerable<MetricRollupSeries> series;
         if (!window.RawPruned)
         {
@@ -184,4 +184,6 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
     }
 
     private static ServiceHttpMetrics Unavailable(string state) => new(state, null, null, null, null, null);
+
+    private sealed record SeriesOwner(Guid MetricSeriesScope, DateTimeOffset? MetricRetainedAfter);
 }

@@ -14,7 +14,7 @@ namespace Vigiloom.Resources.DeploymentLinks;
 /// <summary>Manages resource-owned deployment links using instance information from observability.</summary>
 internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeploymentLinksDbContext> links,
     IDbContextFactory<ResourcesDbContext> resources, HttpClient observability,
-    IApplicationSourceVerifier sources, EventAuditWriter audit)
+    EventAuditWriter audit)
 {
     public async Task<DeploymentLinkPage?> ListAsync(Guid serviceId, int page, CancellationToken token)
     {
@@ -34,7 +34,6 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         response.EnsureSuccessStatusCode();
         Dictionary<Guid, ServiceInstanceSummary>? instances = (await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token)
             ?? throw new InvalidOperationException("Instance details are unavailable.")).ToDictionary(x => x.Id);
-        Contracts.Resources.ApplicationSourceStatus? source = await sources.GetAsync(service.SourceId, token);
         List<DeploymentLinkView> visible = new(shown.Length);
         foreach (DeploymentLink link in shown)
         {
@@ -42,7 +41,7 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
                 continue;
             visible.Add(new(link.Id, device.Id, device.Name, instance.Id, instance.ExternalInstanceId, link.Evidence,
                 link.StartedAt, Convert.ToBase64String(link.Version), device.IsArchived, instance.RetiredAt != null,
-                !source.Active, service.RevokedAt != null));
+                service.RevokedAt != null));
         }
         return new(visible, rows.Length > 50 && page < 1000);
     }
@@ -55,7 +54,7 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         await using ResourcesDbContext resourcesDb = await resources.CreateDbContextAsync(token);
         ApplicationService? service = await resourcesDb.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == serviceId, token);
         if (service is null) return new(DeploymentLinkMutationStatus.NotFound);
-        if (service.RevokedAt != null || !(await sources.GetAsync(service.SourceId, token)).Active) return new(DeploymentLinkMutationStatus.Conflict);
+        if (service.RevokedAt != null) return new(DeploymentLinkMutationStatus.Conflict);
         await using ResourceDeploymentLinksDbContext db = await links.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         resourcesDb.Database.SetDbConnection(db.Database.GetDbConnection());

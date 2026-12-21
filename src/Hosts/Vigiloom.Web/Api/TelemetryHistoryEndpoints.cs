@@ -8,15 +8,6 @@ internal static class TelemetryHistoryEndpoints
 {
     internal static void MapTelemetryHistoryEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/v1/service-reception/collector-observations/{serviceId:guid}", async (Guid serviceId,
-            CollectorManagement observations, CancellationToken token, int page = 1) =>
-        {
-            if (page is < 1 or > 2_000) return Results.BadRequest();
-            CollectorObservationPage? result = await observations.ObservationsAsync(serviceId, page, token);
-            return result is null ? Results.NotFound() : Results.Ok(result);
-        }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")
-            .Produces<CollectorObservationPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429)
-            .WithSummary("Inspect recent uptime reports for a selected monitoring service");
         app.MapGet("/api/v1/service-reception/collector-template", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -35,12 +26,5 @@ internal static class TelemetryHistoryEndpoints
         }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .Produces<byte[]>(StatusCodes.Status200OK, contentType: "text/plain").ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
             .WithSummary("Download the application SDK configuration example");
-        app.MapGet("/api/v1/service-reception", async (ReceptionManagement overview, CancellationToken token, int page = 1) =>
-        {
-            if (page is < 1 or > 200) return Results.BadRequest();
-            return Results.Ok(await overview.ListAsync(page, token));
-        }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")
-            .Produces<IReadOnlyList<SourceReceptionSummary>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
-            .WithSummary("Inspect the latest persisted telemetry for each source");
     }
 }

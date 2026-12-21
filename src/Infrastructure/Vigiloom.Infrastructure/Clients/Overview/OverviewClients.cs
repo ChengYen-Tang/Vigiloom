@@ -8,7 +8,6 @@ public static class OverviewClients
     {
         services.AddPlatformClient<RemoteResourceNames>("Resources", 3);
         services.AddPlatformClient<PublicObservationClient>("Observability");
-        services.AddPlatformClient<SourceDirectory>("Observability");
         services.AddScoped<WorkspaceOverviewReader>();
         services.AddScoped<WorkspaceAlertHistory>();
     }

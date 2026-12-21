@@ -18,7 +18,7 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
-        HttpClient resources = clients.CreateClient("resources");
+        using HttpClient resources = clients.CreateClient("resources");
         switch (work.Kind)
         {
             case nameof(ApplicationApproved):
@@ -44,18 +44,11 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
-            .SingleOrDefaultAsync(token);
-        if (source is null)
-        {
-            if (!message.CreateSource) throw new InvalidOperationException("Application source is not yet available.");
-            db.Sources.Add(ServiceSource.FromRegistration(message.SourceId, message.DisplayName, message.ApprovedAt));
-        }
         MonitoredService? existing = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
             .SingleOrDefaultAsync(token);
         if (existing is null)
         {
-            MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.SourceId, message.ServiceKey,
+            MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.IsSelf, message.ServiceKey,
                 message.Environment, message.DisplayName, message.ApprovedAt, message.ServiceNamespace);
             // A delayed approval must not reopen collection before current resource state is checked.
             service.Revoke(message.ApprovedAt);

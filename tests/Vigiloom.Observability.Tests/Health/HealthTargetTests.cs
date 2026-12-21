@@ -43,17 +43,16 @@ public sealed class HealthTargetTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
-            MonitoredService other = new(new ServiceCandidate(source.Id, "billing", "prod", "Billing", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
+            MonitoredService other = new(new ServiceCandidate(false, "billing", "prod", "Billing", now), now);
             Guid instanceId = Guid.CreateVersion7();
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source);
+
                 db.Services.AddRange(service, other);
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{service.Id},{source.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{service.Id},{"node"},{now},{now})", token);
                 db.HealthTargets.Add(new HealthTarget(service.Id, instanceId, "https://example.test/health", 30, 5, 3, 2, now));
                 await db.SaveChangesAsync(token);
             }

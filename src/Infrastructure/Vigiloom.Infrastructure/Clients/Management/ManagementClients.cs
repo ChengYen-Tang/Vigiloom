@@ -9,7 +9,6 @@ public static class ManagementClients
     {
         services.AddPlatformClient<RemoteApplicationManagement>("Resources");
         services.AddPlatformClient<ApplicationRegistrationClient>("Resources");
-        services.AddPlatformClient<CollectorManagement>("Observability");
         services.AddPlatformClient<HealthAdmin>("Observability");
         services.AddPlatformClient<InstanceManagement>("Observability");
         services.AddPlatformClient<ReceptionManagement>("Observability");

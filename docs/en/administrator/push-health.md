@@ -10,7 +10,7 @@ The example shows a **Disabled** target. Open **Edit health checks**, select **E
 
 1. Copy the service ID from the application URL `/services/{serviceId}`. While signed in as an administrator, open `/api/v1/service-health/targets?serviceId={serviceId}` on the same Gateway in that browser. Replace the placeholder, including braces, with the actual ID.
 2. Find the enabled push target (`enabled=true`, `mode=1`) in the response. Use its `id` as `targetId`. If several targets match, check `instanceId`.
-3. Under **Platform settings → Collector and sources**, select **Reporting key** for the application's source. Generate the key, save it securely and configure the reporter to send it over HTTPS. Replacing a key invalidates the previous one for all reporters on that source. The example reports a healthy result.
+3. Open **Edit health checks** for this application and select **Reporting key**. Generate the key, save it securely and configure the reporter to send it over HTTPS. Replacing a key invalidates the previous one for all reporters for this application. The example reports a healthy result.
 
 ```http
 POST /api/v1/health-reports/{targetId} HTTP/1.1
@@ -23,7 +23,7 @@ Content-Type: application/json
 
 Use an ISO 8601 UTC timestamp such as `2026-12-01T08:15:00Z` for `observedAt`. Generate a new `reportId` for each check and reuse it when retrying the same report. Set `state` to `1` for healthy, `2` for degraded, or `3` for unhealthy.
 
-HTTP 204 means the platform accepted the report. Health status changes according to the configured failure and recovery thresholds. For HTTP 404, check that the target is enabled, the source matches, and the observation time is later than the previous check without being ahead of the platform clock.
+HTTP 204 means the platform accepted the report. Health status changes according to the configured failure and recovery thresholds. For HTTP 404, check that the target is enabled, the key belongs to the application, and the observation time is later than the previous check without being ahead of the platform clock.
 
 ---
 

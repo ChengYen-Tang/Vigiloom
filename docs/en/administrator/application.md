@@ -6,9 +6,9 @@ This example uses an Orders API. A health check tells you whether the applicatio
 
 ## Register the application
 
-1. Sign in as an administrator and open **Applications → Add application**. Keep **Create automatically** selected or choose an existing external source. Enter the identity fields below.
+1. Sign in as an administrator and open **Applications → Add application**. Enter the identity fields below.
 2. If the Observability service can reach the application, choose **Platform HTTP check**. Enter a health URL reachable from the Observability network. You can leave the URL blank to create the application and add a check later. If the application only has outbound connectivity, choose **Application push** and [configure health reports](push-health.md).
-3. Select **Add** to open the application. If the health check failed to save, select **Open application → Health & telemetry sources** to finish configuring it. To add the application to a group, open **Groups and members**, select **Edit** for the group, then open **Applications**.
+3. Select **Add** to open the application. If the health check failed to save, select **Open application → Health & telemetry** to finish configuring it. To add the application to a group, open **Groups and members**, select **Edit** for the group, then open **Applications**.
 
 | Field | Example | What to match |
 | --- | --- | --- |

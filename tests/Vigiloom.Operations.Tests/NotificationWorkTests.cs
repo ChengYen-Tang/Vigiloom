@@ -143,7 +143,7 @@ public sealed class NotificationWorkTests(TestContext context)
                 new GroupAuditRecorded(actor, Guid.CreateVersion7(), now, GroupAction.Created, 0, 0),
                 new PublicTemplateAuditRecorded(actor, Guid.CreateVersion7(), now, PublicationTemplateAction.Created, 0),
                 new PublicationSettingAudit(actor, device, now, PublicationResourceKind.Device, false, true, true, false, false),
-                new ApplicationApprovalAudit(actor, Guid.CreateVersion7(), Guid.CreateVersion7(), now),
+                new ApplicationApprovalAudit(actor, Guid.CreateVersion7(), now),
                 new ApplicationStateAudit(actor, Guid.CreateVersion7(), "stop", now),
                 new AgentRegistrationAudit(device, agent, null, "AgentEnrolled", now),
                 new AgentVersionAssignmentAudit(device, agent, actor, null, Guid.CreateVersion7(), now)

@@ -4,7 +4,6 @@
 @using Vigiloom.Contracts.Resources
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
-@inject SourceManagement Sources
 @inject ApplicationRegistrationClient Registration
 @inject HealthAdmin Health
 @inject NavigationManager Navigation
@@ -18,12 +17,6 @@
         <EditForm Model="Input" FormName="app-add" method="post" OnValidSubmit="AddAsync" class="form-grid">
             <DataAnnotationsValidator />
             <label>@T("顯示名稱", "显示名称", "Display name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
-            <label>@T("遙測來源", "遥测来源", "Telemetry source")
-                <InputSelect @bind-Value="Input.Source">
-                    <option value="">@T("自動建立來源", "自动创建来源", "Create automatically")</option>
-                    @foreach (ServiceSourceSummary source in sources.Where(item => !item.IsSelf)) { <option value="@source.Id">@source.Name</option> }
-                </InputSelect>
-            </label>
             <div class="application-identity">
                 <label>@T("服務名稱", "服务名称", "Service name")
                     <InputText @bind-Value="Input.Key" required maxlength="128" />
@@ -50,19 +43,15 @@
     [Parameter, EditorRequired] public string Close { get; set; } = "/services";
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "app-add")] private Entry Input { get; set; } = default!;
-    private IReadOnlyList<ServiceSourceSummary> sources = [];
     private string? notice;
     private Guid? saved;
 
-    protected override async Task OnParametersSetAsync()
-    {
-        Input ??= new();
-        sources = await Sources.ActiveAsync(HttpContext.RequestAborted);
-    }
+
+    protected override void OnParametersSet() => Input ??= new();
 
     private async Task AddAsync()
     {
-        if (Input.Source is { Version: not 7 } || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
         string endpoint = Input.Mode == HealthCollectionMode.Push ? "" : (Input.Endpoint?.Trim() ?? "");
         if (endpoint.Length > 0 && (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) ||
             uri is not { Scheme: "http" or "https", Host.Length: > 0, UserInfo.Length: 0, Fragment.Length: 0 }))
@@ -73,7 +62,7 @@
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
-            RegisterApplicationResult application = await Registration.RegisterAsync(new(Input.Source, Input.Key.Trim(), Input.Environment.Trim(),
+            RegisterApplicationResult application = await Registration.RegisterAsync(new(Input.Key.Trim(), Input.Environment.Trim(),
                 Input.Name.Trim(), Input.Namespace?.Trim() ?? "", actor), token);
             saved = application.ServiceId;
             if (!application.Created || endpoint.Length == 0 && Input.Mode != HealthCollectionMode.Push)
@@ -93,9 +82,7 @@
         }
         catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Conflict && saved is null)
         {
-            notice = T("請確認來源仍有效，且相同服務名稱、環境與命名空間未綁定其他來源。",
-                "请确认来源仍有效，且相同服务名称、环境与命名空间未绑定其他来源。",
-                "Check that the source is active and the same service name, environment and namespace are not bound to another source.");
+            notice = T("請確認服務名稱、環境與命名空間是否重複。", "请确认服务名称、环境与命名空间是否重复。", "Check for a duplicate service name, environment and namespace.");
         }
         catch (HttpRequestException exception)
         {
@@ -109,7 +96,6 @@
     private sealed class Entry
     {
         [Required, StringLength(128)] public string Name { get; set; } = "";
-        public Guid? Source { get; set; }
         [Required, StringLength(128)] public string Key { get; set; } = "";
         [StringLength(128)] public string? Namespace { get; set; }
         [Required, StringLength(64)] public string Environment { get; set; } = "";

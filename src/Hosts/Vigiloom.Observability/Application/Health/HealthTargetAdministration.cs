@@ -133,12 +133,9 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
     internal static async Task<HealthTargetStatus> LockServiceAsync(ServiceObservabilityDbContext db, Guid serviceId,
         Guid? instanceId, bool enabling, CancellationToken token)
     {
-        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
-        if (sourceId is null) return HealthTargetStatus.NotFound;
-        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
         Domain.MonitoredService? service = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
-        if (source is null || service is null) return HealthTargetStatus.NotFound;
-        if (enabling && (source.RevokedAt is not null || service.RevokedAt is not null)) return HealthTargetStatus.Unavailable;
+        if (service is null) return HealthTargetStatus.NotFound;
+        if (enabling && (service.RevokedAt is not null)) return HealthTargetStatus.Unavailable;
         if (instanceId is { } id)
         {
             Domain.ServiceInstance? instance = await db.Instances.FromSql($"SELECT * FROM [service].[Instances] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id} AND [ServiceId] = {serviceId}").SingleOrDefaultAsync(token);

@@ -217,13 +217,13 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsNotNull(detail?.LastLogReceivedAt);
 
                 using HttpResponseMessage added = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
-                    new RegisterApplicationRequest(null, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                    new RegisterApplicationRequest("External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
                 added.EnsureSuccessStatusCode();
                 RegisterApplicationResult? application = await added.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token);
                 Assert.IsNotNull(application);
                 await ProjectAsync(application.ServiceId);
                 using HttpResponseMessage repeat = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
-                    new RegisterApplicationRequest(null, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                    new RegisterApplicationRequest("External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
                 repeat.EnsureSuccessStatusCode();
                 Assert.AreEqual(new RegisterApplicationResult(application.ServiceId, false),
                     await repeat.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token));
@@ -276,21 +276,15 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreNotEqual("無法讀取", status);
 
                 await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
-                SourceCreated issued = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
-                    .CreateAsync("Rotation test", Guid.CreateVersion7(), webToken);
-                string rotation = $"/settings/report-key?source={issued.SourceId:D}";
-                using HttpResponseMessage denied = await webClient.GetAsync(rotation, webToken);
-                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 using HttpClient admin = PingTestSite.Client(webFactory);
                 await PingTestSite.LoginAsync(admin, "admin", webToken);
                 const string addUrl = "/services?add=true";
                 AngleSharp.Html.Dom.IHtmlDocument add = await new HtmlParser().ParseDocumentAsync(await admin.GetStringAsync(addUrl, webToken), webToken);
                 AngleSharp.Dom.IElement? addForm = add.QuerySelector("input[name='Input.Key']")?.Closest("form");
                 Assert.IsNotNull(addForm);
-                Assert.IsNotNull(addForm.QuerySelector("select[name='Input.Source']:not([required]) option[value='']"));
+                Assert.IsNull(addForm.QuerySelector("select[name='Input.Source']:not([required]) option[value='']"));
                 Dictionary<string, string> applicationFields = addForm.QuerySelectorAll("input[type=hidden][name]")
                     .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-                applicationFields["Input.Source"] = "";
                 applicationFields["Input.Name"] = "Second service";
                 applicationFields["Input.Key"] = "Second.App";
                 applicationFields["Input.Environment"] = "Production";
@@ -301,9 +295,13 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.Contains("Second service", pendingPage);
                 Assert.Contains("role=\"status\"", pendingPage);
                 await ProjectAsync(secondId);
-                string sourcesPage = await admin.GetStringAsync($"/services/{secondId:D}?sources=true", webToken);
-                Assert.Contains("relink=true", sourcesPage);
-                Assert.Contains("<dd>Second service</dd>", sourcesPage);
+                string sourcesPage = await admin.GetStringAsync($"/services/{secondId:D}?monitoring=true", webToken);
+                        Assert.DoesNotContain("relink", sourcesPage);
+                        Assert.Contains("Second service", sourcesPage);
+                        string back = $"/services/{secondId:D}?edit=true&tab=health";
+                        string rotation = $"/services/{secondId:D}/report-key?back={Uri.EscapeDataString(back)}";
+                using HttpResponseMessage denied = await webClient.GetAsync(rotation, webToken);
+                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 using HttpResponseMessage confirmation = await admin.GetAsync(rotation, webToken);
                 confirmation.EnsureSuccessStatusCode();
                 AngleSharp.Html.Dom.IHtmlDocument prompt = await new HtmlParser().ParseDocumentAsync(await confirmation.Content.ReadAsStringAsync(webToken), webToken);
@@ -320,11 +318,11 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
                 AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.IsNull(success.QuerySelector("dialog .overlay, dialog ul.list"));
-                Assert.AreEqual("/settings/collector", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+                Assert.AreEqual(back, success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrWhiteSpace(next));
-                SourceCredentials reports = scope.ServiceProvider.GetRequiredService<SourceCredentials>();
-                Assert.AreEqual(issued.SourceId, (await reports.AuthenticateVersionedAsync(next, webToken))?.SourceId);
+                ReportCredentials reports = scope.ServiceProvider.GetRequiredService<ReportCredentials>();
+                Assert.IsNotNull(await reports.AuthenticateAsync(next, webToken));
                 using HttpResponseMessage replay = await admin.PostAsync(rotation, new FormUrlEncodedContent(fields), webToken);
                 replay.EnsureSuccessStatusCode();
                 Assert.Contains("role=\"alert\"", await replay.Content.ReadAsStringAsync(webToken));
@@ -336,8 +334,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             await using (ServiceObservabilityDbContext db = await observationContexts.CreateDbContextAsync(token))
             {
-                Guid sourceId = await db.Services.Where(x => x.Id == serviceId).Select(x => x.SourceId).SingleAsync(token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{serviceId},{sourceId},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{serviceId},{"node"},{now},{now})", token);
             }
             CreateDeploymentLinkCommand createLink = new(new(device.Id, instanceId, "Verified deployment"), Guid.CreateVersion7());
             using (HttpResponseMessage created = await resourcesClient.PostAsJsonAsync($"/internal/v1/application-services/{serviceId:D}/deployments", createLink, token))
@@ -413,29 +410,9 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using ServiceObservabilityDbContext verify = await observationContexts.CreateDbContextAsync(token);
             Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
             Assert.AreEqual(33, await verify.TraceSpans.CountAsync(token));
-            SourceCreated externalSource;
-            string reportKey;
-            await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
-            {
-                SourceAdministration administration = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
-                Guid actor = Guid.CreateVersion7();
-                externalSource = await administration.CreateAsync("External", actor, token);
-                ServiceSourceSummary source = (await administration.ListAsync(1, token)).Single(x => x.Id == externalSource.SourceId);
-                reportKey = (await administration.RotateAsync(source.Id, Convert.FromBase64String(source.Version), actor, token)).Credential!;
-            }
-            ServiceObservation discovered = new("gateway-discovery", "test", "Gateway discovery");
+            ServiceObservation discovered = new("External.App", "Production", "Gateway discovery");
             using (HttpResponseMessage denied = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
-            using (HttpResponseMessage accepted = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
-                Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
-            using (HttpResponseMessage namespacedDiscovery = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = "payments" }, token))
-                Assert.AreEqual(HttpStatusCode.NoContent, namespacedDiscovery.StatusCode);
-            using (HttpResponseMessage invalidNamespace = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = new string('x', 129) }, token))
-                Assert.AreEqual(HttpStatusCode.BadRequest, invalidNamespace.StatusCode);
-            await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
-                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
-            gatewayClient.DefaultRequestHeaders.Authorization = null;
             using (HttpResponseMessage spoofed = await PostExternalMetricsAsync(gatewayClient, token, "Vigiloom.Web"))
             {
                 Assert.AreEqual(HttpStatusCode.OK, spoofed.StatusCode);
@@ -452,15 +429,34 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await namespaced.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
             }
             await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
-                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId, token));
+                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => !x.IsSelf, token));
             Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
             using HttpResponseMessage registerResponse = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
-                new RegisterApplicationRequest(externalSource.SourceId, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                new RegisterApplicationRequest("External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
             registerResponse.EnsureSuccessStatusCode();
             RegisterApplicationResult? registration = await registerResponse.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token);
             Assert.IsNotNull(registration);
             Assert.IsTrue(registration.Created);
             await ProjectAsync(registration.ServiceId);
+                async Task<string> RotateKeyAsync()
+                {
+                    await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
+                    ReportKeyAdministration administration = scope.ServiceProvider.GetRequiredService<ReportKeyAdministration>();
+                    await using ServiceObservabilityDbContext db = await observationContexts.CreateDbContextAsync(token);
+                    byte[] version = await db.Services.Where(x => x.Id == registration.ServiceId).Select(x => x.Version).SingleAsync(token);
+                    ReportKeyRotationResult result = await administration.RotateAsync(registration.ServiceId, version, Guid.CreateVersion7(), token);
+                    Assert.AreEqual(ReportKeyRotationStatus.Rotated, result.Status);
+                    return result.Credential!;
+                }
+                string reportKey = await RotateKeyAsync();
+            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
+            using (HttpResponseMessage accepted = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
+                Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
+            using (HttpResponseMessage namespacedDiscovery = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = "payments" }, token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, namespacedDiscovery.StatusCode);
+            using (HttpResponseMessage invalidNamespace = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = new string('x', 129) }, token))
+                Assert.AreEqual(HttpStatusCode.BadRequest, invalidNamespace.StatusCode);
+            gatewayClient.DefaultRequestHeaders.Authorization = null;
             using (HttpResponseMessage configured = await client.PostAsJsonAsync("/internal/v1/health-admin/targets",
                 new CreateHealthTargetCommand(new(registration.ServiceId, null,
                     new("", 30, 5, 1, 1, true, "", HealthCollectionMode.Push)), Guid.CreateVersion7()), token))
@@ -584,23 +580,10 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             }
             await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
             {
-                SourceAdministration administration = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
-                SourceCreated replacement = await administration.CreateAsync("Replacement", Guid.CreateVersion7(), token);
-                IReadOnlyList<ServiceSourceSummary> choices = await administration.ListAsync(1, token);
-                Assert.IsTrue(choices.Single(item => item.Id == externalSource.SourceId).InUse);
-                Assert.IsFalse(choices.Single(item => item.Id == replacement.SourceId).InUse);
-                string path = $"/internal/v1/application-services/{registration.ServiceId:D}";
-                ManagedServiceSummary? original = await resourcesClient.GetFromJsonAsync<ManagedServiceSummary>(path, token);
-                Assert.IsNotNull(original);
-                using HttpResponseMessage changed = await resourcesClient.PostAsJsonAsync(path + "/state",
-                    new ApplicationStateChange(original.Version, "relink", Guid.CreateVersion7(), replacement.SourceId), token);
-                changed.EnsureSuccessStatusCode();
-                Assert.AreEqual(ApplicationStateChangeStatus.Updated, await changed.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
-                await ProjectAsync(registration.ServiceId, nameof(ApplicationStateChanged));
+                _ = await RotateKeyAsync();
                 using HttpResponseMessage newReport = await PostExternalMetricsAsync(gatewayClient, token);
                 Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await newReport.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
                 Assert.AreEqual(66, await verify.TraceSpans.CountAsync(token));
-                Assert.IsTrue(await administration.RevokeAsync(externalSource.SourceId, Guid.CreateVersion7(), token));
             }
             gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
             using (HttpResponseMessage revoked = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
@@ -737,7 +720,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             Assert.IsNotNull(versions);
             Assert.AreEqual(serviceId, versions.Single().Id);
             Assert.HasCount(8, versions[0].Service);
-            Assert.HasCount(8, versions[0].Source);
             using HttpResponseMessage statuses = await client.PostAsJsonAsync("/internal/v1/public-observation/statuses", new[] { serviceId }, token);
             statuses.EnsureSuccessStatusCode();
             Dictionary<Guid, HealthStatusReader.OverviewStatus>? statusMap = await statuses.Content.ReadFromJsonAsync<Dictionary<Guid, ObservabilityHost::Vigiloom.Observability.Application.Health.HealthStatusReader.OverviewStatus>>(cancellationToken: token);

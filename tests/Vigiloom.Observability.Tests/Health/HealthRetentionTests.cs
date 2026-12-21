@@ -26,8 +26,7 @@ public sealed class HealthRetentionTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset last = now.AddDays(-400);
-            ServiceSource source = new("source", new byte[32], now.AddDays(-500));
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now.AddDays(-500)), now.AddDays(-500));
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now.AddDays(-500)), now.AddDays(-500));
             HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, now.AddDays(-500));
             HealthNetworkPolicy network = new(["127.0.0.1"], now.AddDays(-500));
             DateTimeOffset changed = now.AddDays(-399);
@@ -40,11 +39,11 @@ public sealed class HealthRetentionTests(TestContext context)
             crossing.Close(now.AddDays(-360));
             HealthStateInterval open = new(target.Id, 0, 0, now.AddDays(-350));
             HealthObservation Observation(long generation, DateTimeOffset at) => new(target.Id, generation, 1,
-                new byte[8], new byte[8], null, new byte[8], new byte[8], HealthObservationKind.Healthy, at, at);
+                new byte[8], null, new byte[8], new byte[8], HealthObservationKind.Healthy, at, at);
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.Add(service); setup.HealthTargets.Add(target); setup.HealthSchedules.Add(schedule);
+                setup.Services.Add(service); setup.HealthTargets.Add(target); setup.HealthSchedules.Add(schedule);
                 setup.HealthNetworkPolicies.Add(network); setup.HealthNetworkRevisions.Add(new HealthNetworkRevision(network, Guid.CreateVersion7(), changed));
                 setup.HealthObservations.AddRange(Observation(1, now.AddDays(-410)), Observation(2, last));
                 setup.HealthStateIntervals.AddRange(expired, crossing, open);
@@ -84,15 +83,14 @@ public sealed class HealthRetentionTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = now.AddDays(-400);
-            ServiceSource source = new("source", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
             HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, start);
             HealthStateInterval interval = new(target.Id, 1, 1, start);
             interval.Close(start.AddMinutes(1));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.Add(service); setup.HealthTargets.Add(target); setup.HealthStateIntervals.Add(interval);
+                setup.Services.Add(service); setup.HealthTargets.Add(target); setup.HealthStateIntervals.Add(interval);
                 await setup.SaveChangesAsync(token);
             }
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);

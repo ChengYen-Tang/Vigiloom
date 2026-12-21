@@ -39,7 +39,6 @@ public sealed class DeviceChangeMessagingTests
         string agentQueue = "vigiloom-test-agent-" + suffix;
         string auditQueue = "vigiloom-test-audit-" + suffix;
         string observabilityQueue = "vigiloom-test-observation-" + suffix;
-        TestSources? sources = new();
         {
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
             {
@@ -50,7 +49,6 @@ public sealed class DeviceChangeMessagingTests
                 builder.Services.AddScoped<DeviceChangeOutbox>();
                 builder.Services.AddScoped<GroupManagement>();
                 builder.Services.AddScoped<GroupAuditOutbox>();
-                builder.Services.AddSingleton<IApplicationSourceVerifier>(sources);
                 builder.Services.AddScoped<ApplicationDiscovery>();
                 builder.Services.AddScoped<ApplicationRegistration>();
                 builder.Services.AddScoped<SelfServiceRegistration>();
@@ -111,13 +109,13 @@ public sealed class DeviceChangeMessagingTests
                     Assert.Contains(groupId.ToString("D"), System.Text.Encoding.UTF8.GetString(groupMessage.Body.Span));
                     await using (ResourcesDbContext db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                         Assert.IsTrue(await db.Groups.AnyAsync(x => x.Id == groupId, token));
-                    RegisterApplicationRequest registration = new(Guid.CreateVersion7(), "manual-orders", "production", "Orders", "", Guid.CreateVersion7());
+                    RegisterApplicationRequest registration = new("manual-orders", "production", "Orders", "", Guid.CreateVersion7());
                     RegisterApplicationResult? registered;
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
                         await using (ResourcesDbContext db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                         {
-                            db.ApplicationCandidates.Add(new(registration.SourceId!.Value, registration.ServiceKey, registration.Environment,
+                            db.ApplicationCandidates.Add(new(false, registration.ServiceKey, registration.Environment,
                                 registration.DisplayName, registration.ServiceNamespace, DateTimeOffset.UtcNow));
                             await db.SaveChangesAsync(token);
                         }
@@ -129,7 +127,7 @@ public sealed class DeviceChangeMessagingTests
                         Assert.AreEqual(registered.ServiceId, repeated?.ServiceId);
                         Assert.IsFalse(repeated!.Created);
                         await using ResourcesDbContext check = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
-                        Assert.IsFalse(await check.ApplicationCandidates.AnyAsync(x => x.SourceId == registration.SourceId, token));
+                        Assert.IsFalse(await check.ApplicationCandidates.AnyAsync(x => x.ServiceKey == registration.ServiceKey, token));
                     }
                     foreach (string? queue in new[] { auditQueue, observabilityQueue })
                     {
@@ -138,14 +136,11 @@ public sealed class DeviceChangeMessagingTests
                             await Task.Delay(100, timeout.Token);
                         Assert.Contains(registered.ServiceId.ToString("D"), System.Text.Encoding.UTF8.GetString(message.Body.Span));
                     }
-                    RegisterApplicationRequest otherRegistration = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", Guid.CreateVersion7());
+                    RegisterApplicationRequest otherRegistration = new("orders", "production", "Orders", "", Guid.CreateVersion7());
                     Guid serviceId;
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
                         ApplicationRegistration register = scope.ServiceProvider.GetRequiredService<ApplicationRegistration>();
-                        sources.Active = false;
-                        Assert.IsNull(await register.RegisterAsync(otherRegistration, token));
-                        sources.Active = true;
                         RegisterApplicationResult? result = await register.RegisterAsync(otherRegistration, token);
                         Assert.IsNotNull(result);
                         serviceId = result.ServiceId;
@@ -157,7 +152,7 @@ public sealed class DeviceChangeMessagingTests
                             await Task.Delay(100, timeout.Token);
                         Assert.Contains(serviceId.ToString("D"), System.Text.Encoding.UTF8.GetString(message.Body.Span));
                     }
-                    ApplicationObservation ownService = new(Guid.CreateVersion7(), "Vigiloom.Resources", "production", "Resources", "");
+                    ApplicationObservation ownService = new("Vigiloom.Resources", "production", "Resources", "");
                     Guid? ownId;
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         ownId = await scope.ServiceProvider.GetRequiredService<SelfServiceRegistration>().RegisterAsync(ownService, token);
@@ -281,7 +276,7 @@ public sealed class DeviceChangeMessagingTests
                             new GroupInput("Revised group", result.Group.Description, result.Group.Version) { IsPublic = false }, actor, token)).Status);
                         Assert.IsNull(await policies.GroupAsync(publicGroup.Id, token));
                     }
-                    ApplicationCandidate candidateService = new(Guid.CreateVersion7(), "billing", "production", "Billing", "", DateTimeOffset.UtcNow);
+                    ApplicationCandidate candidateService = new(false, "billing", "production", "Billing", "", DateTimeOffset.UtcNow);
                     ApplicationService applicationService = new(candidateService, DateTimeOffset.UtcNow);
                     await using (ResourcesDbContext db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                     {
@@ -362,19 +357,7 @@ public sealed class DeviceChangeMessagingTests
                         Assert.AreEqual(ApplicationStateChangeStatus.Conflict, await lifecycle.ChangeAsync(applicationService.Id, new(oldVersion, "restore", actor), token));
                         Assert.IsNull(await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().ServiceAsync(applicationService.Id, token));
                         Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "restore", actor), token));
-                        sources.Active = false;
-                        Assert.AreEqual(ApplicationStateChangeStatus.SourceUnavailable, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "resume", actor), token));
-                        sources.Active = true;
                         Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "resume", actor), token));
-                        string versionBeforeRelink = await VersionAsync();
-                        Assert.AreEqual(ApplicationStateChangeStatus.Conflict, await lifecycle.ChangeAsync(applicationService.Id,
-                            new(versionBeforeRelink, "relink", actor, applicationService.SourceId), token));
-                        Guid availableSource = Guid.CreateVersion7();
-                        Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id,
-                            new(versionBeforeRelink, "relink", actor, availableSource), token));
-                        Assert.AreEqual(availableSource, (await catalog.GetAsync(applicationService.Id, token))?.SourceId);
-                        Assert.AreEqual(ApplicationStateChangeStatus.Conflict, await lifecycle.ChangeAsync(applicationService.Id,
-                            new(versionBeforeRelink, "relink", actor, Guid.CreateVersion7()), token));
                     }
                     Device rolledBack = new("Rollback", "rollback.example", true, DateTimeOffset.UtcNow);
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
@@ -427,11 +410,6 @@ public sealed class DeviceChangeMessagingTests
         }
     }
 
-    private sealed class TestSources : IApplicationSourceVerifier
-    {
-        public bool Active { get; set; } = true;
-        public Task<ApplicationSourceStatus> GetAsync(Guid sourceId, CancellationToken token) => Task.FromResult(new ApplicationSourceStatus(Active, "Source"));
-    }
 
     private sealed class CachedPackages : IPackageLibraryTransport
     {

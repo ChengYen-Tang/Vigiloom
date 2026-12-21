@@ -17,17 +17,17 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
     private const int MaximumPointBytes = 262_144;
     private const int MaximumMetricBytes = 4 * 1024 * 1024;
 
-    internal async Task<MetricIngestionStatus> WriteAsync(Guid authenticatedSourceId, ResourceMetrics resource,
+    internal async Task<MetricIngestionStatus> WriteAsync(Guid approvedServiceId, ResourceMetrics resource,
         ScopeMetrics scope, Metric metric, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(metric);
-        if (authenticatedSourceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null ||
+        if (approvedServiceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null ||
             !TryPrepare(resource, scope, metric, out MetricGroup? data) || data is null) return MetricIngestionStatus.Invalid;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), authenticatedSourceId,
+        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), approvedServiceId,
             identity.ServiceKey, identity.Environment, identity.InstanceId, token, identity.ServiceNamespace);
         if (binding.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             return binding.Status switch

@@ -23,14 +23,13 @@ public sealed class MetricRollupHistoryTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset newest = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddDays(-1));
-            MonitoredService other = new(new ServiceCandidate(source.Id, "other", "prod", "Other", now), now.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddDays(-1));
+            MonitoredService other = new(new ServiceCandidate(false, "other", "prod", "Other", now), now.AddDays(-1));
             Guid instance = Guid.CreateVersion7();
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.AddRange(service, other);
+                setup.Services.AddRange(service, other);
                 for (int i = 0; i < 105; i++)
                 {
                     MetricRollupWindow? state = new() { ServiceId = service.Id, WindowStart = newest.AddMinutes(-5 * i), InputRevision = i % 5 == 2 ? 2 : 1 };
@@ -43,7 +42,7 @@ public sealed class MetricRollupHistoryTests(TestContext context)
                 }
                 setup.MetricRollupWindows.Add(new MetricRollupWindow { ServiceId = other.Id, WindowStart = newest, InputRevision = 1 });
                 await setup.SaveChangesAsync(token);
-                await setup.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+                await setup.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{"node-a"},{now},{now})", token);
                 MetricRollupWindow target = setup.MetricRollupWindows.Local.Single(x => x.ServiceId == service.Id && x.WindowStart == newest.AddMinutes(-5));
                 for (int i = 0; i < 55; i++)
                 {
