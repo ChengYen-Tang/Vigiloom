@@ -129,6 +129,9 @@ public sealed class LogRetentionTests(TestContext context)
 
     private sealed class Delivery(ApplicationLogIngestion ingestion, History history) : IApplicationLogDelivery, IApplicationLogHistory
     {
+        public Task<LogReceipt> SendSourcesAsync(ApplicationLogBatch[] batches, CancellationToken token) =>
+            ingestion.ReceiveSourcesAsync(batches, token);
+
         internal int Additional { get; private set; }
         public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token)
         {

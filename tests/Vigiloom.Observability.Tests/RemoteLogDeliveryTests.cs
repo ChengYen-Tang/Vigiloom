@@ -172,6 +172,11 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
         public LogReceiptStatus Status { get; set; } = LogReceiptStatus.Busy;
         public ApplicationLogBatch? Batch { get; private set; }
         public int Count { get; private set; }
+        public Task<LogReceipt> SendSourcesAsync(ApplicationLogBatch[] batches, CancellationToken token)
+        {
+            Count++;
+            return Task.FromResult(new LogReceipt(Status));
+        }
         public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token)
         {
             Count++;

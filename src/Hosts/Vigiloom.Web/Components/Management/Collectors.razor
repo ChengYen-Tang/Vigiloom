@@ -32,14 +32,10 @@
                 <h2 id="source-issue">@T("新增遙測來源", "新增遥测来源", "Add telemetry source")</h2>
                 <a class="button" href="@ReturnLink">@T("返回", "返回", "Back")</a>
             </div>
-            @if (secret is not null) { <label>@T("憑證只顯示一次", "凭证只显示一次", "Credential shown once")<textarea readonly rows="3">@secret</textarea></label> }
-            else
-            {
-                <EditForm Model="NewSource" FormName="issue-source" method="post" OnValidSubmit="IssueAsync" class="form-grid">
-                    <DataAnnotationsValidator /><label>@T("名稱", "名称", "Name")<InputText @bind-Value="NewSource.Name" required maxlength="128" /></label>
-                    <div><button class="button primary" type="submit">@T("發行憑證", "颁发凭证", "Issue credential")</button></div>
-                </EditForm>
-            }
+            <EditForm Model="NewSource" FormName="create-source" method="post" OnValidSubmit="CreateAsync" class="form-grid">
+                <DataAnnotationsValidator /><label>@T("名稱", "名称", "Name")<InputText @bind-Value="NewSource.Name" required maxlength="128" /></label>
+                <div><button class="button primary" type="submit">@T("新增來源", "新增来源", "Add source")</button></div>
+            </EditForm>
         </section>
     }
     else if (selected is { } owner)
@@ -104,11 +100,19 @@
             <section class="card">
                 <div class="heading">
                     <h2>@T("遙測來源", "遥测来源", "Telemetry sources")</h2>
-                    <a class="button" href="@SettingsDialog.Link("/account/otlp-credentials", SettingsSearch, Number)">@T("管理 OTLP 憑證", "管理 OTLP 凭证", "Manage OTLP credentials")</a>
                 </div>
                 @if (sources.Count == 0) { <p class="muted">@T("尚無遙測來源", "暂无遥测来源", "No telemetry sources")</p> }
                 <ul class="list">@foreach (ServiceSourceSummary item in sources)
-                { <li class="heading"><span>@item.Name</span><small>@(item.RevokedAt.HasValue ? T("已撤銷", "已撤销", "Revoked") : ConsoleText.Time(item.CreatedAt))</small></li> }</ul>
+                {
+                    <li class="heading">
+                        <span>@item.Name</span>
+                        @if (item.RevokedAt.HasValue) { <small>@T("已撤銷", "已撤销", "Revoked")</small> }
+                        else if (!item.IsSelf)
+                        {
+                            <a class="button" href="@QueryHelpers.AddQueryString(SettingsDialog.Link("/settings/report-key", SettingsSearch, Number), "source", item.Id.ToString("D"))">@T("主動回報金鑰", "主动上报密钥", "Reporting key")</a>
+                        }
+                    </li>
+                }</ul>
                 @SourceNavigation
             </section>
         </div>
@@ -126,7 +130,7 @@
         (path.StartsWith("/services/", StringComparison.Ordinal) || path.StartsWith("/services?", StringComparison.Ordinal)) &&
         Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(path) ? path : null;
     [SupplyParameterFromQuery] private int? Page { get; set; }
-    private int Number => secret is null ? Math.Clamp(Page ?? 1, 1, 200) : 1;
+    private int Number => Math.Clamp(Page ?? 1, 1, 200);
     private string ListLink => CollectorLink(CollectorNumber);
     private string MappingLink(Guid id) => CollectorLink(CollectorNumber, id);
     private string CollectorLink(int number, Guid? id = null)
@@ -145,13 +149,12 @@
     private ServiceSourceSummary[] available = [];
     [SupplyParameterFromQuery] private bool Issue { get; set; }
     [SupplyParameterFromForm(FormName = "save-collector-route")] private MappingEntry Mapping { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "issue-source")] private SourceEntry NewSource { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "create-source")] private SourceEntry NewSource { get; set; } = default!;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private IReadOnlyList<CollectorSummary> collectorItems = [];
     private IReadOnlyList<ServiceSourceSummary> sources = [];
     private IReadOnlyList<CollectorRouteSummary> routes = [];
     private CollectorSummary? selected;
-    private string? secret;
     private string? error;
     private static string Title => T("Collector 與來源", "Collector 与来源", "Collectors and sources");
     private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
@@ -197,11 +200,11 @@
         if (result == CollectorChangeStatus.Updated) Navigation.NavigateTo(MappingLink(owner.Id), forceLoad: true);
         else error = T("無法更新來源對應，請重新載入後再試。", "无法更新来源映射，请重新加载后重试。", "Could not update the mapping. Reload and try again.");
     }
-    private async Task IssueAsync()
+    private async Task CreateAsync()
     {
         if (Actor is not Guid actor) return;
-        SourceCredentialIssue result = await Sources.IssueAsync(NewSource.Name, actor, HttpContext.RequestAborted);
-        secret = result.Secret;
+        await Sources.CreateAsync(NewSource.Name, actor, HttpContext.RequestAborted);
+        Navigation.NavigateTo(ApplicationClose ?? ReturnLink, forceLoad: true);
     }
 
     private sealed class SourceEntry { [Required, StringLength(128)] public string Name { get; set; } = ""; }

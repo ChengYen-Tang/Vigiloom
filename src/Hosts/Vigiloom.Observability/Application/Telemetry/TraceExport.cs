@@ -18,10 +18,10 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
     private const int MaximumSpans = 10_000;
     private sealed record Group(ResourceSpans Resource, ScopeSpans Scope, ResourceIdentity Identity);
 
-    internal async Task<ExportResult> WriteAsync(Guid authenticatedSourceId, ExportTraceServiceRequest request, CancellationToken token, byte[]? version = null)
+    internal async Task<ExportResult> WriteAsync(Guid? trustedSource, ExportTraceServiceRequest request, CancellationToken token, byte[]? version = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (authenticatedSourceId.Version != 7 || request.CalculateSize() > MaximumRequestBytes ||
+        if (trustedSource is { Version: not 7 } || request.CalculateSize() > MaximumRequestBytes ||
             request.ResourceSpans.Sum(x => (long)x.ScopeSpans.Count) > MaximumGroups ||
             request.ResourceSpans.Sum(x => x.ScopeSpans.Sum(y => (long)y.Spans.Count)) > MaximumSpans) return new(ExportStatus.Invalid, 0);
         long rejected = 0;
@@ -38,21 +38,15 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        foreach (ServiceKey? key in keys)
-        {
-            CandidateObservation observation = version is null
-                ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
-                : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
-            if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
-                return new(ExportStatus.Retry, 0, TimeSpan.FromMinutes(1));
-            if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        }
+        if (trustedSource is Guid sourceId &&
+            await BatchAuthorization.ObserveAsync(candidates, sourceId, version, keys, token) is { } failure)
+            return failure;
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
         System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, trustedSource, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
@@ -75,7 +69,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
             accepted.Add((group, instance));
-            quota.Add(new(authenticatedSourceId, binding.ServiceId, group.Scope.Spans.Count));
+            quota.Add(new(binding.SourceId, binding.ServiceId, group.Scope.Spans.Count));
         }
         if (quota.Count > 0)
         {

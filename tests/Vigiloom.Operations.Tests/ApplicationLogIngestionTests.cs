@@ -108,7 +108,7 @@ public sealed class ApplicationLogIngestionTests(TestContext context)
             await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
             await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             PooledDbContextFactory<LogAdmissionDbContext> quota = new(quotaOptions);
-            Assert.IsNotNull(await QuotaPolicyStore.UpdateLogAsync(quota, new(1, 1, 1, 1), "", Guid.CreateVersion7(),
+            Assert.IsNotNull(await QuotaPolicyStore.UpdateLogAsync(quota, new(1, 1, 10, 10), "", Guid.CreateVersion7(),
                 (_, _, _, _) => Task.CompletedTask, token));
             Guid source = Guid.CreateVersion7();
             Guid service = Guid.CreateVersion7();
@@ -118,9 +118,28 @@ public sealed class ApplicationLogIngestionTests(TestContext context)
             ApplicationLogScope scope = new(service, null, [], "", [item]);
             ApplicationLogBatch mixed = new(source, [new([], "", [scope])]) { AdditionalRecordCount = 1 };
             Assert.AreEqual(LogReceiptStatus.BatchTooLarge, (await ingestion.ReceiveGroupedAsync(mixed, token)).Status);
-            Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveAsync(submission, token)).Status);
+            Guid second = Guid.CreateVersion7();
+            ApplicationLogBatch stored = new(source, mixed.Resources);
+            ApplicationLogBatch buffered = new(second, []) { AdditionalRecordCount = 1 };
+            Assert.AreEqual(LogReceiptStatus.BatchTooLarge,
+                (await ingestion.ReceiveSourcesAsync([stored, buffered with { AdditionalRecordCount = 2 }], token)).Status);
+            await using (CentralLogsDbContext empty = new(logsOptions))
+                Assert.AreEqual(0, await empty.LogRecords.CountAsync(token));
+            await using (LogAdmissionDbContext empty = new(quotaOptions))
+                Assert.AreEqual(0, await empty.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM logquota.Buckets").SingleAsync(token));
+            Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveSourcesAsync([stored, buffered], token)).Status);
             await using (LogAdmissionDbContext db = new(quotaOptions))
+            {
+                Assert.AreEqual(3, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM logquota.Buckets").SingleAsync(token));
+                await db.Database.ExecuteSqlAsync($"UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(hour, 1, SYSDATETIMEOFFSET()) WHERE SourceId = {second}", token);
+            }
+            Assert.AreEqual(LogReceiptStatus.RateLimited,
+                (await ingestion.ReceiveSourcesAsync([stored with { SourceId = Guid.CreateVersion7() }, buffered], token)).Status);
+            await using (LogAdmissionDbContext db = new(quotaOptions))
+            {
+                Assert.AreEqual(3, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM logquota.Buckets").SingleAsync(token));
                 await db.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(hour, 1, SYSDATETIMEOFFSET())", token);
+            }
             Assert.AreEqual(LogReceiptStatus.RateLimited, (await ingestion.ReceiveAsync(submission, token)).Status);
             await using (CentralLogsDbContext db = new(logsOptions))
             {

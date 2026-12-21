@@ -17,7 +17,7 @@ internal sealed class OtlpConcurrency(int permitLimit, int queueLimit) : IDispos
     public void Dispose() => limiter.Dispose();
 }
 
-/// <summary>Bounds OTLP work, including authentication and body read, before entering the endpoint.</summary>
+/// <summary>Bounds OTLP work, including body read, before entering the endpoint.</summary>
 internal sealed class OtlpTransportGuard(RequestDelegate next, OtlpConcurrency concurrency)
 {
     public Task InvokeAsync(HttpContext context) => context.Request.Path.StartsWithSegments(OtlpHttpEndpoints.Prefix) ||

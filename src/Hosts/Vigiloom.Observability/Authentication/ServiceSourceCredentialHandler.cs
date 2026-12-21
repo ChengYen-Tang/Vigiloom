@@ -28,13 +28,11 @@ internal sealed class ServiceSourceCredentialHandler(IOptionsMonitor<Authenticat
         string? header = Request.Headers.Authorization.ToString();
         const string prefix = "Bearer ";
         bool internalCheck = Request.Path.Equals("/internal/telemetry/source/identity", StringComparison.OrdinalIgnoreCase);
-        if (!internalCheck && !Request.Path.StartsWithSegments("/api/v1/otlp") &&
+        if (!internalCheck &&
             !Request.Path.Equals("/api/v1/service-discovery/observations", StringComparison.OrdinalIgnoreCase) &&
             !Request.Path.StartsWithSegments("/api/v1/health-reports"))
             return AuthenticateResult.NoResult();
-        ReceptionIngress ingress = Request.Path.StartsWithSegments("/api/v1/otlp") ||
-            (internalCheck && Request.Headers["X-Vigiloom-Telemetry-Ingress"] == "otlp")
-            ? ReceptionIngress.Otlp : ReceptionIngress.Discovery;
+        const ReceptionIngress ingress = ReceptionIngress.Discovery;
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ingress); return AuthenticateResult.NoResult(); }
         AuthenticatedSource? source = await sources.AuthenticateVersionedAsync(header[prefix.Length..], Context.RequestAborted);
         if (source is null || source.Version.Length != 8) { diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ingress); return AuthenticateResult.Fail("Invalid credential."); }

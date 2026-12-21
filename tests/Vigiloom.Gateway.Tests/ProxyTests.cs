@@ -416,7 +416,7 @@ public sealed class ProxyTests
         using HttpResponseMessage enrollment = await client.PostAsync("/api/v1/agent/enroll", null, TestContext.CancellationToken);
         Assert.AreEqual("resources", await enrollment.Content.ReadAsStringAsync(TestContext.CancellationToken));
         using HttpResponseMessage otlpDenied = await client.GetAsync("/api/v1/otlp/v1/metrics", TestContext.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, otlpDenied.StatusCode);
+        Assert.AreNotEqual(HttpStatusCode.OK, otlpDenied.StatusCode);
         using HttpResponseMessage denied = await client.GetAsync("/api/v1/agent-management/devices", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
     }
@@ -629,7 +629,7 @@ public sealed class ProxyTests
     }
 
     [TestMethod]
-    public async Task OtlpAndDiscoveryRequireSourceCredentialAndForwardPayload()
+    public async Task OtlpForwardsPayloadWithoutCredentialsAndDiscoveryStillRequiresAKey()
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -646,6 +646,7 @@ public sealed class ProxyTests
         });
         observability.MapPost("/api/v1/otlp/v1/metrics", async (HttpContext context) =>
         {
+            Assert.IsFalse(context.Request.Headers.ContainsKey("Authorization"));
             upstreamAddress = context.Request.Headers["X-Forwarded-For"].ToString();
             using MemoryStream buffer = new();
             await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
@@ -663,10 +664,8 @@ public sealed class ProxyTests
             })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         using HttpResponseMessage missing = await client.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, missing.StatusCode);
-        Assert.AreEqual("application/x-protobuf", missing.Content.Headers.ContentType?.MediaType);
-        Google.Rpc.Status failure = Google.Rpc.Status.Parser.ParseFrom(await missing.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
-        Assert.IsFalse(string.IsNullOrEmpty(failure.Message));
+        Assert.AreEqual(HttpStatusCode.OK, missing.StatusCode);
+        Assert.IsNull(identityAddress);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-source");
         using HttpResponseMessage invalid = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
@@ -687,7 +686,6 @@ public sealed class ProxyTests
             context.Request.Body = new MemoryStream([1, 2, 3]);
         }, TestContext.CancellationToken);
         Assert.AreEqual(StatusCodes.Status200OK, forwarded.Response.StatusCode);
-        Assert.AreEqual("192.0.2.42", identityAddress);
         Assert.AreEqual("192.0.2.42", upstreamAddress);
         using HttpResponseMessage discovery = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, discovery.StatusCode);
@@ -700,12 +698,12 @@ public sealed class ProxyTests
     }
 
     [TestMethod]
-    public async Task OtlpIdentityOutageReturnsProtobufUnavailable()
+    public async Task OtlpReceiverOutageReturnsProtobufUnavailable()
     {
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Vigiloom:Gateway:SourceIdentityAddress"] = "http://127.0.0.1:1"
+                ["ReverseProxy:Clusters:observability:Destinations:observability:Address"] = "http://127.0.0.1:1"
             })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");

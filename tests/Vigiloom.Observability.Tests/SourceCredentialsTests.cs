@@ -37,7 +37,7 @@ public sealed class SourceCredentialsTests(TestContext context)
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             Guid actor = Guid.CreateVersion7();
             SourceAdministration admin = new(factory, new NoopAuditWriter());
-            SourceCredentialIssue issued = await admin.IssueAsync("shared collector", actor, token);
+            ReportKey issued = await CreateReportKeyAsync(admin, "shared collector", actor, token);
             AuthenticatedSource? current = await new SourceCredentials(factory, TimeProvider.System).AuthenticateVersionedAsync(issued.Secret, token);
             Assert.IsNotNull(current);
             using GatedResources handler = new();
@@ -83,7 +83,7 @@ public sealed class SourceCredentialsTests(TestContext context)
             await db.Database.MigrateAsync(token);
             Guid actor = Guid.CreateVersion7();
             SourceAdministration admin = new(factory, new NoopAuditWriter());
-            SourceCredentialIssue issue = await admin.IssueAsync("collector", actor, token);
+            ReportKey issue = await CreateReportKeyAsync(admin, "collector", actor, token);
             AuthenticatedSource? credential = await new SourceCredentials(factory, TimeProvider.System).AuthenticateVersionedAsync(issue.Secret, token);
             Assert.IsNotNull(credential);
 
@@ -130,11 +130,11 @@ public sealed class SourceCredentialsTests(TestContext context)
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             Guid actor = Guid.CreateVersion7();
             SourceAdministration failed = new(factory, new FailingAudit());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => failed.IssueAsync("source", actor, token));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => failed.CreateAsync("source", actor, token));
             await using (ServiceObservabilityDbContext db = new(options)) Assert.AreEqual(0, await db.Sources.CountAsync(token));
             SourceAdministration admin = new(factory, new NoopAuditWriter());
             SourceCredentials credentials = new(factory, TimeProvider.System);
-            SourceCredentialIssue issued = await admin.IssueAsync("source", actor, token);
+            ReportKey issued = await CreateReportKeyAsync(admin, "source", actor, token);
             AuthenticatedSource? old = await credentials.AuthenticateVersionedAsync(issued.Secret, token);
             Assert.IsNotNull(old);
             Assert.IsNull(await credentials.AuthenticateVersionedAsync("vla_" + issued.Secret[4..], token));
@@ -165,6 +165,16 @@ public sealed class SourceCredentialsTests(TestContext context)
             Assert.IsTrue(await admin.RevokeAsync(issued.SourceId, actor, token));
             Assert.IsNull(await credentials.AuthenticateVersionedAsync(rotated.Credential, token));
         }, context.CancellationToken);
+
+    private sealed record ReportKey(Guid SourceId, string Secret);
+
+    private static async Task<ReportKey> CreateReportKeyAsync(SourceAdministration admin, string name, Guid actor, CancellationToken token)
+    {
+        SourceCreated source = await admin.CreateAsync(name, actor, token);
+        ServiceSourceSummary row = (await admin.ListAsync(1, token)).Single(x => x.Id == source.SourceId);
+        SourceRotationResult key = await admin.RotateAsync(source.SourceId, Convert.FromBase64String(row.Version), actor, token);
+        return new(source.SourceId, key.Credential!);
+    }
 
     private sealed class FailingAudit : IOperationAuditWriter<OperationAudit>
     {

@@ -216,16 +216,18 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Vigiloom.Contracts.Services.ServiceDetails? detail = await client.GetFromJsonAsync<Vigiloom.Contracts.Services.ServiceDetails>($"/internal/v1/services/{serviceId:D}/", token);
                 Assert.IsNotNull(detail?.LastLogReceivedAt);
 
-                await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
-                SourceCredentialIssue source = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
-                    .IssueAsync("External stability", Guid.CreateVersion7(), token);
                 using HttpResponseMessage added = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
-                    new RegisterApplicationRequest(source.SourceId, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                    new RegisterApplicationRequest(null, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
                 added.EnsureSuccessStatusCode();
                 RegisterApplicationResult? application = await added.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token);
                 Assert.IsNotNull(application);
                 await ProjectAsync(application.ServiceId);
-                using HttpResponseMessage report = await PostExternalMetricsAsync(gatewayClient, source.Secret, token, useLoadMetric: true);
+                using HttpResponseMessage repeat = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
+                    new RegisterApplicationRequest(null, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                repeat.EnsureSuccessStatusCode();
+                Assert.AreEqual(new RegisterApplicationResult(application.ServiceId, false),
+                    await repeat.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token));
+                using HttpResponseMessage report = await PostExternalMetricsAsync(gatewayClient, token, useLoadMetric: true);
                 Assert.AreEqual(HttpStatusCode.OK, report.StatusCode);
                 Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await report.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
                 ServiceHttpMetrics? external = await client.GetFromJsonAsync<ServiceHttpMetrics>(
@@ -240,6 +242,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreEqual(0, await database.MetricPoints.CountAsync(token));
                 return;
             }
+            Guid secondId = Guid.Empty;
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDb, identityToken) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (webDb, webToken) =>
             {
@@ -273,13 +276,34 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreNotEqual("無法讀取", status);
 
                 await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
-                SourceCredentialIssue issued = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
-                    .IssueAsync("Rotation test", Guid.CreateVersion7(), webToken);
-                string rotation = $"/account/otlp-credentials?rotate={issued.SourceId:D}";
+                SourceCreated issued = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
+                    .CreateAsync("Rotation test", Guid.CreateVersion7(), webToken);
+                string rotation = $"/settings/report-key?source={issued.SourceId:D}";
                 using HttpResponseMessage denied = await webClient.GetAsync(rotation, webToken);
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 using HttpClient admin = PingTestSite.Client(webFactory);
                 await PingTestSite.LoginAsync(admin, "admin", webToken);
+                const string addUrl = "/services?add=true";
+                AngleSharp.Html.Dom.IHtmlDocument add = await new HtmlParser().ParseDocumentAsync(await admin.GetStringAsync(addUrl, webToken), webToken);
+                AngleSharp.Dom.IElement? addForm = add.QuerySelector("input[name='Input.Key']")?.Closest("form");
+                Assert.IsNotNull(addForm);
+                Assert.IsNotNull(addForm.QuerySelector("select[name='Input.Source']:not([required]) option[value='']"));
+                Dictionary<string, string> applicationFields = addForm.QuerySelectorAll("input[type=hidden][name]")
+                    .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+                applicationFields["Input.Source"] = "";
+                applicationFields["Input.Name"] = "Second service";
+                applicationFields["Input.Key"] = "Second.App";
+                applicationFields["Input.Environment"] = "Production";
+                using HttpResponseMessage added = await admin.PostAsync(addUrl, new FormUrlEncodedContent(applicationFields), webToken);
+                Assert.AreEqual(HttpStatusCode.Redirect, added.StatusCode);
+                secondId = Guid.Parse(added.Headers.Location!.OriginalString.Split('/')[^1]);
+                string pendingPage = await admin.GetStringAsync($"/services/{secondId:D}", webToken);
+                Assert.Contains("Second service", pendingPage);
+                Assert.Contains("role=\"status\"", pendingPage);
+                await ProjectAsync(secondId);
+                string sourcesPage = await admin.GetStringAsync($"/services/{secondId:D}?sources=true", webToken);
+                Assert.Contains("relink=true", sourcesPage);
+                Assert.Contains("<dd>Second service</dd>", sourcesPage);
                 using HttpResponseMessage confirmation = await admin.GetAsync(rotation, webToken);
                 confirmation.EnsureSuccessStatusCode();
                 AngleSharp.Html.Dom.IHtmlDocument prompt = await new HtmlParser().ParseDocumentAsync(await confirmation.Content.ReadAsStringAsync(webToken), webToken);
@@ -296,13 +320,11 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
                 AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.IsNull(success.QuerySelector("dialog .overlay, dialog ul.list"));
-                Assert.AreEqual("/account/otlp-credentials", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+                Assert.AreEqual("/settings/collector", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrWhiteSpace(next));
-                using HttpResponseMessage before = await PostExternalMetricsAsync(gatewayClient, issued.Secret, webToken);
-                Assert.AreEqual(HttpStatusCode.Unauthorized, before.StatusCode);
-                using HttpResponseMessage after = await PostExternalMetricsAsync(gatewayClient, next, webToken);
-                Assert.AreEqual(HttpStatusCode.OK, after.StatusCode);
+                SourceCredentials reports = scope.ServiceProvider.GetRequiredService<SourceCredentials>();
+                Assert.AreEqual(issued.SourceId, (await reports.AuthenticateVersionedAsync(next, webToken))?.SourceId);
                 using HttpResponseMessage replay = await admin.PostAsync(rotation, new FormUrlEncodedContent(fields), webToken);
                 replay.EnsureSuccessStatusCode();
                 Assert.Contains("role=\"alert\"", await replay.Content.ReadAsStringAsync(webToken));
@@ -391,13 +413,20 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using ServiceObservabilityDbContext verify = await observationContexts.CreateDbContextAsync(token);
             Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
             Assert.AreEqual(33, await verify.TraceSpans.CountAsync(token));
-            SourceCredentialIssue externalSource;
+            SourceCreated externalSource;
+            string reportKey;
             await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
-                externalSource = await scope.ServiceProvider.GetRequiredService<SourceAdministration>().IssueAsync("External", Guid.CreateVersion7(), token);
+            {
+                SourceAdministration administration = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
+                Guid actor = Guid.CreateVersion7();
+                externalSource = await administration.CreateAsync("External", actor, token);
+                ServiceSourceSummary source = (await administration.ListAsync(1, token)).Single(x => x.Id == externalSource.SourceId);
+                reportKey = (await administration.RotateAsync(source.Id, Convert.FromBase64String(source.Version), actor, token)).Credential!;
+            }
             ServiceObservation discovered = new("gateway-discovery", "test", "Gateway discovery");
             using (HttpResponseMessage denied = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", externalSource.Secret);
+            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
             using (HttpResponseMessage accepted = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
                 Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
             using (HttpResponseMessage namespacedDiscovery = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = "payments" }, token))
@@ -407,19 +436,17 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
                 Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
             gatewayClient.DefaultRequestHeaders.Authorization = null;
-            await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
-                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
-            using (HttpResponseMessage spoofed = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token, "Vigiloom.Web"))
+            using (HttpResponseMessage spoofed = await PostExternalMetricsAsync(gatewayClient, token, "Vigiloom.Web"))
             {
                 Assert.AreEqual(HttpStatusCode.OK, spoofed.StatusCode);
                 Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await spoofed.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
             }
-            using (HttpResponseMessage pending = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
+            using (HttpResponseMessage pending = await PostExternalMetricsAsync(gatewayClient, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, pending.StatusCode);
                 Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await pending.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
             }
-            using (HttpResponseMessage namespaced = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token, serviceNamespace: "payments"))
+            using (HttpResponseMessage namespaced = await PostExternalMetricsAsync(gatewayClient, token, serviceNamespace: "payments"))
             {
                 Assert.AreEqual(HttpStatusCode.OK, namespaced.StatusCode);
                 Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await namespaced.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
@@ -444,7 +471,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 PushHealthReport report = new(Guid.CreateVersion7(), DateTimeOffset.UtcNow, HealthCheckObservationKind.Healthy);
                 using (HttpResponseMessage denied = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target!.Id:D}", report, token))
                     Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-                gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", externalSource.Secret);
+                gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
                 using HttpResponseMessage pushed = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target!.Id:D}", report, token);
                 Assert.AreEqual(HttpStatusCode.NoContent, pushed.StatusCode);
                 using HttpResponseMessage repeated = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target.Id:D}", report, token);
@@ -453,7 +480,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 ServiceHealthStatus? status = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{registration.ServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Healthy, status!.State);
             }
-            using (HttpResponseMessage accepted = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
+            using (HttpResponseMessage accepted = await PostExternalMetricsAsync(gatewayClient, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
                 Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await accepted.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
@@ -467,7 +494,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             ExportMetricsServiceRequest payload = new()
             { ResourceMetrics = { new ResourceMetrics { Resource = ExternalResource(), SchemaUrl = "resource-v1",
                 ScopeMetrics = { new ScopeMetrics { Scope = new InstrumentationScope { Name = "meter" }, SchemaUrl = "scope-v1", Metrics = { gauge } } } } } };
-            using (HttpResponseMessage ingested = await PostExternalPayloadAsync(gatewayClient, "metrics", externalSource.Secret, payload.ToByteArray(), token))
+            using (HttpResponseMessage ingested = await PostExternalPayloadAsync(gatewayClient, "metrics", payload.ToByteArray(), token))
                 Assert.AreEqual(HttpStatusCode.OK, ingested.StatusCode);
             Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(observationContexts).MaterializeAsync(registration.ServiceId, start, token));
             using (HttpClient reader = observation.CreateClient())
@@ -499,7 +526,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 externalSpan.StartTimeUnixNano = externalNanos;
                 externalSpan.EndTimeUnixNano = externalNanos;
             }
-            using (HttpResponseMessage accepted = await PostExternalPayloadAsync(gatewayClient, "traces", externalSource.Secret, externalTrace.ToByteArray(), token))
+            using (HttpResponseMessage accepted = await PostExternalPayloadAsync(gatewayClient, "traces", externalTrace.ToByteArray(), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
                 Assert.IsNull(ExportTraceServiceResponse.Parser.ParseFrom(await accepted.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
@@ -507,22 +534,33 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             ExportLogsServiceRequest? externalLog = logRequest.Clone();
             externalLog.ResourceLogs[0].Resource = ExternalResource();
             externalLog.ResourceLogs[0].ScopeLogs[0].LogRecords[0].TimeUnixNano = externalNanos;
-            using (HttpResponseMessage accepted = await PostExternalPayloadAsync(gatewayClient, "logs", externalSource.Secret, externalLog.ToByteArray(), token))
+            ResourceLogs secondLog = externalLog.ResourceLogs[0].Clone();
+            secondLog.Resource = ExternalResource("Second.App");
+            externalLog.ResourceLogs.Add(secondLog);
+            using (HttpResponseMessage accepted = await PostExternalPayloadAsync(gatewayClient, "logs", externalLog.ToByteArray(), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
                 Assert.IsNull(ExportLogsServiceResponse.Parser.ParseFrom(await accepted.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
             }
             Assert.AreEqual(66, await verify.TraceSpans.CountAsync(token));
-            await using (CentralLogsDbContext logs = await logContexts.CreateDbContextAsync(token)) Assert.AreEqual(2, await logs.LogRecords.CountAsync(token));
+            await using (CentralLogsDbContext logs = await logContexts.CreateDbContextAsync(token))
+            {
+                Assert.AreEqual(3, await logs.LogRecords.CountAsync(token));
+                Assert.AreEqual(1, await logs.LogRecords.CountAsync(x => x.ServiceId == secondId, token));
+            }
             IConfiguration? observationConfig = observation.Services.GetRequiredService<IConfiguration>();
             observationConfig["Services:Operations:Url"] = "http://127.0.0.1:1";
             try
             {
-                using HttpResponseMessage unavailable = await PostExternalPayloadAsync(gatewayClient, "logs", externalSource.Secret, externalLog.ToByteArray(), token);
+                using HttpResponseMessage unavailable = await PostExternalPayloadAsync(gatewayClient, "logs", externalLog.ToByteArray(), token);
                 Assert.AreEqual(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
             }
             finally { observationConfig["Services:Operations:Url"] = operationsAddress; }
-            await using (CentralLogsDbContext logs = await logContexts.CreateDbContextAsync(token)) Assert.AreEqual(2, await logs.LogRecords.CountAsync(token));
+            await using (CentralLogsDbContext logs = await logContexts.CreateDbContextAsync(token))
+            {
+                Assert.AreEqual(3, await logs.LogRecords.CountAsync(token));
+                Assert.AreEqual(1, await logs.LogRecords.CountAsync(x => x.ServiceId == secondId, token));
+            }
             foreach (string? action in new[] { "archive", "restore", "resume" })
             {
                 ManagedServiceSummary? current = await resourcesClient.GetFromJsonAsync<ManagedServiceSummary>($"/internal/v1/application-services/{registration.ServiceId:D}", token);
@@ -538,7 +576,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     Assert.AreEqual(action == "archive", row.ArchivedAt is not null);
                     Assert.AreEqual(action != "resume", row.RevokedAt is not null);
                 }
-                using HttpResponseMessage reception = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token);
+                using HttpResponseMessage reception = await PostExternalMetricsAsync(gatewayClient, token);
                 Assert.AreEqual(HttpStatusCode.OK, reception.StatusCode);
                 ExportMetricsServiceResponse result = ExportMetricsServiceResponse.Parser.ParseFrom(await reception.Content.ReadAsByteArrayAsync(token));
                 if (action == "resume") Assert.IsNull(result.PartialSuccess);
@@ -547,7 +585,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
             {
                 SourceAdministration administration = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
-                SourceCredentialIssue replacement = await administration.IssueAsync("Replacement", Guid.CreateVersion7(), token);
+                SourceCreated replacement = await administration.CreateAsync("Replacement", Guid.CreateVersion7(), token);
                 IReadOnlyList<ServiceSourceSummary> choices = await administration.ListAsync(1, token);
                 Assert.IsTrue(choices.Single(item => item.Id == externalSource.SourceId).InUse);
                 Assert.IsFalse(choices.Single(item => item.Id == replacement.SourceId).InUse);
@@ -559,16 +597,12 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 changed.EnsureSuccessStatusCode();
                 Assert.AreEqual(ApplicationStateChangeStatus.Updated, await changed.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
                 await ProjectAsync(registration.ServiceId, nameof(ApplicationStateChanged));
-                using HttpResponseMessage oldReport = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token);
-                Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await oldReport.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
-                using HttpResponseMessage newReport = await PostExternalMetricsAsync(gatewayClient, replacement.Secret, token);
+                using HttpResponseMessage newReport = await PostExternalMetricsAsync(gatewayClient, token);
                 Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await newReport.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
                 Assert.AreEqual(66, await verify.TraceSpans.CountAsync(token));
                 Assert.IsTrue(await administration.RevokeAsync(externalSource.SourceId, Guid.CreateVersion7(), token));
             }
-            using (HttpResponseMessage revoked = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
-                Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
-            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", externalSource.Secret);
+            gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reportKey);
             using (HttpResponseMessage revoked = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             gatewayClient.DefaultRequestHeaders.Authorization = null;
@@ -790,7 +824,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         return await client.PostAsync("/internal/v1/self-otlp/v1/metrics", body, token);
     }
 
-    private static async Task<HttpResponseMessage> PostExternalMetricsAsync(HttpClient client, string secret, CancellationToken token, string name = "External.App", string? serviceNamespace = null, bool useLoadMetric = false)
+    private static async Task<HttpResponseMessage> PostExternalMetricsAsync(HttpClient client, CancellationToken token, string name = "External.App", string? serviceNamespace = null, bool useLoadMetric = false)
     {
         Resource resource = ExternalResource(name);
         if (serviceNamespace is not null)
@@ -801,13 +835,12 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         ExportMetricsServiceRequest payload = new()
         { ResourceMetrics = { new ResourceMetrics
             { Resource = resource, ScopeMetrics = { new ScopeMetrics { Metrics = { metric } } } } } };
-        return await PostExternalPayloadAsync(client, "metrics", secret, payload.ToByteArray(), token);
+        return await PostExternalPayloadAsync(client, "metrics", payload.ToByteArray(), token);
     }
 
-    private static async Task<HttpResponseMessage> PostExternalPayloadAsync(HttpClient client, string signal, string secret, byte[] payload, CancellationToken token)
+    private static async Task<HttpResponseMessage> PostExternalPayloadAsync(HttpClient client, string signal, byte[] payload, CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, $"/api/v1/otlp/v1/{signal}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         request.Content = new ByteArrayContent(payload);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
         return await client.SendAsync(request, token);

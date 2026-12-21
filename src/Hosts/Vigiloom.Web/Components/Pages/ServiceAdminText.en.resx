@@ -197,7 +197,6 @@
   <data name="顯示各來源已核准服務最後一次成功保存的資料時間（UTC）。刪除歷史資料後，時間可能改變或不再顯示。" xml:space="preserve"><value>Shows the last successfully stored data time (UTC) for approved services in each source. Deleting history may change or remove this time.</value></data>
   <data name="無法讀取接收情況，請重新整理後再試。" xml:space="preserve"><value>Unable to load ingestion status. Refresh and try again.</value></data>
   <data name="目前沒有來源。請先到" xml:space="preserve"><value>There are no sources. Go to </value></data>
-  <data name="來源憑證管理" xml:space="preserve"><value>Source credential management</value></data>
   <data name="建立來源。" xml:space="preserve"><value> to create a source.</value></data>
   <data name="此頁沒有來源。" xml:space="preserve"><value>There are no sources on this page.</value></data>
   <data name="表格可左右滑動，查看完整接收時間。" xml:space="preserve"><value>Scroll horizontally to see all ingestion times.</value></data>
@@ -221,36 +220,27 @@
   <data name="下載應用程式 SDK 設定範例" xml:space="preserve"><value>Download application SDK configuration example</value></data>
   <data name="。範例需配合已啟用 OpenTelemetry 的應用程式，並設定 Collector 入口與憑證。" xml:space="preserve"><value>. Use with an OpenTelemetry-enabled application and configure the Collector ingress and credential.</value></data>
   <data name="設定範例需要哪些資訊？" xml:space="preserve"><value>What information does the example require?</value></data>
-  <data name="兩組互相隔離的應用來源各需一個來源憑證；Collector 自身監控另需第三個專用來源憑證。不要把中央來源憑證交給應用程式。" xml:space="preserve"><value>Each of the two isolated application sources needs its own source credential; Collector self-monitoring requires a third dedicated source credential. Do not give central source credentials to applications.</value></data>
   <data name="各應用程式連線 Collector 使用各自的入口憑證，並使用對應的入口連接埠；不信任的應用不共用憑證。" xml:space="preserve"><value>Each application connects to the Collector using its own ingress credential and corresponding port; mutually untrusted applications do not share credentials.</value></data>
   <data name="平台 HTTPS 網址加上上述 OTLP 接收路徑，以及 Collector 的 TLS 憑證、私密金鑰和平台 CA 憑證。憑證與金鑰應由安全的機密管理方式提供。" xml:space="preserve"><value>Use the platform HTTPS URL with the OTLP ingestion path above, the Collector TLS certificate and private key, and the platform CA certificate. Supply credentials and keys through secure secret management.</value></data>
-  <data name="範例固定配置兩組來源；更多來源需要增加獨立的入口、驗證及轉送管線。更換來源憑證後，須更新設定並重新啟動 Collector。" xml:space="preserve"><value>The example configures two sources; more sources require separate ingress, authentication and forwarding pipelines. After rotating a source credential, update the configuration and restart the Collector.</value></data>
   <data name="確認服務出現在" xml:space="preserve"><value>Confirm the service appears in </value></data>
   <data name="清單後加入；核准前只保留必要候選資訊。" xml:space="preserve"><value> and add it; only necessary candidate information is retained before approval.</value></data>
   <data name="加入後回到本頁確認接收時間。接收時間不代表應用服務健康或資料完整。" xml:space="preserve"><value>After adding it, return here to check ingestion times. These do not indicate application health or data completeness.</value></data>
-  <data name="來源憑證安全性" xml:space="preserve"><value>Source credential security</value></data>
-  <data name="保護來源憑證" xml:space="preserve"><value>Protect source credentials</value></data>
   <data name="互不信任的應用應使用不同來源；共用 Collector 必須分別驗證入口並固定對應來源，不可讓應用自行選擇中央憑證。" xml:space="preserve"><value>Mutually untrusted applications should use separate sources. A shared Collector must authenticate each ingress and bind it to the appropriate source; applications must not choose central credentials.</value></data>
   <data name="範例使用記憶體批次，Collector 或應用程式中斷時可能遺失尚未送達的平台資料，並不保證恰好一次送達。Collector 的自動設定、升級與健康狀態整理尚未完成；請由負責接入的人員設定目前提供的管線。" xml:space="preserve"><value>The example uses in-memory batches; a Collector or application interruption can lose data not yet delivered to the platform, and exactly-once delivery is not guaranteed. Collector automatic configuration, upgrades and health aggregation are not yet complete; the onboarding operator must configure the supplied pipeline.</value></data>
   <data name="尚無資料" xml:space="preserve"><value>No data yet</value></data>
-  <data name="來源憑證未通過" xml:space="preserve"><value>Source credential rejected</value></data>
   <data name="來源授權已失效" xml:space="preserve"><value>Source authorization is no longer valid</value></data>
   <data name="服務未核准或已停收" xml:space="preserve"><value>Service unapproved or collection stopped</value></data>
   <data name="服務發現" xml:space="preserve"><value>Service discovery</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>View services that have reported in the last three minutes; application services do not need to be bound to devices.</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>Added services are private by default. Adding a service does not mean collection has started or that it is healthy.</value></data>
-  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>Save the credential for {0}</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>The credential is shown only once. Store it securely; do not put it in URLs or public records. If lost, rotate it again.</value></data>
-  <data name="來源憑證" xml:space="preserve"><value>Source credential</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>Securely provide the credential to the person configuring the application source. Once reporting begins, services that reported within the last three minutes appear below for administrator approval.</value></data>
   <data name="目前可用的來源回報資訊" xml:space="preserve"><value>Currently available source reporting information</value></data>
-  <data name="使用 HTTPS 將來源憑證放在 Authorization: Bearer 標頭，向此平台的 " xml:space="preserve"><value>Use HTTPS and put the source credential in the Authorization: Bearer header. Send </value></data>
   <data name=" 傳送 JSON 欄位 " xml:space="preserve"><value> the JSON fields </value></data>
   <data name="、" xml:space="preserve"><value>, </value></data>
   <data name=" 及 " xml:space="preserve"><value> and </value></data>
   <data name="。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。" xml:space="preserve"><value> to the platform. Send service identity data only, not logs, metrics or traces.</value></data>
   <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端。" xml:space="preserve"><value>This endpoint only creates pending candidates; it is not an OpenTelemetry receiver.</value></data>
-  <data name="來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。" xml:space="preserve"><value>The source credential can write data to all enrolled services under that source that are still authorized for collection. Use separate sources for mutually untrusted applications; do not give central source credentials to applications using a shared Collector.</value></data>
   <data name="服務候選清單" xml:space="preserve"><value>Service candidates</value></data>
   <data name="請先確認服務名稱、環境與來源，再加入。停止回報超過三分鐘便不再顯示；核准前不保存完整遙測。" xml:space="preserve"><value>Confirm the service name, environment and source before adding. Services stop appearing after three minutes without reports; full telemetry is not retained before approval.</value></data>
   <data name="無法讀取清單，請重新整理後再試。" xml:space="preserve"><value>Unable to load the list. Refresh and try again.</value></data>
@@ -264,7 +254,6 @@
   <data name="加入服務" xml:space="preserve"><value>Add service</value></data>
   <data name="我已確認來源及環境，並了解服務預設為私人" xml:space="preserve"><value>I have confirmed the source and environment and understand that the service is private by default</value></data>
   <data name="候選清單分頁" xml:space="preserve"><value>Candidate pagination</value></data>
-  <data name="來源憑證可讓應用來源回報待加入服務的基本資訊。撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>Source credentials allow application sources to report basic information about pending services. Revocation immediately removes that source's reporting authorization.</value></data>
   <data name="來源名稱" xml:space="preserve"><value>Source name</value></data>
   <data name="建立來源" xml:space="preserve"><value>Create source</value></data>
   <data name="無法讀取來源，請重新整理後再試。" xml:space="preserve"><value>Unable to load sources. Refresh and try again.</value></data>
@@ -272,7 +261,6 @@
   <data name="可使用" xml:space="preserve"><value>Active</value></data>
   <data name="撤銷來源" xml:space="preserve"><value>Revoke source</value></data>
   <data name="我了解撤銷會立即停止該來源授權" xml:space="preserve"><value>I understand revocation immediately stops this source's authorization</value></data>
-  <data name="更換來源憑證" xml:space="preserve"><value>Rotate source credential</value></data>
   <data name="更換後舊憑證立即失效，請更新使用該來源的 Collector 設定。服務身分與已核准狀態會保留。" xml:space="preserve"><value>The old credential becomes invalid immediately after rotation. Update the Collector configuration for this source. Service identities and approvals are retained.</value></data>
   <data name="選擇來源" xml:space="preserve"><value>Select source</value></data>
   <data name="請選擇來源" xml:space="preserve"><value>Select a source</value></data>
@@ -292,20 +280,17 @@
   <data name="無法確認撤銷結果，請重新整理並檢查。" xml:space="preserve"><value>Unable to confirm revocation. Refresh and check.</value></data>
   <data name="更換憑證需要安全連線（HTTPS）。" xml:space="preserve"><value>Rotating credentials requires a secure connection (HTTPS).</value></data>
   <data name="請選擇來源並確認更換憑證的影響。" xml:space="preserve"><value>Select a source and confirm the effects of rotating its credential.</value></data>
-  <data name="來源憑證已更換，請立即保存並更新 Collector 設定。" xml:space="preserve"><value>Source credential rotated. Save it now and update the Collector configuration.</value></data>
   <data name="來源已變更、撤銷或不存在，請重新整理後確認。" xml:space="preserve"><value>The source changed, was revoked or no longer exists. Refresh and check.</value></data>
   <data name="無法確認更換結果，請重新整理並檢查；如有需要可再次更換憑證。" xml:space="preserve"><value>Unable to confirm rotation. Refresh and check; rotate the credential again if necessary.</value></data>
   <data name="無法確認撤銷結果，請重新整理後檢查。" xml:space="preserve"><value>Unable to confirm revocation. Refresh and check.</value></data>
   <data name="Collector 回報" xml:space="preserve"><value>Collector reports</value></data>
   <data name="查看已選服務的執行個體最近回報時間。" xml:space="preserve"><value>View the latest report time for instances of the selected service.</value></data>
-  <data name="請選擇使用 Collector 專用來源憑證的監控服務；服務名稱本身無法證明來源。回報時間不代表所有管線或應用服務正常。" xml:space="preserve"><value>Select a monitoring service that uses a dedicated Collector source credential; the service name alone does not prove its source. Report times do not indicate that all pipelines or applications are healthy.</value></data>
   <data name="已登記的 Collector" xml:space="preserve"><value>Registered Collectors</value></data>
   <data name="無法讀取登記資料，請重新整理後再試。" xml:space="preserve"><value>Unable to load registrations. Refresh and try again.</value></data>
   <data name="此頁沒有 Collector。" xml:space="preserve"><value>There are no Collectors on this page.</value></data>
   <data name="尚未登記 Collector。" xml:space="preserve"><value>No Collectors have been registered.</value></data>
   <data name="查看回報" xml:space="preserve"><value>View reports</value></data>
   <data name="管理來源對應" xml:space="preserve"><value>Manage source mappings</value></data>
-  <data name="來源憑證已撤銷" xml:space="preserve"><value>Source credential revoked</value></data>
   <data name="監控服務已停收" xml:space="preserve"><value>Monitoring service collection stopped</value></data>
   <data name="監控服務：" xml:space="preserve"><value>Monitoring service: </value></data>
   <data name="Collector 分頁" xml:space="preserve"><value>Collector pagination</value></data>
@@ -324,7 +309,6 @@
   <data name="服務識別碼：" xml:space="preserve"><value>Service ID: </value></data>
   <data name="來源識別碼：" xml:space="preserve"><value>Source ID: </value></data>
   <data name="顯示截至 {0} UTC 前 24 小時內保存的 uptime 回報；每個執行個體選取量測時間最新的一筆，並顯示該筆保存時間。舊資料清除或來源未回報時可能沒有資料。" xml:space="preserve"><value>Shows uptime reports retained in the 24 hours up to {0} UTC. For each instance, the latest measurement and its storage time are shown. Data may be absent if old records were removed or the source did not report.</value></data>
-  <data name="此來源憑證已撤銷；先前回報不能代表目前狀態。" xml:space="preserve"><value>This source credential was revoked; earlier reports do not represent its current status.</value></data>
   <data name="此服務已停收；先前回報不能代表目前狀態。" xml:space="preserve"><value>Collection for this service has stopped; earlier reports do not represent its current status.</value></data>
   <data name="此頁沒有可辨識的執行個體。" xml:space="preserve"><value>There are no identifiable instances on this page.</value></data>
   <data name="表格可左右滑動，查看完整時間。" xml:space="preserve"><value>Scroll horizontally to see all times.</value></data>
@@ -339,10 +323,8 @@
   <data name="登記此 Collector" xml:space="preserve"><value>Register this Collector</value></data>
   <data name="登記僅建立管理對應，不會自動驗證來源或變更收集設定。" xml:space="preserve"><value>Registration only creates a management mapping; it does not automatically validate the source or change collection settings.</value></data>
   <data name="Collector 名稱" xml:space="preserve"><value>Collector name</value></data>
-  <data name="我已確認此服務使用僅供 Collector 自身監控的來源憑證" xml:space="preserve"><value>I confirm this service uses a source credential dedicated to Collector self-monitoring</value></data>
   <data name="登記 Collector" xml:space="preserve"><value>Register Collector</value></data>
   <data name="返回管線接入" xml:space="preserve"><value>Back to pipeline ingestion</value></data>
-  <data name="請填寫名稱，並確認監控來源憑證的用途。" xml:space="preserve"><value>Enter a name and confirm the purpose of the monitoring source credential.</value></data>
   <data name="無法確認登記結果，請重新整理後檢查。" xml:space="preserve"><value>Unable to confirm registration. Refresh and check.</value></data>
   <data name="Collector 已登記。" xml:space="preserve"><value>Collector registered.</value></data>
   <data name="此監控服務已登記，請重新整理後確認。" xml:space="preserve"><value>This monitoring service is already registered. Refresh and check.</value></data>
@@ -353,7 +335,6 @@
   <data name="此對應只供管理與查詢，不會修改 Collector 設定或授予資料接收權限。請確認轉送元件名稱與實際設定一致。" xml:space="preserve"><value>These mappings are for management and queries only. They do not modify Collector configuration or grant ingestion permissions. Ensure exporter names match the actual configuration.</value></data>
   <data name="找不到此 Collector。" xml:space="preserve"><value>Collector not found.</value></data>
   <data name="監控來源：" xml:space="preserve"><value>Monitoring source: </value></data>
-  <data name="監控來源憑證已撤銷。" xml:space="preserve"><value>Monitoring source credential revoked.</value></data>
   <data name="監控服務已停收。" xml:space="preserve"><value>Monitoring service collection stopped.</value></data>
   <data name="目前來源對應" xml:space="preserve"><value>Current source mappings</value></data>
   <data name="尚未加入來源對應。" xml:space="preserve"><value>No source mappings have been added.</value></data>
@@ -1141,7 +1122,6 @@
   <data name="請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。" xml:space="preserve"><value>Securely provide the credential to the person configuring telemetry. Select this source when creating an application.</value></data>
   <data name="命名空間（選填）" xml:space="preserve"><value>Namespace (optional)</value></data>
   <data name="遙測來源" xml:space="preserve"><value>Telemetry source</value></data>
-  <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>Source credentials authorize telemetry reception. Revocation takes effect immediately.</value></data>
   <data name="建立服務。" xml:space="preserve"><value>create a service.</value></data>
   <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>create an application and select its source.</value></data>
   <data name="應用主動回報" xml:space="preserve"><value>Application reports status</value></data>
@@ -1151,7 +1131,6 @@
   <data name="選擇應用主動回報時不需填寫網址。" xml:space="preserve"><value>No URL is needed for application reports.</value></data>
   <data name="此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。" xml:space="preserve"><value>This policy applies only to platform-initiated HTTP checks. Application reports do not use these networks. Enter one IP address or CIDR per line.</value></data>
   <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>No networks are allowed; the platform will not run HTTP health checks.</value></data>
-  <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>For application reports, POST JSON to the path below using the source credential as a Bearer token. State 1, 2 and 3 mean healthy, degraded and unhealthy. Generate a UUID v7 reportId for each check; retain it on retry. Use UTC for observedAt.</value></data>
   <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>For HTTP, leave the URL empty to configure it later; a supplied URL must be reachable by Vigiloom and within an allowed network. Application reports need no URL.</value></data>
   <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>Use health status as a guide; missing data does not mean an instance was removed.</value></data>
   <data name="健康狀態" xml:space="preserve"><value>Health</value></data>

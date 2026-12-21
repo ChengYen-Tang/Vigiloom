@@ -90,7 +90,7 @@ public sealed class ApiCredentialHttpTests
                 Assert.IsNull(readForm.QuerySelector("[name='Input.CanWrite']"));
                 Assert.IsNotNull(readForm.QuerySelector("[name='Input.Mcp']"));
                 Assert.IsNotNull(readForm.QuerySelector("[name='Input.Api']"));
-                using HttpResponseMessage denied = await reader.GetAsync("/account/otlp-credentials", token);
+                using HttpResponseMessage denied = await reader.GetAsync("/settings/report-key", token);
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }

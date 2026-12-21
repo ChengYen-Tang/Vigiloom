@@ -1,4 +1,4 @@
-# Manage personal access tokens and OTLP credentials
+# Manage personal access tokens
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/credentials.md)
 
@@ -12,10 +12,6 @@
 Each request requires both the owner's current permissions and the grant on the PAT. A downgrade applies on the next request. Locked or deleted accounts cannot use their tokens. API endpoints retain their own authorization policies. Account, role, credential and token management require web sign-in.
 
 Administrators can revoke another user's PAT from **All users** without seeing its secret. The audit log identifies the owner, token name and API or MCP source for audited operations. Existing API credentials belong to their creators and retain API-only access.
-
-## Rotate a Collector credential
-
-Open **Platform settings → Collector and sources → Manage OTLP credentials**. Find the source and select **Rotate OTLP credential**. Update the corresponding Collector and any health reporters immediately. Confirm that **Latest telemetry** and health checks continue to update.
 
 ---
 

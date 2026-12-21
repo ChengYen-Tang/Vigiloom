@@ -46,7 +46,11 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
             .SingleOrDefaultAsync(token);
-        if (source is null) throw new InvalidOperationException("Application source is not yet available.");
+        if (source is null)
+        {
+            if (!message.CreateSource) throw new InvalidOperationException("Application source is not yet available.");
+            db.Sources.Add(ServiceSource.FromRegistration(message.SourceId, message.DisplayName, message.ApprovedAt));
+        }
         MonitoredService? existing = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
             .SingleOrDefaultAsync(token);
         if (existing is null)

@@ -17,7 +17,7 @@ internal static class OtlpResponse
         if (result.Status is ExportStatus.Complete or ExportStatus.Partial)
             return new ProtobufResult(StatusCodes.Status200OK, response(result).ToByteArray());
         if (result.Status == ExportStatus.Unauthorized)
-            return Failure(StatusCodes.Status401Unauthorized, "A valid service source credential is required.");
+            return Failure(StatusCodes.Status403Forbidden, "Telemetry source is unavailable.");
         if (result.Status == ExportStatus.Retry)
         {
             if (result.RetryAfter is { } delay)

@@ -103,7 +103,6 @@ public partial class SettingsDirectory
             (DeviceList.ArchiveTitle, "/devices/archived")]),
         new("account", T("帳號與接入", "账号与接入", "Accounts and access"), [
             (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),
-            (T("OTLP 憑證", "OTLP 凭证", "OTLP credentials"), "/account/otlp-credentials"),
             (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector")])
     ];
 }

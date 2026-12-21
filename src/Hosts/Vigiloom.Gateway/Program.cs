@@ -162,7 +162,8 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), 
             return;
         }
         if (!context.Response.HasStarted && context.Response.StatusCode >= 400 && context.Response.ContentLength is null)
-            await OtlpErrors.WriteAsync(context, context.Response.StatusCode);
+            await OtlpErrors.WriteAsync(context, context.Response.StatusCode is StatusCodes.Status502BadGateway or StatusCodes.Status504GatewayTimeout
+                ? StatusCodes.Status503ServiceUnavailable : context.Response.StatusCode);
     }));
 app.UseAuthentication();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/heartbeat") ||

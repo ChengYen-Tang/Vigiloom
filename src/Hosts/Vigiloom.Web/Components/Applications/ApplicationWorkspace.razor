@@ -8,6 +8,7 @@
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.ServiceDetails
 @inject ApplicationWorkspaceReader Applications
+@inject Vigiloom.Infrastructure.Clients.Management.IApplicationManagement Catalog
 @inject ILogger<ApplicationWorkspace> Logger
 @inject NavigationManager Navigation
 
@@ -23,6 +24,13 @@
     {
         <a href="@Back">@T("應用服務", "应用服务", "Applications")</a>
         <LoadingPanel />
+    }
+    else if (data is null && pendingName is not null)
+    {
+        <h1>@pendingName</h1>
+        <p role="status">@T("服務已加入，正在同步監控資料。", "服务已加入，正在同步监控数据。", "Application added. Monitoring data is syncing.")</p>
+        <a class="button" href="@Navigation.Uri" data-enhance-nav="false">@T("重新整理", "刷新", "Refresh")</a>
+        <a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a>
     }
     else if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1><a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a> }
     else
@@ -247,6 +255,7 @@
     private int LogNumber => Math.Clamp(LogPage ?? 1, 1, 100);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ApplicationWorkspaceData? data;
+    private string? pendingName;
     private bool loading = true;
     private bool failed;
     private TimeSeriesPoint[] points = [];
@@ -262,7 +271,21 @@
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
-            data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, token, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
+            Task<ApplicationWorkspaceData?> ReadAsync() =>
+                Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, token, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
+
+            data = await ReadAsync();
+            // Registration can reach Resources before Observability receives the approval event.
+            if (data is null && HttpContext.User.IsInRole(WorkspaceAccess.Administrator) &&
+                await Catalog.GetServiceAsync(Id, token) is { ArchivedAt: null, StoppedAt: null } registered)
+            {
+                pendingName = registered.Name;
+                for (int retry = 0; retry < 3 && data is null; retry++)
+                {
+                    await Task.Delay(500, token);
+                    data = await ReadAsync();
+                }
+            }
         }
         catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or OperationCanceledException)
         {

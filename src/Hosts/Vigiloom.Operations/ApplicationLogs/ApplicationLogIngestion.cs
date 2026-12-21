@@ -29,30 +29,55 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
 
     public Task<LogReceipt> ReceiveAsync(ApplicationLogSubmission submission, CancellationToken token) => ReceiveBatchAsync([submission], token);
 
-    public Task<LogReceipt> ReceiveGroupedAsync(ApplicationLogBatch batch, CancellationToken token)
+    public Task<LogReceipt> ReceiveGroupedAsync(ApplicationLogBatch batch, CancellationToken token) =>
+        ReceiveSourcesAsync([batch], token);
+
+    public Task<LogReceipt> ReceiveSourcesAsync(ApplicationLogBatch[] batches, CancellationToken token)
     {
-        if (batch?.Resources is not { Count: > 0 and <= 256 } ||
-            batch.Resources.Any(resource => resource?.Scopes is null || resource.Scopes.Any(scope => scope is null)) ||
-            batch.Resources.Sum(resource => (long)resource.Scopes.Count) > 256)
-            return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
-        ApplicationLogSubmission[] submissions = batch.Resources.SelectMany(resource => resource.Scopes.Select(scope =>
-            new ApplicationLogSubmission(batch.SourceId, scope.ServiceId, scope.InstanceId, resource.ResourcePayload,
-                scope.ScopePayload, resource.ResourceSchemaUrl, scope.ScopeSchemaUrl, scope.Items))).ToArray();
-        return ReceiveBatchAsync(submissions, token, batch.AdditionalRecordCount);
+        if (batches is not { Length: > 0 and <= 256 }) return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
+        Dictionary<Guid, int> charges = new(batches.Length);
+        List<ApplicationLogSubmission> submissions = [];
+        foreach (ApplicationLogBatch batch in batches)
+        {
+            if (batch is null || batch.SourceId.Version != 7 || batch.AdditionalRecordCount is < 0 or > 10000 ||
+                batch.Resources is not { Count: <= 256 } || batch.Resources.Count == 0 && batch.AdditionalRecordCount == 0 ||
+                !charges.TryAdd(batch.SourceId, batch.AdditionalRecordCount))
+                return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
+            foreach (ApplicationLogResource resource in batch.Resources)
+            {
+                if (resource?.Scopes is not { Count: > 0 } || submissions.Count + resource.Scopes.Count > 256)
+                    return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
+                foreach (ApplicationLogScope scope in resource.Scopes)
+                {
+                    if (scope is null) return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
+                    submissions.Add(new(batch.SourceId, scope.ServiceId, scope.InstanceId, resource.ResourcePayload,
+                        scope.ScopePayload, resource.ResourceSchemaUrl, scope.ScopeSchemaUrl, scope.Items));
+                }
+            }
+        }
+        return StoreAsync(submissions, charges, token);
     }
 
-    public async Task<LogReceipt> ReceiveBatchAsync(IReadOnlyList<ApplicationLogSubmission> submissions, CancellationToken token,
+    public Task<LogReceipt> ReceiveBatchAsync(IReadOnlyList<ApplicationLogSubmission> submissions, CancellationToken token,
         int additionalRecordCount = 0)
     {
         if (submissions is not { Count: > 0 and <= 256 } || submissions[0] is null ||
-            additionalRecordCount is < 0 or >= 10000) return new(LogReceiptStatus.Invalid);
-        Guid sourceId = submissions[0].SourceId;
+            additionalRecordCount is < 0 or >= 10000 || submissions.Any(s => s?.SourceId != submissions[0].SourceId))
+            return Task.FromResult(new LogReceipt(LogReceiptStatus.Invalid));
+        return StoreAsync(submissions, new() { [submissions[0].SourceId] = additionalRecordCount }, token);
+    }
+
+    private async Task<LogReceipt> StoreAsync(IReadOnlyList<ApplicationLogSubmission> submissions,
+        Dictionary<Guid, int> charges, CancellationToken token)
+    {
+        int additionalRecordCount = charges.Values.Sum();
+        if (additionalRecordCount > 10000) return new(LogReceiptStatus.BatchTooLarge);
         int count = 0;
         long bytes = 0;
         HashSet<byte[]> resources = new(ReferenceEqualityComparer.Instance);
         foreach (ApplicationLogSubmission? submission in submissions)
         {
-            if (submission is null || submission.SourceId != sourceId || submission.SourceId.Version != 7 || submission.ServiceId.Version != 7 ||
+            if (submission is null || submission.SourceId.Version != 7 || submission.ServiceId.Version != 7 ||
                 submission.InstanceId is { Version: not 7 } || submission.ResourcePayload is null or { Length: > 65536 } ||
                 submission.ScopePayload is null or { Length: > 65536 } || submission.ResourceSchemaUrl is null or { Length: > 2048 } ||
                 submission.ScopeSchemaUrl is null or { Length: > 2048 } || submission.Items is not { Count: > 0 and <= 10000 })
@@ -79,6 +104,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         foreach (ApplicationLogSubmission? submission in submissions)
         {
             if (submission.InstanceId is Guid instanceId && deleted.Contains(instanceId)) continue;
+            charges[submission.SourceId] += submission.Items.Count;
             LogContext context = new()
             {
                 ServiceId = submission.ServiceId, ResourcePayload = submission.ResourcePayload, ScopePayload = submission.ScopePayload,
@@ -103,8 +129,8 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
                 $"服務實例 {item.InstanceId?.ToString("D") ?? "未指定"}", $"/services/{item.ServiceId:D}"), item.RowId));
         await timeline.AppendLocalAsync(entries, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         // Take the shared quota lock only when the transaction is ready to commit.
-        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Application, sourceId), logs.Count + additionalRecordCount, token);
+        LogAdmissionResult admission = await Admission.AdmitApplicationsAsync(db.Database.GetDbConnection(),
+            transaction.GetDbTransaction(), charges, token);
         if (admission.Status != LogAdmissionStatus.Accepted)
             return Receipt(admission);
         await transaction.CommitAsync(token);

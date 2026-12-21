@@ -118,7 +118,7 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
                 ("Trace", "/settings/trace-quota"),
                 ("應用穩定性", "/settings/stability"),
                 ("觀測 健康歷史", "/settings/telemetry-retention"),
-                ("OTLP", "/account/otlp-credentials"),
+                ("Collector", "/settings/collector"),
                 ("Ping 保存", "/settings/ping/retention"),
                 ("封存", "/devices/archived")
             })

@@ -197,7 +197,6 @@
   <data name="顯示各來源已核准服務最後一次成功保存的資料時間（UTC）。刪除歷史資料後，時間可能改變或不再顯示。" xml:space="preserve"><value>显示各来源已核准服务最后一次成功保存的数据时间（UTC）。删除历史数据后，时间可能改变或不再显示。</value></data>
   <data name="無法讀取接收情況，請重新整理後再試。" xml:space="preserve"><value>无法读取接收情况，请刷新后再试。</value></data>
   <data name="目前沒有來源。請先到" xml:space="preserve"><value>当前没有来源。请先到</value></data>
-  <data name="來源憑證管理" xml:space="preserve"><value>来源凭证管理</value></data>
   <data name="建立來源。" xml:space="preserve"><value>建立来源。</value></data>
   <data name="此頁沒有來源。" xml:space="preserve"><value>此页没有来源。</value></data>
   <data name="表格可左右滑動，查看完整接收時間。" xml:space="preserve"><value>表格可左右滑动，查看完整接收时间。</value></data>
@@ -221,36 +220,27 @@
   <data name="下載應用程式 SDK 設定範例" xml:space="preserve"><value>下载应用程序 SDK 设置范例</value></data>
   <data name="。範例需配合已啟用 OpenTelemetry 的應用程式，並設定 Collector 入口與憑證。" xml:space="preserve"><value>。范例需配合已启用 OpenTelemetry 的应用程序，并设置 Collector 入口与凭证。</value></data>
   <data name="設定範例需要哪些資訊？" xml:space="preserve"><value>设置范例需要哪些信息？</value></data>
-  <data name="兩組互相隔離的應用來源各需一個來源憑證；Collector 自身監控另需第三個專用來源憑證。不要把中央來源憑證交給應用程式。" xml:space="preserve"><value>两组互相隔离的应用来源各需一个来源凭证；Collector 自身监控另需第三个专用来源凭证。不要把中央来源凭证交给应用程序。</value></data>
   <data name="各應用程式連線 Collector 使用各自的入口憑證，並使用對應的入口連接埠；不信任的應用不共用憑證。" xml:space="preserve"><value>各应用程序连接 Collector 使用各自的入口凭证，并使用对应的入口端口；不信任的应用不共用凭证。</value></data>
   <data name="平台 HTTPS 網址加上上述 OTLP 接收路徑，以及 Collector 的 TLS 憑證、私密金鑰和平台 CA 憑證。憑證與金鑰應由安全的機密管理方式提供。" xml:space="preserve"><value>平台 HTTPS 网址加上上述 OTLP 接收路径，以及 Collector 的 TLS 凭证、私密密钥和平台 CA 凭证。凭证与密钥应由安全的机密管理方式提供。</value></data>
-  <data name="範例固定配置兩組來源；更多來源需要增加獨立的入口、驗證及轉送管線。更換來源憑證後，須更新設定並重新啟動 Collector。" xml:space="preserve"><value>范例固定配置两组来源；更多来源需要增加独立的入口、验证及转送管线。更换来源凭证后，须更新设置并重新启动 Collector。</value></data>
   <data name="確認服務出現在" xml:space="preserve"><value>确认服务出现在</value></data>
   <data name="清單後加入；核准前只保留必要候選資訊。" xml:space="preserve"><value>清单后加入；核准前只保留必要候选信息。</value></data>
   <data name="加入後回到本頁確認接收時間。接收時間不代表應用服務健康或資料完整。" xml:space="preserve"><value>加入后回到本页确认接收时间。接收时间不代表应用服务健康或数据完整。</value></data>
-  <data name="來源憑證安全性" xml:space="preserve"><value>来源凭证安全性</value></data>
-  <data name="保護來源憑證" xml:space="preserve"><value>保护来源凭证</value></data>
   <data name="互不信任的應用應使用不同來源；共用 Collector 必須分別驗證入口並固定對應來源，不可讓應用自行選擇中央憑證。" xml:space="preserve"><value>互不信任的应用应使用不同来源；共用 Collector 必须分别验证入口并固定对应来源，不可让应用自行选择中央凭证。</value></data>
   <data name="範例使用記憶體批次，Collector 或應用程式中斷時可能遺失尚未送達的平台資料，並不保證恰好一次送達。Collector 的自動設定、升級與健康狀態整理尚未完成；請由負責接入的人員設定目前提供的管線。" xml:space="preserve"><value>范例使用内存批次，Collector 或应用程序中断时可能丢失尚未送达平台的数据，并不保证恰好一次送达。Collector 的自动设置、升级与健康状态整理尚未完成；请由负责接入的人员设置当前提供的管线。</value></data>
   <data name="尚無資料" xml:space="preserve"><value>尚无数据</value></data>
-  <data name="來源憑證未通過" xml:space="preserve"><value>来源凭证未通过</value></data>
   <data name="來源授權已失效" xml:space="preserve"><value>来源授权已失效</value></data>
   <data name="服務未核准或已停收" xml:space="preserve"><value>服务未核准或已停止收集</value></data>
   <data name="服務發現" xml:space="preserve"><value>服务发现</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>查看最近三分钟仍有回报的服务；应用服务不需要绑定设备。</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>加入后默认为私有；加入不代表已开始收集或服务正常。</value></data>
-  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>请保存“{0}”的来源凭证</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>凭证只显示这一次。请安全保存，不要贴到网址或公开记录；丢失时可再次更换凭证。</value></data>
-  <data name="來源憑證" xml:space="preserve"><value>来源凭证</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>请将凭证安全交给负责设置应用来源的人员。来源开始回报后，最近三分钟内有回报的服务会出现在下方清单，供管理员确认加入。</value></data>
   <data name="目前可用的來源回報資訊" xml:space="preserve"><value>当前可用的来源回报信息</value></data>
-  <data name="使用 HTTPS 將來源憑證放在 Authorization: Bearer 標頭，向此平台的 " xml:space="preserve"><value>使用 HTTPS 将来源凭证放在 Authorization: Bearer 标头，向此平台的 </value></data>
   <data name=" 傳送 JSON 欄位 " xml:space="preserve"><value> 传送 JSON 字段 </value></data>
   <data name="、" xml:space="preserve"><value>、</value></data>
   <data name=" 及 " xml:space="preserve"><value> 及 </value></data>
   <data name="。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。" xml:space="preserve"><value>。只传送服务标识数据，不要传送 Log、Metric 或 Trace。</value></data>
   <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端。" xml:space="preserve"><value>这个入口只建立待加入候选，并非 OpenTelemetry 接收端。</value></data>
-  <data name="來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。" xml:space="preserve"><value>来源凭证可向该来源下所有仍获授权收集的已加入服务写入数据。互不信任的应用请使用不同来源；不要将中央来源凭证交给共用 Collector 的应用端。</value></data>
   <data name="服務候選清單" xml:space="preserve"><value>服务候选清单</value></data>
   <data name="請先確認服務名稱、環境與來源，再加入。停止回報超過三分鐘便不再顯示；核准前不保存完整遙測。" xml:space="preserve"><value>请先确认服务名称、环境与来源，再加入。停止回报超过三分钟便不再显示；核准前不保存完整遥测。</value></data>
   <data name="無法讀取清單，請重新整理後再試。" xml:space="preserve"><value>无法读取清单，请刷新后再试。</value></data>
@@ -264,7 +254,6 @@
   <data name="加入服務" xml:space="preserve"><value>加入服务</value></data>
   <data name="我已確認來源及環境，並了解服務預設為私人" xml:space="preserve"><value>我已确认来源及环境，并了解服务默认为私有</value></data>
   <data name="候選清單分頁" xml:space="preserve"><value>候选清单分页</value></data>
-  <data name="來源憑證可讓應用來源回報待加入服務的基本資訊。撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>来源凭证可让应用来源回报待加入服务的基本信息。撤销后，该来源会立即失去回报授权。</value></data>
   <data name="來源名稱" xml:space="preserve"><value>来源名称</value></data>
   <data name="建立來源" xml:space="preserve"><value>建立来源</value></data>
   <data name="無法讀取來源，請重新整理後再試。" xml:space="preserve"><value>无法读取来源，请刷新后再试。</value></data>
@@ -272,7 +261,6 @@
   <data name="可使用" xml:space="preserve"><value>可使用</value></data>
   <data name="撤銷來源" xml:space="preserve"><value>撤销来源</value></data>
   <data name="我了解撤銷會立即停止該來源授權" xml:space="preserve"><value>我了解撤销会立即停止该来源授权</value></data>
-  <data name="更換來源憑證" xml:space="preserve"><value>更换来源凭证</value></data>
   <data name="更換後舊憑證立即失效，請更新使用該來源的 Collector 設定。服務身分與已核准狀態會保留。" xml:space="preserve"><value>更换后旧凭证立即失效，请更新使用该来源的 Collector 设置。服务身份与已核准状态会保留。</value></data>
   <data name="選擇來源" xml:space="preserve"><value>选择来源</value></data>
   <data name="請選擇來源" xml:space="preserve"><value>请选择来源</value></data>
@@ -292,20 +280,17 @@
   <data name="無法確認撤銷結果，請重新整理並檢查。" xml:space="preserve"><value>无法确认撤销结果，请刷新并检查。</value></data>
   <data name="更換憑證需要安全連線（HTTPS）。" xml:space="preserve"><value>更换凭证需要安全连接（HTTPS）。</value></data>
   <data name="請選擇來源並確認更換憑證的影響。" xml:space="preserve"><value>请选择来源并确认更换凭证的影响。</value></data>
-  <data name="來源憑證已更換，請立即保存並更新 Collector 設定。" xml:space="preserve"><value>来源凭证已更换，请立即保存并更新 Collector 设置。</value></data>
   <data name="來源已變更、撤銷或不存在，請重新整理後確認。" xml:space="preserve"><value>来源已变更、撤销或不存在，请刷新后确认。</value></data>
   <data name="無法確認更換結果，請重新整理並檢查；如有需要可再次更換憑證。" xml:space="preserve"><value>无法确认更换结果，请刷新并检查；如有需要可再次更换凭证。</value></data>
   <data name="無法確認撤銷結果，請重新整理後檢查。" xml:space="preserve"><value>无法确认撤销结果，请刷新后检查。</value></data>
   <data name="Collector 回報" xml:space="preserve"><value>Collector 回报</value></data>
   <data name="查看已選服務的執行個體最近回報時間。" xml:space="preserve"><value>查看已选服务实例最近回报时间。</value></data>
-  <data name="請選擇使用 Collector 專用來源憑證的監控服務；服務名稱本身無法證明來源。回報時間不代表所有管線或應用服務正常。" xml:space="preserve"><value>请选择使用 Collector 专用来源凭证的监控服务；服务名称本身无法证明来源。回报时间不代表所有管线或应用服务正常。</value></data>
   <data name="已登記的 Collector" xml:space="preserve"><value>已登记的 Collector</value></data>
   <data name="無法讀取登記資料，請重新整理後再試。" xml:space="preserve"><value>无法读取登记数据，请刷新后再试。</value></data>
   <data name="此頁沒有 Collector。" xml:space="preserve"><value>此页没有 Collector。</value></data>
   <data name="尚未登記 Collector。" xml:space="preserve"><value>尚未登记 Collector。</value></data>
   <data name="查看回報" xml:space="preserve"><value>查看回报</value></data>
   <data name="管理來源對應" xml:space="preserve"><value>管理来源对应</value></data>
-  <data name="來源憑證已撤銷" xml:space="preserve"><value>来源凭证已撤销</value></data>
   <data name="監控服務已停收" xml:space="preserve"><value>监控服务已停止收集</value></data>
   <data name="監控服務：" xml:space="preserve"><value>监控服务：</value></data>
   <data name="Collector 分頁" xml:space="preserve"><value>Collector 分页</value></data>
@@ -324,7 +309,6 @@
   <data name="服務識別碼：" xml:space="preserve"><value>服务标识符：</value></data>
   <data name="來源識別碼：" xml:space="preserve"><value>来源标识符：</value></data>
   <data name="顯示截至 {0} UTC 前 24 小時內保存的 uptime 回報；每個執行個體選取量測時間最新的一筆，並顯示該筆保存時間。舊資料清除或來源未回報時可能沒有資料。" xml:space="preserve"><value>显示截至 {0} UTC 前 24 小时内保存的 uptime 回报；每个实例选取测量时间最新的一笔，并显示该笔保存时间。旧数据清除或来源未回报时可能没有数据。</value></data>
-  <data name="此來源憑證已撤銷；先前回報不能代表目前狀態。" xml:space="preserve"><value>此来源凭证已撤销；先前回报不能代表当前状态。</value></data>
   <data name="此服務已停收；先前回報不能代表目前狀態。" xml:space="preserve"><value>此服务已停止收集；先前回报不能代表当前状态。</value></data>
   <data name="此頁沒有可辨識的執行個體。" xml:space="preserve"><value>此页没有可识别的实例。</value></data>
   <data name="表格可左右滑動，查看完整時間。" xml:space="preserve"><value>表格可左右滑动，查看完整时间。</value></data>
@@ -339,10 +323,8 @@
   <data name="登記此 Collector" xml:space="preserve"><value>登记此 Collector</value></data>
   <data name="登記僅建立管理對應，不會自動驗證來源或變更收集設定。" xml:space="preserve"><value>登记仅建立管理对应，不会自动验证来源或变更收集设置。</value></data>
   <data name="Collector 名稱" xml:space="preserve"><value>Collector 名称</value></data>
-  <data name="我已確認此服務使用僅供 Collector 自身監控的來源憑證" xml:space="preserve"><value>我已确认此服务使用仅供 Collector 自身监控的来源凭证</value></data>
   <data name="登記 Collector" xml:space="preserve"><value>登记 Collector</value></data>
   <data name="返回管線接入" xml:space="preserve"><value>返回管线接入</value></data>
-  <data name="請填寫名稱，並確認監控來源憑證的用途。" xml:space="preserve"><value>请填写名称，并确认监控来源凭证的用途。</value></data>
   <data name="無法確認登記結果，請重新整理後檢查。" xml:space="preserve"><value>无法确认登记结果，请刷新后检查。</value></data>
   <data name="Collector 已登記。" xml:space="preserve"><value>Collector 已登记。</value></data>
   <data name="此監控服務已登記，請重新整理後確認。" xml:space="preserve"><value>此监控服务已登记，请刷新后确认。</value></data>
@@ -353,7 +335,6 @@
   <data name="此對應只供管理與查詢，不會修改 Collector 設定或授予資料接收權限。請確認轉送元件名稱與實際設定一致。" xml:space="preserve"><value>此对应只供管理与查询，不会修改 Collector 设置或授予数据接收权限。请确认转送组件名称与实际设置一致。</value></data>
   <data name="找不到此 Collector。" xml:space="preserve"><value>找不到此 Collector。</value></data>
   <data name="監控來源：" xml:space="preserve"><value>监控来源：</value></data>
-  <data name="監控來源憑證已撤銷。" xml:space="preserve"><value>监控来源凭证已撤销。</value></data>
   <data name="監控服務已停收。" xml:space="preserve"><value>监控服务已停止收集。</value></data>
   <data name="目前來源對應" xml:space="preserve"><value>当前来源对应</value></data>
   <data name="尚未加入來源對應。" xml:space="preserve"><value>尚未加入来源对应。</value></data>
@@ -1141,7 +1122,6 @@
   <data name="請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。" xml:space="preserve"><value>请将凭证安全交给负责设置应用来源的人员。创建应用服务时选择此来源。</value></data>
   <data name="命名空間（選填）" xml:space="preserve"><value>命名空间（选填）</value></data>
   <data name="遙測來源" xml:space="preserve"><value>遥测来源</value></data>
-  <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>来源凭证用于接收应用遥测；撤销后，该来源会立即失去上报授权。</value></data>
   <data name="建立服務。" xml:space="preserve"><value>创建服务。</value></data>
   <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>创建应用服务，并选择对应的来源。</value></data>
   <data name="應用主動回報" xml:space="preserve"><value>应用主动上报</value></data>
@@ -1151,7 +1131,6 @@
   <data name="選擇應用主動回報時不需填寫網址。" xml:space="preserve"><value>选择应用主动上报时无需填写网址。</value></data>
   <data name="此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。" xml:space="preserve"><value>此策略只适用于平台主动连接的 HTTP 健康检查；应用主动上报不受网段设置影响。每行输入一个 IP 地址或 CIDR 网段。</value></data>
   <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>尚未设置允许网段，平台不会执行 HTTP 健康检查。</value></data>
-  <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>应用主动上报时，使用来源凭证在 Authorization 标头发送 Bearer 令牌，以 POST 将 JSON 发送至下方路径；state 1、2、3 分别代表正常、降级、异常。每次检查生成新的 UUID v7 作为 reportId，重发同一结果时保留原值，observedAt 使用 UTC。</value></data>
   <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>选择 HTTP 时可留空稍后设置；填写的网址须能从 Vigiloom 连接，且地址须在允许网段内。应用主动上报不需要网址。</value></data>
   <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>健康状态仅供参考；数据不足不代表实例已移除。</value></data>
   <data name="健康狀態" xml:space="preserve"><value>健康状态</value></data>

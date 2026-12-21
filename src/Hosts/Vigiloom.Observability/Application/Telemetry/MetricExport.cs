@@ -17,10 +17,10 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
     private const int MaximumPoints = 10_000;
     private sealed record Group(ResourceMetrics Resource, ScopeMetrics Scope, ResourceIdentity Identity, MetricIngestion.MetricGroup Data);
 
-    internal async Task<ExportResult> WriteAsync(Guid authenticatedSourceId, ExportMetricsServiceRequest request, CancellationToken token, byte[]? version = null)
+    internal async Task<ExportResult> WriteAsync(Guid? trustedSource, ExportMetricsServiceRequest request, CancellationToken token, byte[]? version = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (authenticatedSourceId.Version != 7 || request.CalculateSize() > MaximumRequestBytes ||
+        if (trustedSource is { Version: not 7 } || request.CalculateSize() > MaximumRequestBytes ||
             request.ResourceMetrics.Sum(x => x.ScopeMetrics.Sum(y => (long)y.Metrics.Count)) > MaximumGroups)
             return new(ExportStatus.Invalid, 0);
         long totalPoints = 0;
@@ -48,19 +48,13 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        foreach (ServiceKey? key in keys)
-        {
-            CandidateObservation observation = version is null
-                ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
-                : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
-            if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
-                return new(ExportStatus.Retry, 0, TimeSpan.FromMinutes(1));
-            if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        }
+        if (trustedSource is Guid sourceId &&
+            await BatchAuthorization.ObserveAsync(candidates, sourceId, version, keys, token) is { } failure)
+            return failure;
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, trustedSource, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
@@ -84,7 +78,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             { rejected += group.Data.Points.Count; continue; }
             if (diagnostics is not null && !group.Data.Metadata.Name.StartsWith("otelcol_", StringComparison.Ordinal))
             {
-                await StabilityMetricWriter.RecordAsync(db, authenticatedSourceId, binding.ServiceId, instance.InstanceId,
+                await StabilityMetricWriter.RecordAsync(db, binding.SourceId, binding.ServiceId, instance.InstanceId,
                     group.Resource, group.Scope, group.Data, received, policy!, token);
                 Metric metric = group.Data.Metadata.Clone();
                 foreach (MetricIngestion.MetricValue value in group.Data.Points)

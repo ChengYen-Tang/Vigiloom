@@ -108,7 +108,7 @@ public sealed class TraceIngestionTests(TestContext context)
             await using IDbContextTransaction write = await writer.Database.BeginTransactionAsync(token);
             await writer.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
             TraceWriteGroup group = new(new ResourceSpans { Resource = new Resource() }, new ScopeSpans(),
-                new(InstanceResolutionStatus.Unidentified, new(service.Id, now), null));
+                new(InstanceResolutionStatus.Unidentified, new(service.Id, now, service.SourceId), null));
             TraceContext resolved = Assert.ContainsSingle(await TraceIngestion.ResolveContextsAsync(writer, [group], token));
             Assert.AreEqual(service.Id, resolved.ServiceId);
             await writer.SaveChangesAsync(token);

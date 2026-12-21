@@ -1,9 +1,12 @@
 namespace Vigiloom.Observability.Domain;
 
-/// <summary>An independently authenticated telemetry source, not a person or host Agent.</summary>
+/// <summary>Groups application registrations. Only explicit health and discovery reports use the verifier.</summary>
 public sealed class ServiceSource
 {
     private ServiceSource() { }
+
+    // No reporting key exists until an administrator requests one.
+    public ServiceSource(string name, DateTimeOffset createdAt) : this(name, new byte[32], createdAt) { }
 
     public ServiceSource(string name, byte[] verifier, DateTimeOffset createdAt)
     {
@@ -25,8 +28,11 @@ public sealed class ServiceSource
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
+    internal static ServiceSource FromRegistration(Guid id, string name, DateTimeOffset now) =>
+        id.Version == 7 ? new(name, now) { Id = id } : throw new ArgumentException("Invalid source ID.", nameof(id));
+
     internal static ServiceSource CreateSelf(DateTimeOffset now) =>
-        new("Vigiloom Self", System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), now) { IsSelf = true };
+        new("Vigiloom Self", now) { IsSelf = true };
     public void ReplaceVerifier(byte[] verifier, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(verifier);

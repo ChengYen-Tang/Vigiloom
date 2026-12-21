@@ -1,4 +1,3 @@
-using Vigiloom.Contracts.Services;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Observability.Domain;
@@ -6,31 +5,12 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application;
 
-/// <summary>Issues and validates dedicated application-source credentials. Callers authorize issuance and revocation.</summary>
+/// <summary>Validates reporting keys for health reports and discovery observations only.</summary>
 public sealed class SourceCredentials(IDbContextFactory<ServiceObservabilityDbContext> contexts, TimeProvider clock)
 {
+    private sealed record ReportingKey(Guid Id, byte[] Verifier, byte[] Version);
     private const string Prefix = "vls_";
     private const int SecretLength = 32;
-
-    internal async Task<SourceCredentialIssue> IssueAsync(string name, CancellationToken token)
-    {
-        (ServiceSource source, string credential) = Create(name, clock.GetUtcNow());
-        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        db.Sources.Add(source);
-        await db.SaveChangesAsync(token);
-        return new(source.Id, credential);
-    }
-
-    internal static (ServiceSource Source, string Credential) Create(string name, DateTimeOffset now)
-    {
-        byte[] secret = RandomNumberGenerator.GetBytes(SecretLength);
-        try
-        {
-            ServiceSource source = new(name, SHA256.HashData(secret), now);
-            return (source, $"{Prefix}{source.Id:D}.{Base64Url(secret)}");
-        }
-        finally { CryptographicOperations.ZeroMemory(secret); }
-    }
 
     internal static (byte[] Verifier, string Credential) CreateFor(Guid sourceId)
     {
@@ -50,9 +30,9 @@ public sealed class SourceCredentials(IDbContextFactory<ServiceObservabilityDbCo
         try
         {
             await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-            var source = await db.Sources.AsNoTracking().Where(x => x.Id == sourceId && x.RevokedAt == null)
-                .Select(x => new { x.Id, x.Verifier, x.Version }).SingleOrDefaultAsync(token);
-            if (source is null) return null;
+            ReportingKey? source = await db.Sources.AsNoTracking().Where(x => x.Id == sourceId && !x.IsSelf && x.RevokedAt == null)
+                .Select(x => new ReportingKey(x.Id, x.Verifier, x.Version)).SingleOrDefaultAsync(token);
+            if (source is null || !source.Verifier.AsSpan().ContainsAnyExcept((byte)0)) return null;
             byte[] verifier = SHA256.HashData(secret);
             return CryptographicOperations.FixedTimeEquals(verifier, source.Verifier) ? new(source.Id, source.Version) : null;
         }

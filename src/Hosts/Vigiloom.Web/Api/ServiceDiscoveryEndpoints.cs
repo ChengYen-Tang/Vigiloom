@@ -22,12 +22,12 @@ internal static class ServiceDiscoveryEndpoints
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
                 if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 128) return Results.BadRequest();
-                SourceCredentialIssue issued = await administration.IssueAsync(request.Name, actor, token);
+                SourceCreated created = await administration.CreateAsync(request.Name, actor, token);
                 context.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(new ServiceSourceCredential(issued.SourceId, issued.Secret));
+                return Results.Ok(created);
             }, allowApiCredential: false))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))
-            .Produces<ServiceSourceCredential>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(413).ProducesProblem(429);
+            .Produces<SourceCreated>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(413).ProducesProblem(429);
         sources.MapPost("/{sourceId:guid}/revoke", async (Guid sourceId, HttpContext context, SourceManagement administration, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
@@ -41,7 +41,7 @@ internal static class ServiceDiscoveryEndpoints
             ApplicationRegistrationClient registration, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                if (request.SourceId.Version != 7 || string.IsNullOrWhiteSpace(request.ServiceKey) ||
+                if (request.SourceId is { Version: not 7 } || string.IsNullOrWhiteSpace(request.ServiceKey) ||
                     string.IsNullOrWhiteSpace(request.Environment) || string.IsNullOrWhiteSpace(request.DisplayName)) return Results.BadRequest();
                 try
                 {
@@ -75,4 +75,4 @@ internal static class ServiceDiscoveryEndpoints
 }
 
 /// <summary>Application identity and telemetry source selected by an administrator.</summary>
-internal sealed record RegisterApplicationInput(Guid SourceId, string ServiceKey, string Environment, string DisplayName, string? ServiceNamespace);
+internal sealed record RegisterApplicationInput(Guid? SourceId, string ServiceKey, string Environment, string DisplayName, string? ServiceNamespace);

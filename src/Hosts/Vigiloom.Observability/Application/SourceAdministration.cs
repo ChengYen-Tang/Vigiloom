@@ -8,23 +8,23 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application;
 
-/// <summary>Manages source credentials and writes an audit event in the same transaction.</summary>
+/// <summary>Manages sources and health reporting keys and writes an audit event in the same transaction.</summary>
 public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityDbContext> contexts, IOperationAuditWriter<OperationAudit> audit,
     IEnumerable<IHealthTransitionSink>? transitions = null)
 {
-    public async Task<SourceCredentialIssue> IssueAsync(string name, Guid actorId, CancellationToken token)
+    public async Task<SourceCreated> CreateAsync(string name, Guid actorId, CancellationToken token)
     {
         if (actorId == Guid.Empty) throw new ArgumentException("An administrator is required.", nameof(actorId));
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
-        (Domain.ServiceSource source, string credential) = SourceCredentials.Create(name, now);
+        Domain.ServiceSource source = new(name, now);
         db.Sources.Add(source);
         await db.SaveChangesAsync(token);
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new OperationAudit(actorId, source.Id, now, new ServiceSourceChanged(ServiceSourceAction.Issued)), token);
         await transaction.CommitAsync(token);
-        return new(source.Id, credential);
+        return new(source.Id);
     }
 
     public async Task<bool> RevokeAsync(Guid sourceId, Guid actorId, CancellationToken token)

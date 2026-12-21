@@ -2,23 +2,18 @@
 
 [文件首頁](../README.md) › [管理員操作手冊](README.md) · [English](../../en/administrator/telemetry.md)
 
-先[建立來源並加入應用服務](application.md)。以下沿用「訂單 API」的設定。
-
-根目錄的 Compose 套件沒有啟動外部應用使用的 Collector。已有 OpenTelemetry SDK 的應用可依[應用環境變數範例](../../../deploy/collector/application.env.example)設定。以下以[雙來源 Collector 範例](../../../deploy/collector/isolated-sources.example.yaml)的來源 A 說明，請換成實際主機名稱與憑證。
-
-| 傳送方向 | 設定 |
-| --- | --- |
-| 訂單 API → Collector | 應用使用下方設定。另在密鑰設定中提供 `OTEL_EXPORTER_OTLP_HEADERS`，使送出的 `Authorization` 標頭為 `Bearer <來源 A 入口密鑰>`，與 Collector 的 `VIGILOOM_INGRESS_A_TOKEN` 相符 |
-| Collector → Gateway | 設定 `VIGILOOM_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp`。`VIGILOOM_SOURCE_A_TOKEN` 填入平台發行的來源憑證，範例中的 exporter 會加上 Bearer 標頭 |
+請先[加入應用服務](application.md)。若要從應用直接傳送 OTLP/HTTP protobuf 到 Gateway，請在 SDK 設定下列環境變數。
 
 ```dotenv
 OTEL_SERVICE_NAME=orders-api
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example:4318
+OTEL_EXPORTER_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp
 ```
 
-Collector 以 OTLP/HTTP protobuf 分別送往上述 Gateway 路徑下的 `/v1/metrics`、`/v1/logs` 和 `/v1/traces`。入口密鑰和平台來源憑證要分開保存。範例另有來源 B、Collector 自身監控與 TLS 檔案設定，使用前請填妥或移除不使用的區段與引用。
+SDK 會接上 `/v1/metrics`、`/v1/logs` 或 `/v1/traces`。平台不要求 OTLP 權杖。服務名稱等欄位只能比對應用身分，無法驗證傳送者，請限制只有可信任的來源能連到這些路徑。
+
+若使用 [Collector](../../../deploy/collector/README.md)，請將 SDK 端點改為 Collector 入口，並在 Collector 將 `VIGILOOM_OTLP_ENDPOINT` 設為上述 Gateway 網址。範例中只有 SDK 到 Collector 之間使用入口密鑰。根目錄的 Compose 不會啟動外部 Collector。
 
 對訂單 API 送出幾次正常請求，等一次匯出週期。到 **健康與遙測來源** 核對 **最近遙測** 是否更新，再到 **健康與穩定性** 查看請求數、HTTP 錯誤率與延遲。
 
@@ -32,4 +27,4 @@ Collector 以 OTLP/HTTP protobuf 分別送往上述 Gateway 路徑下的 `/v1/me
 
 ---
 
-[設定應用主動回報](push-health.md) · [管理個人存取權杖與 OTLP 憑證](credentials.md)
+[設定應用主動回報](push-health.md) · [管理個人存取權杖](credentials.md)

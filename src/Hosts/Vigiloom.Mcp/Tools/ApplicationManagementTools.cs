@@ -29,8 +29,8 @@ internal sealed class ApplicationManagementTools(IApplicationManagement applicat
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = false, UseStructuredContent = true),
-     Description("Register an application using its telemetry source and service identity.")]
-    public Task<RegisterApplicationResult> RegisterApplication(Guid sourceId, string serviceKey, string environment, string displayName, string serviceNamespace, CancellationToken token) =>
+     Description("Register an application by service identity. Omit sourceId to create a dedicated source.")]
+    public Task<RegisterApplicationResult> RegisterApplication(string serviceKey, string environment, string displayName, string serviceNamespace, CancellationToken token, Guid? sourceId = null) =>
         registration.RegisterAsync(new(sourceId, serviceKey, environment, displayName, serviceNamespace, http.ActorId()), token);
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]

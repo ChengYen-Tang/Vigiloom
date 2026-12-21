@@ -133,7 +133,7 @@ public static class ServiceReceptionAuthorization
         if (!await reader.ReadAsync(token)) throw new InvalidOperationException("Missing telemetry authorization result.");
         ReceptionBindingStatus status = (ReceptionBindingStatus)reader.GetInt32(0);
         if (status != ReceptionBindingStatus.Ready) return new(status);
-        ServiceReceptionBinding? binding = reader.IsDBNull(1) ? null : new(reader.GetGuid(1), reader.GetFieldValue<DateTimeOffset>(2));
+        ServiceReceptionBinding? binding = reader.IsDBNull(1) ? null : new(reader.GetGuid(1), reader.GetFieldValue<DateTimeOffset>(2), sourceId);
         return new(status, binding, new(reader.GetInt32(3), reader.GetInt32(4)), reader.GetFieldValue<DateTimeOffset>(5),
             reader.IsDBNull(6) ? null : reader.GetString(6));
     }
@@ -157,7 +157,7 @@ public static class ServiceReceptionAuthorization
         Add(service, "@key", DbType.String, serviceKey, 128);
         Add(service, "@environment", DbType.String, environment, 64);
         await using DbDataReader reader = await service.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? new ServiceReceptionBinding(reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(1)) : null;
+        return await reader.ReadAsync(token) ? new ServiceReceptionBinding(reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(1), authenticatedSourceId) : null;
     }
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
@@ -178,4 +178,4 @@ internal enum ReceptionBindingStatus { SourceUnavailable = 0, Busy = 1, Ready = 
 internal readonly record struct LockedReceptionBinding(ReceptionBindingStatus Status, ServiceReceptionBinding? Binding = null,
     InstanceLimits Limits = default, DateTimeOffset ReceivedAt = default, string? StabilitySettingsJson = null);
 
-public sealed record ServiceReceptionBinding(Guid ServiceId, DateTimeOffset ApprovedAt);
+public sealed record ServiceReceptionBinding(Guid ServiceId, DateTimeOffset ApprovedAt, Guid SourceId);

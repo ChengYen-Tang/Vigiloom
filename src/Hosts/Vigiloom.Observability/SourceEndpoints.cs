@@ -10,10 +10,10 @@ internal static class SourceEndpoints
         RouteGroupBuilder sources = app.MapGroup("/internal/v1/observation-sources");
         sources.MapGet("/", async (SourceAdministration administration, CancellationToken token, int page = 1) =>
             page is < 1 or > 200 ? Results.BadRequest() : Results.Ok(await administration.ListAsync(page, token)));
-        sources.MapPost("/", async (IssueServiceSourceCommand command, SourceAdministration administration, CancellationToken token) =>
+        sources.MapPost("/", async (CreateServiceSourceCommand command, SourceAdministration administration, CancellationToken token) =>
         {
             if (command.ActorId.Version != 7 || string.IsNullOrWhiteSpace(command.Name) || command.Name.Length > 128) return Results.BadRequest();
-            return Results.Ok(await administration.IssueAsync(command.Name, command.ActorId, token));
+            return Results.Ok(await administration.CreateAsync(command.Name, command.ActorId, token));
         });
         sources.MapPost("/{id:guid}/revoke", async (Guid id, RevokeServiceSourceCommand command, SourceAdministration administration, CancellationToken token) =>
         {

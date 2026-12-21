@@ -117,7 +117,7 @@ public sealed class DeviceChangeMessagingTests
                     {
                         await using (ResourcesDbContext db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                         {
-                            db.ApplicationCandidates.Add(new(registration.SourceId, registration.ServiceKey, registration.Environment,
+                            db.ApplicationCandidates.Add(new(registration.SourceId!.Value, registration.ServiceKey, registration.Environment,
                                 registration.DisplayName, registration.ServiceNamespace, DateTimeOffset.UtcNow));
                             await db.SaveChangesAsync(token);
                         }

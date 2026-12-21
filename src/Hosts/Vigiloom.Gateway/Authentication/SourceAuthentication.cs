@@ -13,8 +13,6 @@ internal sealed class SourceAuthentication(IOptionsMonitor<AuthenticationSchemeO
     protected override string ClientName => SchemeName;
     protected override string IdentityPath => "internal/telemetry/source/identity";
     protected override bool VerifyRejectedRequests => true;
-    protected override void ConfigureRequest(HttpRequestMessage request) =>
-        request.Headers.TryAddWithoutValidation("X-Vigiloom-Telemetry-Ingress", Request.Path.StartsWithSegments("/api/v1/otlp") ? "otlp" : "discovery");
 
     protected override async Task<Claim[]?> ReadIdentityAsync(HttpResponseMessage response, CancellationToken token)
     {

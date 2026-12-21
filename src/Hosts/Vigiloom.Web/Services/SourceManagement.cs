@@ -7,8 +7,8 @@ namespace Vigiloom.Web.Services;
 
 internal sealed class SourceManagement(HttpClient client) : SourceDirectory(client)
 {
-    public Task<SourceCredentialIssue> IssueAsync(string name, Guid actor, CancellationToken token) =>
-        PostAsync<SourceCredentialIssue>("internal/v1/observation-sources", new IssueServiceSourceCommand(name, actor), token);
+    public Task<SourceCreated> CreateAsync(string name, Guid actor, CancellationToken token) =>
+        PostAsync<SourceCreated>("internal/v1/observation-sources", new CreateServiceSourceCommand(name, actor), token);
 
     public async Task<bool> RevokeAsync(Guid id, Guid actor, CancellationToken token)
     {

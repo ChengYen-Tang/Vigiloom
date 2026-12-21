@@ -10,12 +10,12 @@ The example shows a **Disabled** target. Open **Edit health checks**, select **E
 
 1. Copy the service ID from the application URL `/services/{serviceId}`. While signed in as an administrator, open `/api/v1/service-health/targets?serviceId={serviceId}` on the same Gateway in that browser. Replace the placeholder, including braces, with the actual ID.
 2. Find the enabled push target (`enabled=true`, `mode=1`) in the response. Use its `id` as `targetId`. If several targets match, check `instanceId`.
-3. Configure the reporter to send the following request over HTTPS to the Gateway with the application's source credential. Replace the host, IDs, timestamp, and state. The sample reports a healthy result.
+3. Under **Platform settings → Collector and sources**, select **Reporting key** for the application's source. Generate the key, save it securely and configure the reporter to send it over HTTPS. Replacing a key invalidates the previous one for all reporters on that source. The example reports a healthy result.
 
 ```http
 POST /api/v1/health-reports/{targetId} HTTP/1.1
 Host: monitor.example:7043
-Authorization: Bearer <platform source credential>
+Authorization: Bearer <reporting key>
 Content-Type: application/json
 
 {"reportId":"<UUID v7 for this report>","observedAt":"<UTC time of this check>","state":1}
@@ -27,4 +27,4 @@ HTTP 204 means the platform accepted the report. Health status changes according
 
 ---
 
-[Configure the Collector and verify telemetry](telemetry.md) · [Manage personal access tokens and OTLP credentials](credentials.md)
+[Configure the Collector and verify telemetry](telemetry.md) · [Manage personal access tokens](credentials.md)

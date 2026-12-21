@@ -27,12 +27,25 @@ public static class LogAdmission
         return DebitAsync(connection, transaction, AdmitSql, source, count, token);
     }
 
+    internal static Task<LogAdmissionResult> AdmitApplicationsAsync(DbConnection connection, DbTransaction transaction,
+        Dictionary<Guid, int> charges, CancellationToken token)
+    {
+        if (charges.Count == 1)
+        {
+            (Guid id, int count) = charges.First();
+            return AdmitAsync(connection, transaction, new(LogSourceKind.Application, id), count, token);
+        }
+        string json = System.Text.Json.JsonSerializer.Serialize(charges);
+        return DebitAsync(connection, transaction, MultiSourceSql, new(LogSourceKind.Application, charges.First().Key),
+            charges.Values.Sum(), token, json);
+    }
+
     // A reservation writes only the buckets. Keep its transaction and commit in the same SQL command.
     internal static Task<LogAdmissionResult> ReserveAsync(DbConnection connection, Guid sourceId, int count, CancellationToken token) =>
         DebitAsync(connection, null, ReserveSql, new(LogSourceKind.Application, sourceId), count, token);
 
     private static async Task<LogAdmissionResult> DebitAsync(DbConnection connection, DbTransaction? transaction,
-        string sql, LogSource source, int count, CancellationToken token)
+        string sql, LogSource source, int count, CancellationToken token, string? charges = null)
     {
         if (source.Kind is not (LogSourceKind.Agent or LogSourceKind.Application) || source.Id.Version != 7 || count <= 0)
             throw new ArgumentException("A trusted source and positive record count are required.");
@@ -45,7 +58,8 @@ public static class LogAdmission
         command.CommandText = sql;
         Add(command, "@global", DbType.Guid, Guid.Empty);
         Add(command, "@kind", DbType.Byte, (byte)source.Kind);
-        Add(command, "@source", DbType.Guid, source.Id);
+        if (charges is null) Add(command, "@source", DbType.Guid, source.Id);
+        else Add(command, "@charges", DbType.String, charges);
         Add(command, "@count", DbType.Int32, count);
         Add(command, "@unit", DbType.Int64, TokenBucket.Unit);
         Add(command, "@defaultSourceRate", DbType.Int32, defaults.SourceRate);
@@ -83,7 +97,7 @@ public static class LogAdmission
         """;
 
     // Positive values are retry delays in microseconds, zero is admission, and negatives are rejection codes.
-    private const string DebitSql = $$"""
+    private const string PolicySql = """
         SET NOCOUNT ON;
         DECLARE @debitResult bigint;
         DECLARE @minTime datetimeoffset(7) = '0001-01-01T00:00:00+00:00', @globalKind tinyint = 0;
@@ -93,23 +107,17 @@ public static class LogAdmission
         SELECT @sourceRate = [SourceRate], @sourceBurst = [SourceBurst], @globalRate = [GlobalRate], @globalBurst = [GlobalBurst],
                @version = [Version], @updatedAt = [UpdatedAt]
         FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central';
+        """;
+
+    private const string DebitSql = PolicySql + "\n" + """
         IF @count > @sourceBurst OR @count > @globalBurst
         BEGIN
             SET @debitResult = -2;
             GOTO DebitFinished;
         END;
 
-        DECLARE @lockResult int;
-        EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive',
-             @LockOwner = 'Transaction', @LockTimeout = 5000;
-        IF @lockResult < 0
-        BEGIN
-            SET @debitResult = -1;
-            GOTO DebitFinished;
-        END;
-
-        DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
-                @needed bigint = @count * @unit;
+        """ + "\n" + LockSql + "\n" + $$"""
+        DECLARE @needed bigint = @count * @unit;
         DECLARE @globalTokens bigint, @sourceTokens bigint, @globalLast datetimeoffset(7), @sourceLast datetimeoffset(7),
                 @retry bigint;
         SELECT @globalTokens = MAX(CASE WHEN limits.Kind = @globalKind THEN calculated.Remaining ELSE -@needed END),
@@ -142,5 +150,51 @@ public static class LogAdmission
                               WHERE bucket.Kind = debit.Kind AND bucket.SourceId = debit.SourceId);
         SET @debitResult = 0;
         DebitFinished:
+        """;
+
+    private const string LockSql = """
+        DECLARE @lockResult int;
+        EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive',
+             @LockOwner = 'Transaction', @LockTimeout = 5000;
+        IF @lockResult < 0
+        BEGIN
+            SET @debitResult = -1;
+            GOTO DebitFinished;
+        END;
+
+        DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+        """;
+
+    // One OTLP request may include several sources. Debit the global bucket once and
+    // all source buckets together, so a rejected source cannot partially commit a batch.
+    private const string MultiSourceSql = PolicySql + "\n" + """
+        DECLARE @sources TABLE (SourceId uniqueidentifier PRIMARY KEY, Records int);
+        INSERT INTO @sources SELECT CONVERT(uniqueidentifier, [key]), CONVERT(int, [value])
+            FROM OPENJSON(@charges) WHERE CONVERT(int, [value]) > 0;
+        IF @count > @globalBurst OR EXISTS (SELECT 1 FROM @sources WHERE Records > @sourceBurst)
+        BEGIN
+            SELECT CONVERT(bigint, -2);
+            RETURN;
+        END;
+        """ + "\n" + LockSql + "\n" + $$"""
+        DECLARE @debits TABLE (Kind tinyint, SourceId uniqueidentifier, Tokens bigint, LastRefill datetimeoffset(7), Retry bigint);
+        INSERT INTO @debits
+        SELECT limits.Kind, limits.SourceId, calculated.Remaining, calculated.LastRefill, calculated.RetryMicroseconds
+        FROM (SELECT @globalKind, @global, @globalBurst * @unit, @globalRate, @count * @unit
+              UNION ALL SELECT @kind, SourceId, @sourceBurst * @unit, @sourceRate, Records * @unit FROM @sources)
+              limits(Kind, SourceId, Capacity, Rate, Needed)
+        LEFT JOIN [logquota].[Buckets] AS bucket ON bucket.Kind = limits.Kind AND bucket.SourceId = limits.SourceId
+        {{TokenBucketSql.CalculateDebit}};
+        SELECT @debitResult = MAX(Retry) FROM @debits;
+        IF @debitResult = 0
+        BEGIN
+            UPDATE bucket SET Microtokens = d.Tokens, LastRefill = d.LastRefill, PolicyVersion = @version
+            FROM logquota.Buckets bucket JOIN @debits d ON bucket.Kind = d.Kind AND bucket.SourceId = d.SourceId;
+            INSERT INTO logquota.Buckets (Kind, SourceId, Microtokens, LastRefill, PolicyVersion)
+            SELECT d.Kind, d.SourceId, d.Tokens, d.LastRefill, @version FROM @debits d
+            WHERE NOT EXISTS (SELECT 1 FROM logquota.Buckets b WHERE b.Kind = d.Kind AND b.SourceId = d.SourceId);
+        END;
+        DebitFinished:
+        SELECT @debitResult;
         """;
 }

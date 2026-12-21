@@ -2,23 +2,18 @@
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/telemetry.md)
 
-First [create a source and register the application](application.md). This example continues with the Orders API.
-
-The repository's root Compose file does not start a Collector for external applications. For applications with an OpenTelemetry SDK, see the [application environment example](../../../deploy/collector/application.env.example). The following steps use source A in the [two-source Collector example](../../../deploy/collector/isolated-sources.example.yaml). Replace the example hosts and credentials with your own.
-
-| Connection | Configuration |
-| --- | --- |
-| Orders API → Collector | Use the application settings below. In your secret configuration, set `OTEL_EXPORTER_OTLP_HEADERS` so the outgoing `Authorization` header is `Bearer <source A ingress token>`. The token must match `VIGILOOM_INGRESS_A_TOKEN` on the Collector. |
-| Collector → Gateway | Set `VIGILOOM_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp`. Set `VIGILOOM_SOURCE_A_TOKEN` to the source credential issued by Vigiloom. The example exporter adds the Bearer header. |
+[Register the application](application.md) first. To send OTLP/HTTP protobuf directly to the Gateway, configure the SDK with these values.
 
 ```dotenv
 OTEL_SERVICE_NAME=orders-api
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example:4318
+OTEL_EXPORTER_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp
 ```
 
-The Collector sends OTLP/HTTP protobuf to `/v1/metrics`, `/v1/logs`, and `/v1/traces` under the Gateway endpoint above. Keep the ingress token and the platform source credential separate. The example also includes source B, Collector self-monitoring, and TLS file settings. Configure these sections or remove unused sections and their references before starting the Collector.
+The SDK appends `/v1/metrics`, `/v1/logs` or `/v1/traces`. No Vigiloom token is required. Limit access to trusted senders. Matching a registered identity does not authenticate the sender.
+
+If you use a [Collector](../../../deploy/collector/README.md), point the SDK at its receiver and set `VIGILOOM_OTLP_ENDPOINT` on the Collector to the Gateway URL above. The example requires a separate ingress token between the SDK and the Collector only. Root Compose does not start an external Collector.
 
 Send a few normal requests to the Orders API and wait for one export interval. Under **Health & telemetry sources**, verify that **Latest telemetry** advances. Then open **Health & stability** to check the request count, HTTP error rate, and latency.
 
@@ -32,4 +27,4 @@ The example below shows **Vigiloom.Host** in the **Self** group. Check **Latest 
 
 ---
 
-[Configure application health reports](push-health.md) · [Manage personal access tokens and OTLP credentials](credentials.md)
+[Configure application health reports](push-health.md) · [Manage personal access tokens](credentials.md)

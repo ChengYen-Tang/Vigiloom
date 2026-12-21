@@ -22,4 +22,4 @@ Open **Platform settings → Audit log** and select a date range. Use the operat
 
 ---
 
-[Create a group and manage members](groups.md) · [Manage personal access tokens and OTLP credentials](credentials.md)
+[Create a group and manage members](groups.md) · [Manage personal access tokens](credentials.md)

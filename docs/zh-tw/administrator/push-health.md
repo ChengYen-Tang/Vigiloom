@@ -8,12 +8,12 @@
 
 1. 從服務詳情網址 `/services/{serviceId}` 取得服務 ID。以管理員登入後，在同一瀏覽器開啟平台網址加上 `/api/v1/service-health/targets?serviceId={serviceId}`，將大括號與內容換成實際 ID。
 2. 在回傳清單找到已啟用的主動回報目標（`enabled=true`、`mode=1`）。取該筆的 `id` 作為 `targetId`。若有多個目標，核對 `instanceId`。
-3. 回報程式使用該服務的遙測來源憑證發送下列請求。透過 HTTPS 送到 Gateway，替換網址、識別碼、時間與狀態。下例的 `1` 代表健康。
+3. 在 **平台管理 → Collector 與來源** 找到該應用的來源，按 **主動回報金鑰**，產生並妥善保存金鑰。重新產生會使同一來源所有回報程式的舊金鑰失效。回報程式透過 HTTPS 將下列請求送到 Gateway，請替換實際網址、識別碼、時間與狀態。下例的 `1` 代表健康。
 
 ```http
 POST /api/v1/health-reports/{targetId} HTTP/1.1
 Host: monitor.example:7043
-Authorization: Bearer <平台來源憑證>
+Authorization: Bearer <主動回報金鑰>
 Content-Type: application/json
 
 {"reportId":"<本次回報的 UUID v7>","observedAt":"<本次檢查的 UTC 時間>","state":1}
@@ -23,4 +23,4 @@ Content-Type: application/json
 
 ---
 
-[設定 Collector 並驗證遙測](telemetry.md) · [管理個人存取權杖與 OTLP 憑證](credentials.md)
+[設定 Collector 並驗證遙測](telemetry.md) · [管理個人存取權杖](credentials.md)

@@ -92,14 +92,14 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
         Assert.AreEqual(HttpStatusCode.Unauthorized, telemetry.StatusCode);
         Assert.IsTrue(telemetry.Headers.CacheControl?.NoStore);
         using HttpResponseMessage missing = await client.PostAsync("/api/v1/otlp/v1/metrics", new ByteArrayContent([]), context.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, missing.StatusCode);
+        Assert.AreEqual(HttpStatusCode.UnsupportedMediaType, missing.StatusCode);
         Assert.AreEqual("application/x-protobuf", missing.Content.Headers.ContentType?.MediaType);
 
-        string secret = Convert.ToBase64String(new byte[32]).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vls_{Guid.CreateVersion7():D}.{secret}");
-        using HttpResponseMessage unavailable = await client.PostAsync("/api/v1/otlp/v1/metrics", new ByteArrayContent([]), context.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
-        Assert.AreEqual("application/x-protobuf", unavailable.Content.Headers.ContentType?.MediaType);
+        using ByteArrayContent invalid = new([0xff]);
+        invalid.Headers.ContentType = new("application/x-protobuf");
+        using HttpResponseMessage malformed = await client.PostAsync("/api/v1/otlp/v1/metrics", invalid, context.CancellationToken);
+        Assert.AreEqual(HttpStatusCode.BadRequest, malformed.StatusCode);
+        Assert.AreEqual("application/x-protobuf", malformed.Content.Headers.ContentType?.MediaType);
     }
 
     [TestMethod]
@@ -154,9 +154,9 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             update.EnsureSuccessStatusCode();
             Assert.AreEqual(45, (await client.GetFromJsonAsync<TelemetryRetentionSnapshot>("/internal/v1/telemetry-retention", token))!.LogDays);
             Assert.AreEqual(actor, audit.Actor);
-            using HttpResponseMessage issue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new IssueServiceSourceCommand("Example", actor), token);
+            using HttpResponseMessage issue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new CreateServiceSourceCommand("Example", actor), token);
             issue.EnsureSuccessStatusCode();
-            SourceCredentialIssue? credential = await issue.Content.ReadFromJsonAsync<SourceCredentialIssue>(cancellationToken: token);
+            SourceCreated? credential = await issue.Content.ReadFromJsonAsync<SourceCreated>(cancellationToken: token);
             Assert.IsNotNull(credential);
             ServiceSourceSummary[]? sources = await client.GetFromJsonAsync<ServiceSourceSummary[]>("/internal/v1/observation-sources", token);
             ServiceSourceSummary source = sources!.Single(item => item.Id == credential.SourceId);
@@ -167,7 +167,7 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             Assert.AreEqual(SourceRotationStatus.Rotated, rotated!.Status);
             using IServiceScope scope = host.Services.CreateScope();
             SourceCredentials auth = scope.ServiceProvider.GetRequiredService<SourceCredentials>();
-            Assert.IsNull(await auth.AuthenticateVersionedAsync(credential.Secret, token));
+            Assert.DoesNotContain("secret", await issue.Content.ReadAsStringAsync(token), StringComparison.OrdinalIgnoreCase);
             Assert.IsNotNull(await auth.AuthenticateVersionedAsync(rotated.Credential, token));
             DateTimeOffset now = DateTimeOffset.UtcNow;
             MonitoredService monitor = new(new ServiceCandidate(source.Id, "collector", "prod", "Collector", now), now);
@@ -208,8 +208,8 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             register.EnsureSuccessStatusCode();
             CollectorChangeResult? registered = await register.Content.ReadFromJsonAsync<CollectorChangeResult>(cancellationToken: token);
             Assert.AreEqual(CollectorChangeStatus.Updated, registered!.Status);
-            using HttpResponseMessage targetIssue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new IssueServiceSourceCommand("Target", actor), token);
-            SourceCredentialIssue? target = await targetIssue.Content.ReadFromJsonAsync<SourceCredentialIssue>(cancellationToken: token);
+            using HttpResponseMessage targetIssue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new CreateServiceSourceCommand("Target", actor), token);
+            SourceCreated? target = await targetIssue.Content.ReadFromJsonAsync<SourceCreated>(cancellationToken: token);
             CollectorSummary? collector = await client.GetFromJsonAsync<CollectorSummary>($"/internal/v1/collectors/{registered.CollectorId:D}", token);
             Assert.IsNotNull(collector);
             using HttpResponseMessage addRoute = await client.PostAsJsonAsync($"/internal/v1/collectors/{collector.Id:D}/routes",

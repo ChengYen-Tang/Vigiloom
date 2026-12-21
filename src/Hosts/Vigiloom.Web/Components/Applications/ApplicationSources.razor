@@ -8,7 +8,11 @@
 @inject HealthAdmin Health
 @inject ServiceQueries Queries
 
-@if (Relink && service is { IsSelf: false, ArchivedAt: null } current)
+@if (loading)
+{
+    <LoadingPanel />
+}
+else if (Relink && service is { IsSelf: false, ArchivedAt: null } current)
 {
     <RelinkSource Service="current" Back="@SourceLink" />
 }
@@ -67,6 +71,7 @@ else
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Relink { get; set; }
     [SupplyParameterFromQuery(Name = "sourceUpdated")] private bool updated { get; set; }
+    private bool loading = true;
     private ManagedServiceSummary? service;
     private string SourceLink => QueryHelpers.AddQueryString(Close, "sources", "true");
     private static string Title => T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources");
@@ -76,6 +81,7 @@ else
     {
         CancellationToken token = HttpContext.RequestAborted;
         service = await Applications.GetServiceAsync(Workspace.Detail.Id, token);
+        loading = false;
         if (Relink && service is { IsSelf: false, ArchivedAt: null }) return;
         targets = await Health.ListTargetsAsync(Workspace.Detail.Id, 1, token);
         ServiceInstancePage? instances = Workspace.Instances ?? await Queries.InstancesAsync(Workspace.Detail.Id, 1, token);

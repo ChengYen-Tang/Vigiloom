@@ -24,7 +24,7 @@ public sealed record ReceptionRejectionCount(byte Kind, long Count, DateTimeOffs
 
 public enum FailureObservation { Unknown, Stale, Increased, Unchanged }
 
-public sealed record SourceCredentialIssue(Guid SourceId, string Secret);
+
 
 public enum SourceRotationStatus { Rotated, NotFound, Revoked, Conflict }
 
