@@ -116,7 +116,7 @@ public sealed class ProxyTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task HostAgentTransportKeepsPerAgentRateLimit(bool legacyIdentity)
+    public async Task HostAgentTransportAuthenticatesEachRequest(bool legacyIdentity)
     {
         await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
         WebApplicationBuilder identityBuilder = WebApplication.CreateBuilder();
@@ -144,7 +144,6 @@ public sealed class ProxyTests
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             [legacyIdentity ? "Vigiloom:Gateway:AgentIdentityAddress" : "Services:vigiloom-resources:http:0"] = Address(identity),
-            ["Vigiloom:Agent:Transport:RequestsPerMinute"] = "1"
         })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         using (HttpResponseMessage internalCall = await client.PostAsJsonAsync("/internal/v1/agents/authenticate", new AgentCredentialCommand("valid-agent"), TestContext.CancellationToken))
@@ -153,9 +152,12 @@ public sealed class ProxyTests
         using (HttpResponseMessage invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
         using (HttpResponseMessage first = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
-        using HttpResponseMessage limited = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.AreEqual("60", limited.Headers.RetryAfter!.ToString());
+        // Pass the former per-Agent window without exhausting concurrent slots.
+        for (int i = 0; i < 120; i++)
+        {
+            using HttpResponseMessage next = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken);
+            Assert.AreEqual(HttpStatusCode.OK, next.StatusCode);
+        }
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "other-agent");
         using HttpResponseMessage other = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, other.StatusCode);

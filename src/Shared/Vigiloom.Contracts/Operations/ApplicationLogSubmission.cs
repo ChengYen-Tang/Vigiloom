@@ -14,11 +14,7 @@ public sealed record ApplicationLogItem(DateTimeOffset OccurredAt, bool UsedRece
     byte[]? TraceId, byte[]? SpanId, byte[] RecordPayload);
 
 /// <summary>One OTLP request, keeping each resource shared by its scopes.</summary>
-public sealed record ApplicationLogBatch(Guid SourceId, IReadOnlyList<ApplicationLogResource> Resources)
-{
-    /// <summary>Additional accepted records buffered or summarized by Observability, charged in the same transaction.</summary>
-    public int AdditionalRecordCount { get; init; }
-}
+public sealed record ApplicationLogBatch(Guid SourceId, IReadOnlyList<ApplicationLogResource> Resources);
 public sealed record ApplicationLogResource(byte[] ResourcePayload, string ResourceSchemaUrl, IReadOnlyList<ApplicationLogScope> Scopes);
 public sealed record ApplicationLogScope(Guid ServiceId, Guid? InstanceId, byte[] ScopePayload, string ScopeSchemaUrl,
     IReadOnlyList<ApplicationLogItem> Items);

@@ -32,7 +32,6 @@ using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Trace.V1;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using OperationsHost::Vigiloom.Operations.Persistence;
 using OperationsHost::Vigiloom.Operations.Application;
 using OperationsHost::Vigiloom.Operations.Application.Timeline;
@@ -126,10 +125,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             using HttpClient operationsClient = operations.CreateClient();
             IDbContextFactory<OperationsDbContext> operationContexts = operations.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
             IDbContextFactory<CentralLogsDbContext> logContexts = operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
-            IDbContextFactory<LogAdmissionDbContext> quotaContexts = operations.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>();
             await using (OperationsDbContext db = await operationContexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             await using (CentralLogsDbContext db = await logContexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (LogAdmissionDbContext db = await quotaContexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             string operationsAddress = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 
             using WebApplicationFactory<ObservabilityHost::Program> observation = new WebApplicationFactory<ObservabilityHost::Program>().WithWebHostBuilder(web =>
@@ -155,8 +152,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             using HttpClient client = observation.CreateClient();
             IDbContextFactory<ServiceObservabilityDbContext> observationContexts = observation.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
             await using (ServiceObservabilityDbContext db = await observationContexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            IDbContextFactory<LogAdmissionDbContext> traceQuotaContexts = observation.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>();
-            await using (LogAdmissionDbContext db = await traceQuotaContexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             DbContextOptions<SchedulingDbContext> observationSchedule = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(observabilityDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
             await using (SchedulingDbContext db = new(observationSchedule)) await db.Database.MigrateAsync(token);

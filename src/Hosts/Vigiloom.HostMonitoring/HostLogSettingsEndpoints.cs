@@ -1,7 +1,5 @@
-using System.Net.Http.Json;
 using Microsoft.Net.Http.Headers;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Contracts.Operations;
 using Vigiloom.HostMonitoring.Application;
 using Vigiloom.Infrastructure.Authentication;
 
@@ -85,13 +83,10 @@ internal static class HostLogSettingsEndpoints
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024 * 1024));
         app.MapGet(root + "/channels/{agentId:guid}", async (Guid deviceId, Guid agentId, LogChannelCache cache, CancellationToken token) =>
             Results.Ok(await cache.ReadAsync(deviceId, agentId, token)));
-        app.MapGet("/api/v1/agent/log-settings", async (HttpContext context, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, CancellationToken token) =>
+        app.MapGet("/api/v1/agent/log-settings", async (HttpContext context, HostMonitoringLogConfiguration settings, CancellationToken token) =>
         {
             RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            AgentLogSettingsSnapshot? snapshot = await settings.GetForAgentAsync(identity, token);
-            LogQuotaSettings quota = await clients.CreateClient("operations").GetFromJsonAsync<LogQuotaSettings>("internal/v1/log-quota", token)
-                ?? throw new InvalidOperationException("Operations returned empty log quota settings.");
-            snapshot = AgentLogSettingsSnapshot.Create(snapshot.Sources, Math.Min(AgentLogBatchCodec.MaximumItems, Math.Min(quota.SourceBurst, quota.GlobalBurst)));
+            AgentLogSettingsSnapshot snapshot = await settings.GetForAgentAsync(identity, token);
             EntityTagHeaderValue tag = new($"\"{snapshot.Revision}\"");
             context.Response.GetTypedHeaders().ETag = tag;
             context.Response.Headers.CacheControl = "private, no-store";

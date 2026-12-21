@@ -3,7 +3,6 @@ extern alias ObservabilityHost;
 extern alias SecurityHost;
 extern alias NetworkHost;
 
-using Vigiloom.Operations.LogAdmission;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Net.Http.Json;
@@ -17,8 +16,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
@@ -58,7 +55,6 @@ public sealed class OperationsMigrationTests(TestContext context)
             sourceServices.AddModuleSqlServer<SecurityAnalysisDbContext>(source.ConnectionString, "security");
             sourceServices.AddModuleSqlServer<NetworkDbContext>(source.ConnectionString, "network");
             sourceServices.AddModuleSqlServer<OperationsDbContext>(source.ConnectionString, "operations");
-            sourceServices.AddModuleSqlServer<LogAdmissionDbContext>(source.ConnectionString, "logquota");
             sourceServices.AddModuleSqlServer<SchedulingDbContext>(source.ConnectionString, "scheduling");
             using ServiceProvider sourceProvider = sourceServices.BuildServiceProvider();
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>(), token);
@@ -67,23 +63,31 @@ public sealed class OperationsMigrationTests(TestContext context)
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<NetworkDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
             ServiceCollection targetServices = new();
             targetServices.AddModuleSqlServer<OperationsDbContext>(target.ConnectionString, "operations");
-            targetServices.AddModuleSqlServer<LogAdmissionDbContext>(target.ConnectionString, "logquota");
             targetServices.AddModuleSqlServer<CentralLogsDbContext>(target.ConnectionString, "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
             targetServices.AddModuleSqlServer<SchedulingDbContext>(target.ConnectionString, "scheduling");
             using ServiceProvider targetProvider = targetServices.BuildServiceProvider();
-            await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
+            await using (OperationsDbContext targetDb = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
+            {
+                await targetDb.Database.MigrateAsync("20261220023939_IndexHostLogOwnership", token);
+                await targetDb.Database.ExecuteSqlRawAsync("CREATE SCHEMA logquota", token);
+                await targetDb.Database.ExecuteSqlRawAsync("""
+                    CREATE TABLE logquota.Buckets (Id int);
+                    CREATE TABLE logquota.Policies (Id int);
+                    CREATE TABLE logquota.TraceBuckets (Id int);
+                    CREATE TABLE logquota.TracePolicies (Id int);
+                    CREATE TABLE logquota.__EFMigrationsHistory (Id int);
+                    """, token);
+                await targetDb.Database.MigrateAsync(token);
+                Assert.AreEqual(0, await targetDb.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = N'logquota'").SingleAsync(token));
+            }
             await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
             await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            LogQuotaAdministration sourceQuota = new(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            Assert.IsNotNull(await sourceQuota.UpdateAsync(new LogQuotaValues(7, 14, 120, 240), "", Guid.CreateVersion7(),
-                (_, _, _, _) => Task.CompletedTask, token));
             Notification notification = new() { MessageId = Guid.CreateVersion7(), Source = "test", Title = "Alert", Detail = "details", OccurredAt = now };
             EphemeralDataProtectionProvider protection = new();
             LineGroup group = new() { ExternalId = "group", Approved = true, LastSeenAt = now };
@@ -235,8 +239,6 @@ public sealed class OperationsMigrationTests(TestContext context)
             Assert.AreEqual(application.Id, copied.ServiceId);
             Assert.AreSequenceEqual(new byte[] { 3 }, copied.RecordPayload);
             Assert.AreSequenceEqual(new byte[] { 1 }, copied.Context.ResourcePayload);
-            LogQuotaAdministration targetQuota = new(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            Assert.AreEqual(120, (await targetQuota.GetAsync(token)).Values.GlobalRate);
             await using (OperationsDbContext db = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
             {
                 Assert.IsTrue(await db.Set<Notification>().AnyAsync(x => x.Id == notification.Id && x.Title == "Alert", token));

@@ -8,7 +8,6 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 
 | Web routes | Tool families |
 | --- | --- |
-| `/settings/log-quota` · `/settings/trace-quota` | [Quota](../src/Hosts/Vigiloom.Mcp/Tools/QuotaTools.cs) |
 | `/devices/{Id:guid}/agent-version` | [Package](../src/Hosts/Vigiloom.Mcp/Tools/PackageTools.cs) |
 | `/devices/agent-install` · `/devices/agent/install` · `/settings/agent-packages` | [Package](../src/Hosts/Vigiloom.Mcp/Tools/PackageTools.cs), [File](../src/Hosts/Vigiloom.Mcp/Tools/FileTools.cs), [Host](../src/Hosts/Vigiloom.Mcp/Tools/HostTools.cs) |
 | `/settings/agents` · `/devices/{Id:guid}/agent-settings` | [AgentPolicy](../src/Hosts/Vigiloom.Mcp/Tools/AgentPolicyTools.cs), [Inventory](../src/Hosts/Vigiloom.Mcp/Tools/InventoryTools.cs), [Inbox](../src/Hosts/Vigiloom.Mcp/Tools/InboxTools.cs) |
@@ -52,7 +51,7 @@ Both roles can use the middle column. Administrator also has the right column. E
 | Family / API | Both roles | Administrator only |
 | --- | --- | --- |
 | [AgentPolicy](../src/Infrastructure/Vigiloom.Infrastructure/Clients/HostMonitoring) | — | `get_agent_settings`, `update_agent_settings`, `get_agent_metric_settings`, `update_agent_metric_settings`, `get_agent_queue_capacity`, `update_agent_queue_capacity`, `get_agent_settings_status`, `get_agent_queue_capacity_status`, `get_inventory_settings_status` |
-| [ApplicationManagement](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Management) | `list_applications`, `list_deployment_links` | `get_application_registration`, `register_application`, `set_application_stopped`, `set_application_archived`, `get_instance_policy`, `update_instance_policy`, `list_managed_instances`, `set_instance_retired`, `delete_application_instance`, `create_deployment_link`, `end_deployment_link` |
+| [ApplicationManagement](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Management) | `list_applications`, `list_deployment_links` | `get_application_registration`, `register_application`, `set_application_stopped`, `set_application_archived`, `list_managed_instances`, `set_instance_retired`, `delete_application_instance`, `create_deployment_link`, `end_deployment_link` |
 | [Application](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Applications) | `get_application`, `list_application_instances`, `get_application_health`, `get_application_health_history`, `list_health_observations`, `get_application_metrics`, `list_application_logs`, `list_application_traces`, `list_application_incidents` | — |
 | [Device](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Resources) | `list_devices`, `get_device`, `list_device_groups` | `create_device`, `update_device`, `set_device_archived`, `delete_device` |
 | [Event](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Activity) | `list_events` | `list_audit_events` |
@@ -76,7 +75,6 @@ Both roles can use the middle column. Administrator also has the right column. E
 | [Platform](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Platform) | `list_notifications`, `list_alerts` | `get_platform_health`, `get_jobs` |
 | [Publication](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Applications) | — | `get_publication`, `preview_publication`, `update_publication` |
 | [Published](../src/Hosts/Vigiloom.Web/Api/PublicationEndpoints.cs) | `get_group_latency`, `get_published_summary`, `list_published_groups`, `list_published_devices`, `list_published_applications`, `get_published_latency`, `get_published_health`, `get_published_health_periods` | `preview_published_latency` |
-| [Quota](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Platform) | — | `get_log_quota`, `update_log_quota`, `get_trace_quota`, `update_trace_quota` |
 | [Retention](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Management) | — | `get_telemetry_retention`, `preview_telemetry_retention`, `update_telemetry_retention`, `get_audit_retention`, `preview_audit_retention`, `update_audit_retention`, `get_stability_settings`, `update_stability_settings` |
 | [Rule](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | — | `list_sigma_rules`, `list_sigma_rule_states`, `get_sigma_test_evidence`, `test_sigma_rule`, `set_sigma_rule_state`, `get_baseline_check`, `get_baseline_draft`, `get_active_baseline`, `save_baseline_draft` |
 | [Scan](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | `list_yara_scans`, `get_yara_scan` | `preview_yara_rule`, `start_yara_scan`, `start_saved_yara_scan`, `cancel_yara_scan`, `list_yara_rules`, `get_yara_rule`, `list_yara_scopes`, `save_yara_rule`, `delete_yara_rule`, `set_yara_scope_rule` |

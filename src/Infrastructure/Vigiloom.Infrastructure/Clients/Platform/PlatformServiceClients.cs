@@ -11,8 +11,6 @@ public static class PlatformServiceClients
         services.AddPlatformClient<AuditRetentionAccess>("Operations");
         services.AddPlatformClient<RemoteLine>("Operations");
         services.AddPlatformClient<RemoteNotificationReader>("Operations");
-        services.AddPlatformClient<LogQuotaReader>("Operations");
-        services.AddPlatformClient<TraceQuotaAccess>("Observability");
         services.AddPlatformClient<RemoteAgentReceiver>("HostMonitoring");
         services.AddPlatformClient<RemoteJobOverview>("Operations");
         services.AddScoped<LineManagement>();

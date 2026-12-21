@@ -8,11 +8,9 @@ public static class ObservabilityDataMigration
 {
     private static readonly SqlTableDataMigration.TableMapping[] Tables =
     [
-        new("logquota", "TracePolicies", "logquota", "TracePolicies"),
         new("service", "Candidates", "service", "Candidates"),
         new("service", "Services", "service", "Services"),
         new("service", "Instances", "service", "Instances"),
-        new("service", "InstancePolicies", "service", "InstancePolicies"),
         new("service", "ReceptionRejections", "service", "ReceptionRejections"),
         new("service", "HealthNetworkPolicies", "service", "HealthNetworkPolicies"),
         new("service", "HealthNetworkRevisions", "service", "HealthNetworkRevisions"),

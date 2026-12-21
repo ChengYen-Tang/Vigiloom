@@ -24,8 +24,6 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
     private sealed class SourceLogs
     {
         public Dictionary<ResourceLogs, List<ApplicationLogScope>> Resources { get; } = new(ReferenceEqualityComparer.Instance);
-        public int Accepted { get; set; }
-        public int Stored { get; set; }
     }
 
     internal async Task<ExportResult> WriteAsync(bool isSelf, ExportLogsServiceRequest request, CancellationToken token)
@@ -77,12 +75,9 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             if (LogIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != LogIngestionStatus.Accepted)
             { rejected += group.Scope.LogRecords.Count; continue; }
             InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
-            if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
+            if (instance.Status == InstanceResolutionStatus.Busy) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }
-            if (!sources.TryGetValue(binding.ServiceId, out SourceLogs? logs))
-                sources.Add(binding.ServiceId, logs = new());
-            logs.Accepted += group.Scope.LogRecords.Count;
             (IReadOnlyList<ApplicationLogItem> items, ScopeLogs? recent) =
                 LogRetention.Split(group.Scope, received, diagnostics is not null);
             if (recent is not null)
@@ -95,34 +90,31 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
                 buffered.Add((binding.ServiceId, new(DiagnosticSignal.Log, instance.InstanceId, payload.ToByteArray())));
             }
             if (items.Count == 0) continue;
+            if (!sources.TryGetValue(binding.ServiceId, out SourceLogs? logs))
+                sources.Add(binding.ServiceId, logs = new());
             if (!logs.Resources.TryGetValue(group.Resource, out List<ApplicationLogScope>? scopes))
                 logs.Resources.Add(group.Resource, scopes = []);
             scopes.Add(new ApplicationLogScope(binding.ServiceId, instance.InstanceId, group.Scope.Scope?.ToByteArray() ?? [],
                 group.Scope.SchemaUrl, items));
-            logs.Stored += items.Count;
         }
         if (sources.Count > 0)
         {
             ApplicationLogBatch[] batches = sources.Select(pair =>
                 new ApplicationLogBatch(pair.Key, pair.Value.Resources.Select(entry =>
-                    new ApplicationLogResource(entry.Key.Resource.ToByteArray(), entry.Key.SchemaUrl, entry.Value)).ToArray())
-                { AdditionalRecordCount = pair.Value.Accepted - pair.Value.Stored }).ToArray();
-            ApplicationLogBatch first = batches[0];
-            LogReceipt receipt = batches.Length > 1
-                ? await delivery.SendSourcesAsync(batches, token)
-                : first.Resources.Count == 0
-                    ? await delivery.ReserveAsync(new(first.SourceId, first.AdditionalRecordCount), token)
-                    : await delivery.SendAsync(first, token);
+                    new ApplicationLogResource(entry.Key.Resource.ToByteArray(), entry.Key.SchemaUrl, entry.Value)).ToArray())).ToArray();
+            LogReceipt receipt = batches.Length == 1
+                ? await delivery.SendAsync(batches[0], token)
+                : await delivery.SendSourcesAsync(batches, token);
             if (receipt.Status != LogReceiptStatus.Accepted)
                 return receipt.Status switch
                 {
                     LogReceiptStatus.BatchTooLarge => new(ExportStatus.BatchTooLarge, 0),
                     LogReceiptStatus.Invalid => new(ExportStatus.Invalid, 0),
-                    _ => new(ExportStatus.Retry, 0, receipt.RetryAfter)
+                    _ => new(ExportStatus.Retry, 0)
                 };
-            await db.SaveChangesAsync(token);
-            await tx.CommitAsync(token);
         }
+        await db.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
         if (diagnostics is not null && buffered.Count > 0)
             await diagnostics.AppendExportAsync(buffered, received, policy, token);
         return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected, ServiceNotAuthorized: serviceNotAuthorized);

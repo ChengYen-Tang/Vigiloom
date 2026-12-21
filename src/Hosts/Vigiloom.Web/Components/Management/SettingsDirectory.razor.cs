@@ -69,7 +69,7 @@ public partial class SettingsDirectory
                         "/settings/stability" => "CPU " + T("應用穩定性條件 記憶體 延遲 錯誤率 暫存", "应用稳定性条件 内存 延迟 错误率 暂存", "application stability memory latency error rate buffer"),
                         "/settings/otlp-networks" => "OTLP IP CIDR " + T("來源 允許 網段 白名單", "来源 允许 网段 白名单", "source allowed networks allowlist"),
                         "/settings/telemetry-retention" => T("保存天數 指標 健康歷史", "保留天数 指标 健康历史", "days metrics health history"),
-                        _ => T("突發上限", "突发上限", "burst limit")
+                        _ => ""
                     };
                     yield return ($"{ObservabilityDialog.Title} · {label}", destination, keywords);
                 }

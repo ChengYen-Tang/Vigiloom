@@ -6,8 +6,6 @@ namespace Vigiloom.Infrastructure.Clients.Management;
 
 public sealed class InstanceManagement(HttpClient client)
 {
-    public Task<InstancePolicySnapshot> GetPolicyAsync(CancellationToken token) => RequiredAsync<InstancePolicySnapshot>("internal/v1/instance-admin/policy", token);
-    public Task<InstancePolicySnapshot?> UpdatePolicyAsync(InstancePolicyInput input, Guid actor, CancellationToken token) => SendAsync<InstancePolicySnapshot>(HttpMethod.Put, "internal/v1/instance-admin/policy", new UpdateInstancePolicyCommand(input, actor), token);
     public async Task<IReadOnlyList<ServiceInstanceSummary>> ListAsync(Guid id, int page, CancellationToken token) => await RequiredAsync<ServiceInstanceSummary[]>($"internal/v1/instance-admin/services/{id:D}?page={page}", token);
     public async Task<IReadOnlyList<ServiceInstanceSummary>> GetInstancesAsync(Guid id, IReadOnlyCollection<Guid> ids, CancellationToken token) => await SendAsync<ServiceInstanceSummary[]>(HttpMethod.Post, $"internal/v1/instance-admin/services/{id:D}/lookup", ids, token) ?? throw new InvalidOperationException("Missing instances.");
     public async Task<InstanceChangeStatus> SetRetiredAsync(Guid id, string version, bool retired, Guid actor, CancellationToken token) => await SendAsync<InstanceChangeStatus>(HttpMethod.Post, $"internal/v1/instance-admin/{id:D}", new ChangeInstanceCommand(version, retired, actor), token);

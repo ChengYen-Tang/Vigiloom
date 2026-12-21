@@ -72,7 +72,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             if (MetricIngestion.CheckTimes(group.Data, binding.ApprovedAt, received) != MetricIngestionStatus.Accepted)
             { rejected += group.Data.Points.Count; continue; }
             InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
-            if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
+            if (instance.Status == InstanceResolutionStatus.Busy) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Data.Points.Count; continue; }
             if (diagnostics is not null && !group.Data.Metadata.Name.StartsWith("otelcol_", StringComparison.Ordinal))

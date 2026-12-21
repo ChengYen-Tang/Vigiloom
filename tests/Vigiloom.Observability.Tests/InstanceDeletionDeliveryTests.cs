@@ -7,7 +7,6 @@ using Microsoft.Extensions.Configuration;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Messaging;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
@@ -51,14 +50,12 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await using OperationsDbContext operations = new(Options<OperationsDbContext>("operations"));
             DbContextOptions<CentralLogsDbContext> logsOptions = Options<CentralLogsDbContext>("logs", "__EFMigrationsHistory_CentralLogs");
             await using CentralLogsDbContext logs = new(logsOptions);
-            await using LogAdmissionDbContext quota = new(Options<LogAdmissionDbContext>("logquota"));
             await db.Database.MigrateAsync(token);
             await resources.Database.MigrateAsync(token);
             await links.Database.MigrateAsync(token);
             await scheduling.Database.MigrateAsync(token);
             await operations.Database.MigrateAsync(token);
             await logs.Database.MigrateAsync(token);
-            await quota.Database.MigrateAsync(token);
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Guid actor = Guid.CreateVersion7();

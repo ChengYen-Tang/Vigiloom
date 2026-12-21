@@ -4,18 +4,15 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Application.Timeline;
 using Vigiloom.Operations.Application;
-using Admission = Vigiloom.Operations.LogAdmission.LogAdmission;
-using Vigiloom.Operations.LogAdmission;
 
 namespace Vigiloom.Operations.HostLogs;
 
-/// <summary>Stores authenticated host Logs, shared quota usage and security work atomically.</summary>
+/// <summary>Stores authenticated host logs, timeline entries and security work atomically.</summary>
 public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, EventOutbox events, TimelineWriter timeline, ChangeSignals? changes = null)
 {
     public async Task<LogReceipt> ReceiveAsync(HostLogSubmission submission, CancellationToken token)
@@ -68,16 +65,6 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
             { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
         await db.SaveChangesAsync(token);
 
-        // Quota rejection rolls back the Logs, timeline, and staged security event together.
-        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Agent, submission.AgentId), newIds.Count, token);
-        if (admission.Status != LogAdmissionStatus.Accepted)
-            return new(admission.Status switch
-            {
-                LogAdmissionStatus.RateLimited => LogReceiptStatus.RateLimited,
-                LogAdmissionStatus.BatchTooLarge => LogReceiptStatus.BatchTooLarge,
-                _ => LogReceiptStatus.Busy
-            }, admission.RetryAfter);
         await transaction.CommitAsync(token);
         changes?.Mark(ChangeArea.HostLogs | ChangeArea.Events);
         return new(LogReceiptStatus.Accepted);

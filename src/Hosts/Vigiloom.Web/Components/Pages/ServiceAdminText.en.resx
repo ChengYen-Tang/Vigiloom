@@ -5,13 +5,8 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="服務執行個體" xml:space="preserve"><value>Service instances</value></data>
-  <data name="管理已識別的服務執行個體與平台容量。" xml:space="preserve"><value>Manage identified service instances and platform capacity.</value></data>
   <data name="此處顯示執行個體設定，不代表服務健康狀態。" xml:space="preserve"><value>This page shows instance settings, not service health.</value></data>
   <data name="無法讀取資料，請重新整理後再試。" xml:space="preserve"><value>Unable to load data. Refresh and try again.</value></data>
-  <data name="執行個體容量" xml:space="preserve"><value>Instance capacity</value></data>
-  <data name="包含已退役的執行個體。降低上限不會刪除既有資料；達到上限時不再新增身分，既有身分仍可辨識。" xml:space="preserve"><value>Retired instances are included. Lowering the limit does not delete existing data. At the limit, no new identities are added, but existing identities remain recognizable.</value></data>
-  <data name="每個服務上限" xml:space="preserve"><value>Limit per service</value></data>
-  <data name="全平台上限" xml:space="preserve"><value>Platform-wide limit</value></data>
   <data name="儲存設定" xml:space="preserve"><value>Save settings</value></data>
   <data name="服務管理" xml:space="preserve"><value>Service management</value></data>
   <data name="服務停收後不再授權接收新資料；恢復後只接受新授權期間的資料。" xml:space="preserve"><value>Stopping collection revokes authorization for new data. After resuming, only data from the newly authorized period is accepted.</value></data>
@@ -53,9 +48,7 @@
   <data name="確認退役" xml:space="preserve"><value>Confirm retirement</value></data>
   <data name="確認恢復" xml:space="preserve"><value>Confirm restore</value></data>
   <data name="執行個體分頁" xml:space="preserve"><value>Instance pagination</value></data>
-  <data name="請輸入大於零的上限。" xml:space="preserve"><value>Enter limits greater than zero.</value></data>
   <data name="設定已被其他人修改，請重新整理並確認。" xml:space="preserve"><value>Settings were modified by someone else. Refresh and check them.</value></data>
-  <data name="容量設定已儲存。" xml:space="preserve"><value>Capacity settings saved.</value></data>
   <data name="無法確認儲存結果，請重新整理後檢查。" xml:space="preserve"><value>Unable to confirm the save result. Refresh and check.</value></data>
   <data name="請確認操作影響。" xml:space="preserve"><value>Please confirm the effects of this action.</value></data>
   <data name="執行個體已退役。" xml:space="preserve"><value>Instance retired.</value></data>
@@ -185,17 +178,6 @@
   <data name="設定已被其他操作變更，請重新整理後再試。" xml:space="preserve"><value>Settings changed elsewhere. Refresh and try again.</value></data>
   <data name="保存設定已儲存。" xml:space="preserve"><value>Retention settings saved.</value></data>
   <data name="預覽已過期或天數已變更，請重新預覽。" xml:space="preserve"><value>The preview expired or the periods changed. Preview again.</value></data>
-  <data name="{0} 收集配額" xml:space="preserve"><value>{0} ingestion quota</value></data>
-  <data name="設定各來源與平台共同使用的收集速率。" xml:space="preserve"><value>Set shared ingestion rates for sources and the platform.</value></data>
-  <data name="此設定用於控制 {0} 資料的接收量。" xml:space="preserve"><value>These settings control the volume of incoming {0} data.</value></data>
-  <data name="收集上限" xml:space="preserve"><value>Ingestion limits</value></data>
-  <data name="平台上限由所有來源共用。突發上限是短時間可接收的最大筆數。" xml:space="preserve"><value>the platform limit is shared across all sources. The burst limit is the maximum count accepted over a short period.</value></data>
-  <data name="每來源速率（筆／秒）" xml:space="preserve"><value>Per-source rate (records/second)</value></data>
-  <data name="每來源突發上限（筆）" xml:space="preserve"><value>Per-source burst limit (records)</value></data>
-  <data name="全平台速率（筆／秒）" xml:space="preserve"><value>Platform rate (records/second)</value></data>
-  <data name="全平台突發上限（筆）" xml:space="preserve"><value>Platform burst limit (records)</value></data>
-  <data name="請輸入大於零的數值。" xml:space="preserve"><value>Enter values greater than zero.</value></data>
-  <data name="{0} 配額設定已儲存。" xml:space="preserve"><value>{0} quota settings saved.</value></data>
   <data name="Agent 設定" xml:space="preserve"><value>Agent settings</value></data>
   <data name="返回設備詳情" xml:space="preserve"><value>Back to device details</value></data>
   <data name="傳送與同步" xml:space="preserve"><value>Transmission and synchronization</value></data>

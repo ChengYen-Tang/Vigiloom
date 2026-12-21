@@ -5,7 +5,7 @@ using Vigiloom.Contracts.Operations;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
-internal enum LogIngestionStatus { Accepted, Unauthorized, Invalid, BeforeApproval, FutureTimestamp, RetiredInstance, CapacityReached, Busy, RateLimited, BatchTooLarge }
+internal enum LogIngestionStatus { Accepted, BeforeApproval, FutureTimestamp }
 /// <summary>Writes one bounded OTLP resource/scope group within one authorized service transaction.</summary>
 internal static class LogIngestion
 {

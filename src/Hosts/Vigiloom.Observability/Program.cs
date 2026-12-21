@@ -16,8 +16,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using System.Threading.RateLimiting;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Authentication;
@@ -47,14 +45,10 @@ builder.Services.AddVigiloomIdentityCookieClient();
 builder.Services.AddVigiloomIdentityCredentialClient();
 builder.Services.AddModuleSqlServer<ServiceObservabilityDbContext>(services => services.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "service", pooled: true);
-builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services => services.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
-    ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "logquota");
-builder.Services.AddScoped<TraceQuotaAdministration>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ReportCredentials>();
 builder.Services.AddScoped<ReportKeyAdministration>();
 builder.Services.AddScoped<ServiceInstanceAdministration>();
-builder.Services.AddScoped<InstancePolicyAdministration>();
 builder.Services.AddSingleton(provider => new ReceptionRejectionDiagnostics(
     () => provider.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
     provider.GetRequiredService<ILogger<ReceptionRejectionDiagnostics>>()));
@@ -323,7 +317,6 @@ internalApi.MapGet("/reception/rejections", async (ReceptionRejectionReader read
 
 app.MapHealthAdministration();
 app.MapInstanceAdministration();
-app.MapTraceQuota();
 app.MapPublicObservation();
 app.Run();
 

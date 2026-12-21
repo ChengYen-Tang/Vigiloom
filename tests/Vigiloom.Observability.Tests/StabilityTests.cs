@@ -14,7 +14,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry.Proto.Metrics.V1;
 using StackExchange.Redis;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain;
@@ -765,10 +764,6 @@ public sealed class StabilityTests(TestContext context)
             using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint!);
             Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options);
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>()
-                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            await using (LogAdmissionDbContext quota = new(quotaOptions))
-                await quota.Database.MigrateAsync(token);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;

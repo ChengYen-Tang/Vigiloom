@@ -23,8 +23,6 @@ using Vigiloom.Testing.SqlServer;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 
 namespace Vigiloom.Observability.Tests.Health;
 
@@ -44,16 +42,6 @@ public sealed class HealthRunnerTests(TestContext context)
                 DbContextOptions<ServiceObservabilityDbContext> sourceOptions = Options(source.ConnectionString);
                 DbContextOptions<ServiceObservabilityDbContext> targetOptions = Options(target.ConnectionString);
                 Guid id = await SeedAsync(sourceOptions, 12345, token);
-                DbContextOptions<LogAdmissionDbContext> sourceQuotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(source.ConnectionString,
-                    sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-                DbContextOptions<LogAdmissionDbContext> targetQuotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(target.ConnectionString,
-                    sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-                await using (LogAdmissionDbContext quota = new(sourceQuotaOptions)) await quota.Database.MigrateAsync(token);
-                await using (LogAdmissionDbContext quota = new(targetQuotaOptions)) await quota.Database.MigrateAsync(token);
-                PooledDbContextFactory<LogAdmissionDbContext> quotaPolicy = new(sourceQuotaOptions);
-                LogQuotaSnapshot? savedQuota = await QuotaPolicyStore.UpdateTraceAsync(quotaPolicy, new LogQuotaValues(25, 50, 100, 200), "", Guid.CreateVersion7(),
-                    (_, _, _, _) => Task.CompletedTask, token);
-                Assert.IsNotNull(savedQuota);
                 Guid serviceId;
                 await using (ServiceObservabilityDbContext targetDb = new(targetOptions)) await targetDb.Database.MigrateAsync(token);
                 await using (ServiceObservabilityDbContext db = new(sourceOptions))
@@ -89,9 +77,6 @@ public sealed class HealthRunnerTests(TestContext context)
                     await old.GetService<IMigrator>().MigrateAsync("20261221142520_OtlpNetworkPolicy", token);
                 }
                 await ObservabilityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
-                LogQuotaSnapshot copiedQuota = await QuotaPolicyStore.GetTraceAsync(new PooledDbContextFactory<LogAdmissionDbContext>(targetQuotaOptions), token);
-                Assert.AreEqual(25, copiedQuota.Values.SourceRate);
-                Assert.AreEqual(200, copiedQuota.Values.GlobalBurst);
                 await using ServiceObservabilityDbContext verify = new(targetOptions);
                 HealthSchedule result = await verify.HealthSchedules.SingleAsync(token);
                 Assert.AreSequenceEqual((await verify.Services.SingleAsync(token)).Version, result.ServiceVersion);

@@ -15,7 +15,7 @@ internal sealed record ServiceKey(string Name, string Environment, string Namesp
 internal sealed record BatchAuthorizationResult(BatchInstances? Instances,
     DateTimeOffset ReceivedAt = default, StabilityOptions? Policy = null);
 
-/// <summary>Acquires every service lock before any instance resolver can acquire global admission.</summary>
+/// <summary>Locks participating services in a consistent order before resolving instances.</summary>
 internal static class BatchAuthorization
 {
     internal static ServiceKey[] Order(IEnumerable<ResourceIdentity> identities) => identities.Select(ServiceKey.From).Distinct()
@@ -28,7 +28,7 @@ internal static class BatchAuthorization
         foreach (ServiceKey key in keys)
         {
             CandidateObservation observation = await candidates.ObserveAsync(key.Name, key.Environment, key.Name, token, key.Namespace);
-            if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
+            if (observation == CandidateObservation.Busy)
                 return new(ExportStatus.Retry, 0, TimeSpan.FromMinutes(1));
             if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         }
@@ -42,12 +42,11 @@ internal static class BatchAuthorization
         DbConnection connection = db.Database.GetDbConnection();
         DbTransaction transaction = tx.GetDbTransaction();
         Dictionary<ServiceKey, ServiceReceptionBinding?> bindings = await BindingsAsync(db, isSelf, keys, token);
-        InstanceLimits limits = await ServiceInstanceResolver.LockLimitsAsync(connection, transaction, token);
         foreach (Guid serviceId in bindings.Values.Where(x => x is not null).Select(x => x!.ServiceId).Distinct().Order())
             if (!await ServiceInstanceResolver.LockServiceAsync(connection, transaction, serviceId, token)) return new(null);
         DateTimeOffset receivedAt = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         StabilityOptions? policy = defaults is null ? null : await StabilityPolicy.CurrentAsync(db, defaults, token);
-        return new(new BatchInstances(connection, transaction, limits, bindings), receivedAt, policy);
+        return new(new BatchInstances(connection, transaction, bindings), receivedAt, policy);
     }
 
     private sealed record Match(string Name, string Environment, string Namespace, Guid ServiceId, DateTimeOffset ApprovedAt, Guid MetricSeriesScope);

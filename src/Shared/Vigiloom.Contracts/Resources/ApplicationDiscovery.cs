@@ -2,7 +2,7 @@ namespace Vigiloom.Contracts.Resources;
 
 /// <summary>Identity metadata observed by an authenticated telemetry receiver.</summary>
 public sealed record ApplicationObservation(string ServiceKey, string Environment, string DisplayName, string ServiceNamespace);
-public enum ApplicationObservationStatus { Recorded, AlreadyApproved, CapacityReached }
+public enum ApplicationObservationStatus { Recorded, AlreadyApproved }
 public sealed record ApplicationApproved(Guid ServiceId, bool IsSelf, string ServiceKey, string Environment,
     string DisplayName, string ServiceNamespace, DateTimeOffset ApprovedAt, byte[] Version);
 public sealed record ApplicationApprovalAudit(Guid ActorId, Guid ServiceId, DateTimeOffset OccurredAt);

@@ -18,7 +18,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using HostMonitoring::Vigiloom.HostMonitoring.Domain;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
@@ -62,8 +61,6 @@ internal sealed class DistributedAgentSite : IDisposable
             }
             await MigrateAsync(new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options), token);
-            await MigrateAsync(new LogAdmissionDbContext(new DbContextOptionsBuilder<LogAdmissionDbContext>()
-                .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options), token);
             await MigrateAsync(new CentralLogsDbContext(new DbContextOptionsBuilder<CentralLogsDbContext>()
                 .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options), token);
 

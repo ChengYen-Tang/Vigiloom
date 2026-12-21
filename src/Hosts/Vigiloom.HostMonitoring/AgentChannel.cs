@@ -20,8 +20,6 @@ public sealed class AgentChannel(IHttpClientFactory clients, AgentHeartbeatLimit
         if (context?.Items[typeof(RegisteredAgentIdentity)] is not RegisteredAgentIdentity connected) return null;
         using System.Threading.RateLimiting.RateLimitLease slot = await limits.AcquireSlotAsync(token);
         if (!slot.IsAcquired) return null;
-        using System.Threading.RateLimiting.RateLimitLease lease = await limits.AcquireAsync(connected.AgentId.ToString("D"), token);
-        if (!lease.IsAcquired) return null;
 
         using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync(
             "internal/v1/agents/authenticate", new AgentCredentialCommand(credential), token);
@@ -40,8 +38,6 @@ public sealed class AgentChannel(IHttpClientFactory clients, AgentHeartbeatLimit
         if (agentId is null) return StatusCodes.Status401Unauthorized;
         using System.Threading.RateLimiting.RateLimitLease slot = await limits.AcquireSlotAsync(token);
         if (!slot.IsAcquired) return StatusCodes.Status429TooManyRequests;
-        using System.Threading.RateLimiting.RateLimitLease lease = await limits.AcquireAsync(agentId, token);
-        if (!lease.IsAcquired) return StatusCodes.Status429TooManyRequests;
         if (report is not null && JsonSerializer.SerializeToUtf8Bytes(report).Length > AgentHeartbeatEndpoint.MaximumBytes)
             return StatusCodes.Status413PayloadTooLarge;
         if (report is not null && !report.IsValid()) return StatusCodes.Status400BadRequest;

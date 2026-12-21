@@ -223,16 +223,12 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             (enqueuedAt, receivedAt) = (receipt.EnqueuedAt, receipt.ReceivedAt);
         AgentBatchTimeObservation? batchTime = enqueuedAt is { } enqueued && receivedAt is { } received
             ? new AgentBatchTimeObservation(enqueued, received, enqueued - received > TimeSpan.FromMinutes(5)) : null;
-        (long Count, long Bytes) usage = inbox?.InboxReceiptCount is { } count && inbox.InboxReceiptPayloadBytes is { } size
-            ? (Count: count, Bytes: size) : await AgentReceiptUsage.ReadAsync(db, registration.Id, token);
-        AgentReceiptCapacity capacity = new(usage.Count, usage.Bytes, AgentBatchReceiver.MaximumRetainedBatchesPerAgent,
-            AgentBatchReceiver.MaximumRetainedBytesPerAgent);
         AgentReplayIssueObservation? issue = inbox?.LastReplayIssue is { } reason && Enum.IsDefined(reason) && inbox.LastReplayIssueAt is { } issueAt
             ? new AgentReplayIssueObservation(reason, issueAt) : null;
         Domain.AgentStatus.ModuleStatus? modules = agent.ReadModules();
         AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || modules is not null || agent.RuntimeIdentifier is not null)
             ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, modules?.Failures, modules?.Capabilities, agent.RuntimeIdentifier) : null;
-        return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, capacity, issue, metricLoss, process)
+        return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, issue, metricLoss, process)
         {
             RuntimeVersion = agent.RuntimeVersion,
             FailedModuleCount = modules?.Failures?.Count

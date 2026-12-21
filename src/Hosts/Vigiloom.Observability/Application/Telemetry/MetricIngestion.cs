@@ -34,7 +34,6 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
             {
                 InstanceResolutionStatus.Unauthorized => MetricIngestionStatus.Unauthorized,
                 InstanceResolutionStatus.Retired => MetricIngestionStatus.RetiredInstance,
-                InstanceResolutionStatus.CapacityReached => MetricIngestionStatus.CapacityReached,
                 _ => MetricIngestionStatus.Busy
             };
         // ResolveAsync takes this lock for identified instances. The unidentified path

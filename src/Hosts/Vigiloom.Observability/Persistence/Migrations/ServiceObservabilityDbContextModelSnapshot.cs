@@ -17,7 +17,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221155026_ApplicationReporting";
+    public override string LastMigrationId => "20261221170030_RemoveInstanceLimitsAndAdmission";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -381,63 +381,6 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("HealthTargets", "service", t =>
                     {
                         t.HasCheckConstraint("CK_HealthTargets_Settings", "[IntervalSeconds] BETWEEN 5 AND 3600 AND [TimeoutSeconds] BETWEEN 1 AND 60 AND [TimeoutSeconds] <= [IntervalSeconds] AND [FailureThreshold] BETWEEN 1 AND 10 AND [RecoveryThreshold] BETWEEN 1 AND 10");
-                    });
-            });
-
-        modelBuilder.Entity("Vigiloom.Observability.Domain.InstancePolicy", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(32)
-                    .HasColumnType("nvarchar(32)");
-
-                b.Property<int>("PerService")
-                    .HasColumnType("int");
-
-                PropertyBuilder<long> rowId = b.Property<long>("RowId")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint");
-
-                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
-
-                b.Property<int>("Total")
-                    .HasColumnType("int");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<Guid?>("UpdatedBy")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<byte[]>("Version")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("rowversion");
-
-                KeyBuilder key = b.HasKey("Id");
-
-                SqlServerKeyBuilderExtensions.IsClustered(key, false);
-
-                b.HasIndex("Name")
-                    .IsUnique();
-
-                IndexBuilder index = b.HasIndex("RowId")
-                    .IsUnique();
-
-                SqlServerIndexBuilderExtensions.IsClustered(index);
-
-                b.ToTable("InstancePolicies", "service", t =>
-                    {
-                        t.HasCheckConstraint("CK_InstancePolicies_Central", "[Name] = 'central'");
-
-                        t.HasCheckConstraint("CK_InstancePolicies_Limits", "[PerService] > 0 AND [Total] > 0");
                     });
             });
 

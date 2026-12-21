@@ -13,9 +13,6 @@ internal sealed class ApplicationLogDelivery(HttpClient client) : IApplicationLo
     public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token) =>
         SubmitAsync("internal/v1/application-logs/grouped", batch, token);
 
-    public Task<LogReceipt> ReserveAsync(ApplicationLogReservation request, CancellationToken token) =>
-        SubmitAsync("internal/v1/application-logs/reservations", request, token);
-
     private async Task<LogReceipt> SubmitAsync<T>(string route, T request, CancellationToken token)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync(route, request, token);

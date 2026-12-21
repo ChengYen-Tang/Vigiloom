@@ -14,7 +14,6 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Persistence;
@@ -30,17 +29,15 @@ namespace Vigiloom.Operations.Tests;
 public sealed class HostLogTests(TestContext context)
 {
     [TestMethod]
-    public Task HostAndApplicationLogsShareQuotaAndHostReplayIsDeduplicated() =>
+    public Task HostAndApplicationLogsAreStoredAndHostReplayIsDeduplicated() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             ServiceCollection services = new();
-            services.AddModuleSqlServer<LogAdmissionDbContext>(database.ConnectionString, "logquota");
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
             services.AddModuleSqlServer<CentralLogsDbContext>(database.ConnectionString, "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
             services.AddModuleSqlServer<SchedulingDbContext>(database.ConnectionString, "scheduling");
             using ServiceProvider provider = services.BuildServiceProvider();
             await using (OperationsDbContext db = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (LogAdmissionDbContext db = await provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             await using (CentralLogsDbContext db = await provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             await using (SchedulingDbContext db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
@@ -76,24 +73,7 @@ public sealed class HostLogTests(TestContext context)
                 Assert.IsEmpty((await other.Content.ReadFromJsonAsync<HostLogEntry[]>(cancellationToken: token))!);
             using (HttpResponseMessage invalid = await client.PostAsJsonAsync("/internal/v1/host-logs/read", new HostLogReadRequest(Guid.Empty, [item.MessageId]), token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
-            await using LogAdmissionDbContext quota = await provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token);
-            long remaining = await quota.Database.SqlQuery<long>($"SELECT Microtokens AS [Value] FROM logquota.Buckets WHERE Kind = 0").SingleAsync(token);
             using (HttpResponseMessage repeated = await client.PostAsJsonAsync("/internal/v1/host-logs", input, token)) Assert.AreEqual(HttpStatusCode.OK, repeated.StatusCode);
-            Assert.AreEqual(remaining, await quota.Database.SqlQuery<long>($"SELECT Microtokens AS [Value] FROM logquota.Buckets WHERE Kind = 0").SingleAsync(token));
-            await using (IDbContextTransaction blocker = await quota.Database.BeginTransactionAsync(token))
-            {
-                await quota.Database.ExecuteSqlRawAsync("""
-                    DECLARE @result int;
-                    EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-                    IF @result < 0 THROW 51000, 'Could not acquire test quota lock.', 1;
-                    """, token);
-                using CancellationTokenSource responseDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-                responseDeadline.CancelAfter(TimeSpan.FromSeconds(4));
-                using HttpResponseMessage oversized = await client.PostAsJsonAsync("/internal/v1/application-logs/reservations",
-                    new ApplicationLogReservation(Guid.CreateVersion7(), 101), responseDeadline.Token);
-                Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
-                await blocker.RollbackAsync(token);
-            }
             using (HttpResponseMessage conflicting = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = batch with { Items = [item with { Content = "changed" }] } }, token))
                 Assert.AreEqual(HttpStatusCode.Conflict, conflicting.StatusCode);
             byte[] payload = new OtlpLog { Body = new AnyValue { StringValue = "Application event" } }.ToByteArray();
@@ -109,15 +89,6 @@ public sealed class HostLogTests(TestContext context)
             using (HttpResponseMessage invalidBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/batch",
                 new[] { appLog, appLog with { SourceId = Guid.CreateVersion7() } }, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidBatch.StatusCode);
-            Assert.AreEqual(1, await quota.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM logquota.Buckets WHERE Kind = 2 AND SourceId = {appLog.SourceId}").SingleAsync(token));
-            await quota.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(second, 30, SYSDATETIMEOFFSET()) WHERE Kind = 0", token);
-            AgentLogBatch newHostBatch = batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = Guid.CreateVersion7() }] };
-            using (HttpResponseMessage limitedHost = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = newHostBatch }, token))
-                Assert.AreEqual(HttpStatusCode.TooManyRequests, limitedHost.StatusCode);
-            using (HttpResponseMessage limited = await client.PostAsJsonAsync("/internal/v1/application-logs", appLog, token))
-                Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
-            using (HttpResponseMessage limitedBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", grouped, token))
-                Assert.AreEqual(HttpStatusCode.TooManyRequests, limitedBatch.StatusCode);
             await using CentralLogsDbContext logs = await provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(1, await logs.HostLogs.CountAsync(token));
             Assert.AreEqual(3, await logs.LogRecords.CountAsync(token));
@@ -179,7 +150,6 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsTrue(firstPage.HasMore);
             Assert.HasCount(3, secondPage!.Items);
             Assert.IsFalse(secondPage.HasMore);
-            await quota.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 1000000000000 WHERE Kind = 0", token);
             AgentLogRecord[] moreItems = Enumerable.Range(0, 26).Select(i => item with { MessageId = Guid.CreateVersion7(), Content = $"event {i}" }).ToArray();
             using (HttpResponseMessage more = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = batch with { BatchId = Guid.CreateVersion7(), Items = moreItems } }, token))
                 Assert.AreEqual(HttpStatusCode.OK, more.StatusCode);
@@ -235,7 +205,6 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(27, await timeline.Set<TimelineRecord>().CountAsync(token));
             await using SchedulingDbContext scheduling = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(2, await scheduling.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
-            await quota.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 1000000000000, LastRefill = SYSDATETIMEOFFSET()", token);
             ApplicationLogBatch sharedResource = new(appLog.SourceId,
                 [new ApplicationLogResource(new byte[60_000], "", Enumerable.Repeat(appScope, 72).ToArray())]);
             using HttpResponseMessage shared = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", sharedResource, token);

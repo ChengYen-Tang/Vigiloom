@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Operations.LogAdmission;
 
 namespace Vigiloom.Operations.Application;
 
@@ -31,7 +30,6 @@ internal static class DeviceHistoryDeletion
             INSERT @agents SELECT DISTINCT Id FROM OPENJSON(@agentsJson) WITH (Id uniqueidentifier '$');
             DELETE FROM logs.HostLogSecurityReferences WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM logs.HostLogs WHERE AgentId IN (SELECT Id FROM @agents);
-            DELETE FROM logquota.Buckets WHERE Kind=@agentKind AND SourceId IN (SELECT Id FROM @agents);
             DELETE FROM operations.PingAlerts WHERE DeviceId=@device;
             DELETE FROM operations.PingTransitionCursors WHERE DeviceId=@device;
             DELETE FROM operations.TimelineRecords WHERE ResourceKind='device' AND ResourceId=@device;
@@ -44,7 +42,6 @@ internal static class DeviceHistoryDeletion
             """;
         command.Parameters.Add("@device", SqlDbType.UniqueIdentifier).Value = change.DeviceId;
         command.Parameters.Add("@agentsJson", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(change.AgentIds);
-        command.Parameters.Add("@agentKind", SqlDbType.TinyInt).Value = (byte)LogSourceKind.Agent;
         await command.ExecuteNonQueryAsync(token);
     }
 }

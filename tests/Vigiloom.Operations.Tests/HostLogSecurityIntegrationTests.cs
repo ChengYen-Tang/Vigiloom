@@ -13,7 +13,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Tests.Fixtures;
@@ -43,13 +42,10 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DbContextOptions<CentralLogsDbContext> logs = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(operationsDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options;
-            DbContextOptions<LogAdmissionDbContext> quota = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(operationsDb.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
             DbContextOptions<SecurityAnalysisDbContext> securityOptions = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(securityDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(token);
             await using (CentralLogsDbContext db = new(logs)) await db.Database.MigrateAsync(token);
-            await using (LogAdmissionDbContext db = new(quota)) await db.Database.MigrateAsync(token);
             foreach (string? connection in new[] { operationsDb.ConnectionString, securityDb.ConnectionString })
             {
                 DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(connection,

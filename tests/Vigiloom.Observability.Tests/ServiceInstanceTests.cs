@@ -160,7 +160,7 @@ public sealed class ServiceInstanceTests(TestContext context)
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Resolver_ConcurrentAdmissionRespectsCapacityAndStillResolvesExisting() =>
+    public Task Resolver_ConcurrentReportsExceedOneThousandInstancesAndStillResolveExisting() =>
         Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -188,16 +188,15 @@ public sealed class ServiceInstanceTests(TestContext context)
                 return result;
             }
             InstanceResolution[] results = await Task.WhenAll(Resolve("last-a"), Resolve("last-b"));
-            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.Resolved, results);
-            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.CapacityReached, results);
+            Assert.IsTrue(results.All(result => result.Status == InstanceResolutionStatus.Resolved));
             Assert.AreEqual(InstanceResolutionStatus.Resolved, (await Resolve("node-0")).Status);
             await using ServiceObservabilityDbContext check = new(options);
-            Assert.AreEqual(1000, await check.Instances.CountAsync(token));
+            Assert.AreEqual(1001, await check.Instances.CountAsync(token));
         }, context.CancellationToken);
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Resolver_ConcurrentDifferentServicesShareTheGlobalLimit() =>
+    public Task Resolver_ConcurrentDifferentServicesResolveIndependently() =>
         Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -209,7 +208,6 @@ public sealed class ServiceInstanceTests(TestContext context)
             {
 
                 db.Services.AddRange(first, second);
-                db.InstancePolicies.Add(new InstancePolicy { PerService = 10, Total = 1, CreatedAt = now, UpdatedAt = now });
                 await db.SaveChangesAsync(token);
             }
             async Task<InstanceResolution> Resolve(string key)
@@ -222,59 +220,7 @@ public sealed class ServiceInstanceTests(TestContext context)
                 return result;
             }
             InstanceResolution[] results = await Task.WhenAll(Resolve("first"), Resolve("second"));
-            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.Resolved, results);
-            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.CapacityReached, results);
-            await using ServiceObservabilityDbContext check = new(options);
-            Assert.AreEqual(1, await check.Instances.CountAsync(token));
-        }, context.CancellationToken);
-
-    [TestMethod]
-    [Timeout(120000, CooperativeCancellation = true)]
-    public Task BatchRecountsAtCapacityWhenAnotherServiceDeletesAnInstance() =>
-        Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
-        {
-            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            MonitoredService first = new(new ServiceCandidate(false, "first", "prod", "First", now), now);
-            MonitoredService second = new(new ServiceCandidate(false, "second", "prod", "Second", now), now);
-            await using (ServiceObservabilityDbContext setup = new(options))
-            {
-
-                setup.Services.AddRange(first, second);
-                setup.InstancePolicies.Add(new InstancePolicy { PerService = 10, Total = 2, CreatedAt = now, UpdatedAt = now });
-                await setup.SaveChangesAsync(token);
-                await using IDbContextTransaction create = await setup.Database.BeginTransactionAsync(token);
-                InstanceResolution initial = await ServiceInstanceResolver.ResolveAsync(setup.Database.GetDbConnection(), create.GetDbTransaction(),
-                    second.Id, "second", "prod", "original", token);
-                Assert.AreEqual(InstanceResolutionStatus.Resolved, initial.Status);
-                await create.CommitAsync(token);
-            }
-
-            await using ServiceObservabilityDbContext db = new(options);
-            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            ServiceKey key = new("first", "prod", "");
-            BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, transaction, false, [key], token);
-            Assert.IsNotNull(authorization.Instances);
-            BatchInstances batch = authorization.Instances;
-            Assert.AreEqual(InstanceResolutionStatus.Resolved, (await batch.ResolveAsync(key, "one", token)).Status);
-
-            await using (ServiceObservabilityDbContext deleting = new(options))
-            await using (IDbContextTransaction deletion = await deleting.Database.BeginTransactionAsync(token))
-            {
-                string firstLock = $"Vigiloom.ServiceInstances.{first.Id:D}";
-                int canLockFirst = await deleting.Database.SqlQuery<int>($"""
-                    SELECT APPLOCK_TEST(N'public', {firstLock}, 'Exclusive', 'Transaction') AS [Value]
-                    """).SingleAsync(token);
-                Assert.AreEqual(0, canLockFirst);
-                Assert.IsTrue(await ServiceInstanceResolver.LockServiceAsync(deleting.Database.GetDbConnection(), deletion.GetDbTransaction(), second.Id, token));
-                Assert.AreEqual(1, await deleting.Instances.Where(instance => instance.ServiceId == second.Id).ExecuteDeleteAsync(token));
-                await deletion.CommitAsync(token);
-            }
-            Assert.AreEqual(InstanceResolutionStatus.Resolved, (await batch.ResolveAsync(key, "two", token)).Status);
-            Assert.AreEqual(InstanceResolutionStatus.CapacityReached, (await batch.ResolveAsync(key, "three", token)).Status);
-            await transaction.CommitAsync(token);
-
+            Assert.IsTrue(results.All(result => result.Status == InstanceResolutionStatus.Resolved));
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(2, await check.Instances.CountAsync(token));
         }, context.CancellationToken);

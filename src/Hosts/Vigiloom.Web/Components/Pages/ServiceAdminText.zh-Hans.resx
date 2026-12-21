@@ -5,13 +5,8 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="服務執行個體" xml:space="preserve"><value>服务实例</value></data>
-  <data name="管理已識別的服務執行個體與平台容量。" xml:space="preserve"><value>管理已识别的服务实例与平台容量。</value></data>
   <data name="此處顯示執行個體設定，不代表服務健康狀態。" xml:space="preserve"><value>此处显示实例设置，不代表服务健康状态。</value></data>
   <data name="無法讀取資料，請重新整理後再試。" xml:space="preserve"><value>无法读取数据，请刷新后再试。</value></data>
-  <data name="執行個體容量" xml:space="preserve"><value>实例容量</value></data>
-  <data name="包含已退役的執行個體。降低上限不會刪除既有資料；達到上限時不再新增身分，既有身分仍可辨識。" xml:space="preserve"><value>包含已退役的实例。降低上限不会删除既有数据；达到上限时不再新增身份，既有身份仍可识别。</value></data>
-  <data name="每個服務上限" xml:space="preserve"><value>每个服务上限</value></data>
-  <data name="全平台上限" xml:space="preserve"><value>全平台上限</value></data>
   <data name="儲存設定" xml:space="preserve"><value>保存设置</value></data>
   <data name="服務管理" xml:space="preserve"><value>服务管理</value></data>
   <data name="服務停收後不再授權接收新資料；恢復後只接受新授權期間的資料。" xml:space="preserve"><value>服务停止收集后不再授权接收新数据；恢复后只接受新授权期间的数据。</value></data>
@@ -53,9 +48,7 @@
   <data name="確認退役" xml:space="preserve"><value>确认退役</value></data>
   <data name="確認恢復" xml:space="preserve"><value>确认恢复</value></data>
   <data name="執行個體分頁" xml:space="preserve"><value>实例分页</value></data>
-  <data name="請輸入大於零的上限。" xml:space="preserve"><value>请输入大于零的上限。</value></data>
   <data name="設定已被其他人修改，請重新整理並確認。" xml:space="preserve"><value>设置已被其他人修改，请刷新并确认。</value></data>
-  <data name="容量設定已儲存。" xml:space="preserve"><value>容量设置已保存。</value></data>
   <data name="無法確認儲存結果，請重新整理後檢查。" xml:space="preserve"><value>无法确认保存结果，请刷新后检查。</value></data>
   <data name="請確認操作影響。" xml:space="preserve"><value>请确认操作影响。</value></data>
   <data name="執行個體已退役。" xml:space="preserve"><value>实例已退役。</value></data>
@@ -185,17 +178,6 @@
   <data name="設定已被其他操作變更，請重新整理後再試。" xml:space="preserve"><value>设置已被其他操作变更，请刷新后再试。</value></data>
   <data name="保存設定已儲存。" xml:space="preserve"><value>保存设置已保存。</value></data>
   <data name="預覽已過期或天數已變更，請重新預覽。" xml:space="preserve"><value>预览已过期或天数已变更，请重新预览。</value></data>
-  <data name="{0} 收集配額" xml:space="preserve"><value>{0} 收集配额</value></data>
-  <data name="設定各來源與平台共同使用的收集速率。" xml:space="preserve"><value>设置各来源与平台共同使用的收集速率。</value></data>
-  <data name="此設定用於控制 {0} 資料的接收量。" xml:space="preserve"><value>此设置用于控制 {0} 数据的接收量。</value></data>
-  <data name="收集上限" xml:space="preserve"><value>收集上限</value></data>
-  <data name="平台上限由所有來源共用。突發上限是短時間可接收的最大筆數。" xml:space="preserve"><value>平台上限由所有来源共用。突发上限是短时间可接收的最大笔数。</value></data>
-  <data name="每來源速率（筆／秒）" xml:space="preserve"><value>每来源速率（笔／秒）</value></data>
-  <data name="每來源突發上限（筆）" xml:space="preserve"><value>每来源突发上限（笔）</value></data>
-  <data name="全平台速率（筆／秒）" xml:space="preserve"><value>全平台速率（笔／秒）</value></data>
-  <data name="全平台突發上限（筆）" xml:space="preserve"><value>全平台突发上限（笔）</value></data>
-  <data name="請輸入大於零的數值。" xml:space="preserve"><value>请输入大于零的数值。</value></data>
-  <data name="{0} 配額設定已儲存。" xml:space="preserve"><value>{0} 配额设置已保存。</value></data>
   <data name="Agent 設定" xml:space="preserve"><value>Agent 设置</value></data>
   <data name="返回設備詳情" xml:space="preserve"><value>返回设备详情</value></data>
   <data name="傳送與同步" xml:space="preserve"><value>传输与同步</value></data>

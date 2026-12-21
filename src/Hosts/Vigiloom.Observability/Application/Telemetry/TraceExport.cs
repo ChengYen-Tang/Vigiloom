@@ -4,13 +4,12 @@ using Vigiloom.Observability.Application.Telemetry.Stability;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Trace.V1;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
-/// <summary>Commits all accepted trace groups in one transaction and admits quota once.</summary>
+/// <summary>Commits all accepted trace groups in one transaction.</summary>
 internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContext> contexts, ICandidateObserver candidates, ITraceTimelineSink? timeline = null, DiagnosticBuffer? diagnostics = null)
 {
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
@@ -50,7 +49,6 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
         DateTimeOffset received = authorization.ReceivedAt;
-        List<TraceSource> quota = new();
         bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
@@ -64,17 +62,13 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (TraceIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != TraceIngestionStatus.Accepted)
             { rejected += group.Scope.Spans.Count; continue; }
             InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
-            if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
+            if (instance.Status == InstanceResolutionStatus.Busy) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
             accepted.Add((group, instance));
-            quota.Add(new(binding.ServiceId, binding.ServiceId, group.Scope.Spans.Count));
         }
-        if (quota.Count > 0)
+        if (accepted.Count > 0)
         {
-            TraceAdmission? charge = await TraceAdmission.PrepareAsync(connection, transaction, quota, token);
-            if (charge is null) return new(ExportStatus.BatchTooLarge, 0);
-
             HashSet<(Guid ServiceId, ByteString TraceId)> retained = [];
             if (diagnostics is not null)
                 foreach ((Group group, InstanceResolution instance) in accepted)
@@ -114,8 +108,6 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                 foreach (((Guid serviceId, Guid? instanceId), List<Span> spans) in timelineSpans)
                     if (spans.Count > 0) await timeline.RecordAsync(serviceId, instanceId, spans, connection, transaction, token);
             await TraceIngestion.StoreSpansAsync(db, stored, traceContexts, received, token);
-            LogAdmissionResult admission = await charge.ChargeAsync(token);
-            if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
             await tx.CommitAsync(token);
         }
         if (diagnostics is not null && buffered.Count > 0)

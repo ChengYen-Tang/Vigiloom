@@ -8,7 +8,6 @@ using OpenTelemetry.Proto.Trace.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
@@ -17,7 +16,6 @@ using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Observability.Tests;
@@ -27,59 +25,6 @@ namespace Vigiloom.Observability.Tests;
 [TestCategory("Database")]
 public sealed class TraceIngestionTests(TestContext context)
 {
-    [TestMethod]
-    public Task WaitingForTraceTimelineDoesNotHoldTheSharedQuotaLock() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
-        {
-            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            MonitoredService service = new(new ServiceCandidate(false, "api", "prod", "API", now), now.AddMinutes(-1));
-            await using (ServiceObservabilityDbContext db = new(options))
-            {
-                await db.Database.MigrateAsync(token);
-
-                db.Services.Add(service);
-                await db.SaveChangesAsync(token);
-            }
-            await using LogAdmissionDbContext observer = new(quotaOptions);
-            await observer.Database.MigrateAsync(token);
-            ulong nanos = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
-            ExportTraceServiceRequest request = new()
-            {
-                ResourceSpans = { new ResourceSpans
-                {
-                    Resource = new Resource { Attributes =
-                    {
-                        new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "api" } },
-                        new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } },
-                        new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "new-instance" } }
-                    } },
-                    ScopeSpans = { new ScopeSpans { Spans = { new Span
-                    {
-                        TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray()),
-                        SpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 8).ToArray()),
-                        StartTimeUnixNano = nanos, EndTimeUnixNano = nanos,
-                        Status = new Status { Code = Status.Types.StatusCode.Error }
-                    } } } }
-                } }
-            };
-            PausedTimeline sink = new();
-            TraceExport export = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new Fixtures.RecordingCandidateObserver(), sink);
-            Task<ExportResult> writing = export.WriteAsync(false, request, token);
-            try
-            {
-                await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
-                Assert.AreEqual(1, await observer.Database.SqlQueryRaw<int>("""
-                    SELECT APPLOCK_TEST(N'public', N'Vigiloom.TraceAdmission', N'Exclusive', N'Session') AS [Value]
-                    """).SingleAsync(token));
-            }
-            finally { sink.Release.TrySetResult(); await writing; }
-            Assert.AreEqual(ExportStatus.Complete, (await writing).Status);
-        }, context.CancellationToken);
-
     [TestMethod]
     public Task TraceContextLookupDoesNotWaitForAnotherService() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -114,84 +59,18 @@ public sealed class TraceIngestionTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task QuotaBatchUpdatesExistingAndNewBucketsAndSerializesTheSharedBudget() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
-        {
-            DbContextOptions<LogAdmissionDbContext> options = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            Guid firstSource = Guid.CreateVersion7();
-            Guid firstService = Guid.CreateVersion7();
-            Guid secondSource = Guid.CreateVersion7();
-            Guid secondService = Guid.CreateVersion7();
-            await using LogAdmissionDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
-            Guid id = Guid.CreateVersion7();
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT [logquota].[TracePolicies] ([Id], [Name], [SourceRate], [SourceBurst], [GlobalRate], [GlobalBurst], [CreatedAt], [UpdatedAt])
-                VALUES ({id}, N'central', 1, 10, 1, 10, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
-                """, token);
-
-            Assert.AreEqual(LogAdmissionStatus.Accepted, await AdmitAsync([new(firstSource, firstService, 1)]));
-            await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 6000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
-            Assert.AreEqual(LogAdmissionStatus.Accepted, await AdmitAsync([
-                new(firstSource, firstService, 1), new(secondSource, secondService, 3), new(firstSource, firstService, 1)]));
-            Assert.AreSequenceEqual(new[] { 1_000_000L, 4_000_000L, 7_000_000L },
-                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
-
-            await db.Database.ExecuteSqlAsync($"""
-                UPDATE [logquota].[TraceBuckets]
-                SET [Microtokens] = CASE WHEN [ServiceId] = {secondService} THEN 0 ELSE 8000000 END,
-                    [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')
-                """, token);
-            Assert.AreEqual(LogAdmissionStatus.RateLimited, await AdmitAsync([
-                new(firstSource, firstService, 1), new(secondSource, secondService, 1), new(secondSource, Guid.CreateVersion7(), 1)]));
-            Assert.AreSequenceEqual(new[] { 0L, 8_000_000L, 8_000_000L },
-                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
-
-            await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 4000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
-            LogAdmissionStatus[] concurrent = await Task.WhenAll(
-                AdmitAsync([new(firstSource, firstService, 3)]),
-                AdmitAsync([new(secondSource, secondService, 3)]));
-            Assert.AreSequenceEqual(new[] { LogAdmissionStatus.Accepted, LogAdmissionStatus.RateLimited }, concurrent, SequenceOrder.InAnyOrder);
-            Assert.AreSequenceEqual(new[] { 1_000_000L, 1_000_000L, 4_000_000L },
-                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
-
-            async Task<LogAdmissionStatus> AdmitAsync(TraceSource[] demand)
-            {
-                await using LogAdmissionDbContext operation = new(options);
-                await using IDbContextTransaction tx = await operation.Database.BeginTransactionAsync(token);
-                LogAdmissionResult result = await TraceAdmission.AdmitAsync(operation.Database.GetDbConnection(), tx.GetDbTransaction(), demand, token);
-                // Commit rejected attempts as well to verify the admission code never partially debits a batch.
-                await tx.CommitAsync(token);
-                return result.Status;
-            }
-        }, context.CancellationToken);
-
-    [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task TraceExport_QuotaRetryRollsBackWholeBatchAndThenSucceeds() =>
+    public Task TraceExport_AcceptsLargeBatchAcrossInstancesAndWritesTimeline() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             MonitoredService service = new(new ServiceCandidate(false, "api", "prod", "API", now), now.AddMinutes(-1));
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
                 db.Services.Add(service); await db.SaveChangesAsync(token);
-            }
-            await using (LogAdmissionDbContext db = new(quotaOptions))
-            {
-                await db.Database.MigrateAsync(token);
-                Guid id = Guid.CreateVersion7();
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [logquota].[TracePolicies] ([Id],[Name],[SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[CreatedAt],[UpdatedAt]) VALUES ({id},{"central"},{1},{500},{1},{500},TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
-                await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-                Assert.AreEqual(LogAdmissionStatus.Accepted, (await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), [new(service.Id, service.Id, 1)], token)).Status);
-                await tx.CommitAsync(token);
-                await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 60000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
             }
             DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
@@ -201,7 +80,7 @@ public sealed class TraceIngestionTests(TestContext context)
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "node" } });
             ulong nanos = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
-            foreach (int count in new[] { 260, 60 })
+            foreach (int count in new[] { 960, 60 })
             {
                 ScopeSpans scope = new();
                 for (int i = 0; i < count; i++) scope.Spans.Add(new Span { TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray()),
@@ -222,24 +101,9 @@ public sealed class TraceIngestionTests(TestContext context)
             TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver(),
                 new TraceTimelineSink(new OutboxWriter([new EventOutboxHandler(publisher)])));
             ExportTraceServiceRequest request = new() { ResourceSpans = { resource, otherResource } };
-            ExportResult denied = await export.WriteAsync(false, request, token);
-            Assert.AreEqual(ExportStatus.Retry, denied.Status);
-            Assert.IsNotNull(denied.RetryAfter);
-            await using (ServiceObservabilityDbContext db = new(options))
-            {
-                Assert.AreEqual(0, await db.TraceSpans.CountAsync(token));
-                Assert.AreEqual(0, await db.TraceContexts.CountAsync(token));
-                Assert.AreEqual(0, await db.Instances.CountAsync(token));
-                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
-            }
-            await using (LogAdmissionDbContext db = new(quotaOptions))
-            {
-                Assert.AreEqual(2, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets] WHERE [Microtokens] = 60000000").SingleAsync(token));
-                await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 500000000", token);
-            }
             Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             await using ServiceObservabilityDbContext check = new(options);
-            Assert.AreEqual(400, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(1100, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(2, await check.Instances.CountAsync(token));
             Assert.AreEqual(2, await check.TraceContexts.CountAsync(token));
             Guid first = await check.Instances.Where(instance => instance.ExternalInstanceIdBytes == System.Text.Encoding.Unicode.GetBytes("node"))
@@ -247,12 +111,8 @@ public sealed class TraceIngestionTests(TestContext context)
             TelemetryHistory history = new(factory);
             Assert.IsTrue((await history.TracesAsync(service.Id, now.AddMinutes(-1), now.AddMinutes(1), 1,
                 sample.TraceId.ToByteArray(), token, first)).Items is { Count: 25 } filtered && filtered.All(span => span.InstanceId == first));
-            Assert.AreEqual(320, await check.TraceSpans.CountAsync(span => span.InstanceId == first && span.ParentSpanId == null, token));
+            Assert.AreEqual(1020, await check.TraceSpans.CountAsync(span => span.InstanceId == first && span.ParentSpanId == null, token));
             Assert.AreEqual(80, await check.TraceSpans.CountAsync(span => span.InstanceId != first && span.ParentSpanId == sample.ParentSpanId.ToByteArray(), token));
-            Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
-            resource.ScopeSpans.Add(resource.ScopeSpans[0]);
-            Assert.AreEqual(ExportStatus.BatchTooLarge, (await export.WriteAsync(false, request, token)).Status);
-            Assert.AreEqual(400, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
         }, context.CancellationToken);
 
@@ -263,8 +123,6 @@ public sealed class TraceIngestionTests(TestContext context)
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             MonitoredService service = new(new ServiceCandidate(false, "api", "prod", "API", now), now.AddMinutes(-1));
             await using (ServiceObservabilityDbContext db = new(options))
@@ -272,7 +130,6 @@ public sealed class TraceIngestionTests(TestContext context)
                 await db.Database.MigrateAsync(token);
                 db.Services.Add(service); await db.SaveChangesAsync(token);
             }
-            await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
             ResourceSpans resource = new() { Resource = new Resource(), SchemaUrl = "resource-schema" };
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "api" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
@@ -309,8 +166,6 @@ public sealed class TraceIngestionTests(TestContext context)
                 Assert.AreEqual(0, await db.Instances.CountAsync(token));
                 await db.Database.ExecuteSqlRawAsync("DROP TRIGGER [service].[FailSpanInsert]", token);
             }
-            await using (LogAdmissionDbContext db = new(quotaOptions))
-                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets]").SingleAsync(token));
             Assert.AreEqual(TraceIngestionStatus.Accepted, await ingestion.WriteAsync(service.Id, resource, scope, token));
             await using ServiceObservabilityDbContext check = new(options);
             Domain.Telemetry.TraceSpan saved = await check.TraceSpans.Include(x => x.Context).SingleAsync(token);
@@ -328,22 +183,5 @@ public sealed class TraceIngestionTests(TestContext context)
             Assert.IsTrue(concurrent.All(result => result == TraceIngestionStatus.Accepted));
             Assert.AreEqual(4, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(1, await check.TraceContexts.CountAsync(token));
-            await using LogAdmissionDbContext quota = new(quotaOptions);
-            Assert.AreEqual(2, await quota.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets]").SingleAsync(token));
-            await quota.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 0, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
-            Assert.AreEqual(TraceIngestionStatus.RateLimited, await ingestion.WriteAsync(service.Id, resource, scope, token));
-            Assert.AreEqual(4, await check.TraceSpans.CountAsync(token));
         }, context.CancellationToken);
-    private sealed class PausedTimeline : ITraceTimelineSink
-    {
-        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection,
-            DbTransaction transaction, CancellationToken token)
-        {
-            Entered.TrySetResult();
-            return Release.Task.WaitAsync(token);
-        }
-    }
 }

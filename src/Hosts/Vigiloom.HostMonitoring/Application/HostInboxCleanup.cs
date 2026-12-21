@@ -7,6 +7,7 @@ namespace Vigiloom.HostMonitoring.Application;
 /// <summary>Removes expired Host receipts while preserving the replay fence.</summary>
 public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> contexts)
 {
+    private readonly record struct AgentCursor(Guid Id, long RowId);
     private const int BatchSize = 200;
 
     public async Task<int> RunAsync(CancellationToken token)
@@ -16,10 +17,10 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
         while (true)
         {
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-            var agents = await db.InboxStates.AsNoTracking().Where(x => x.RowId > after && db.ReceivedBatches.Any(r => r.AgentId == x.Id))
-                .OrderBy(x => x.RowId).Select(x => new { x.Id, x.RowId }).Take(100).ToArrayAsync(token);
+            AgentCursor[] agents = await db.InboxStates.AsNoTracking().Where(x => x.RowId > after && db.ReceivedBatches.Any(r => r.AgentId == x.Id))
+                .OrderBy(x => x.RowId).Select(x => new AgentCursor(x.Id, x.RowId)).Take(100).ToArrayAsync(token);
             if (agents.Length == 0) return total;
-            foreach (var agent in agents)
+            foreach (AgentCursor agent in agents)
             {
                 after = agent.RowId;
                 int removed;
@@ -48,25 +49,17 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
         int? previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= now)
             .MaxAsync(x => (int?)x.WindowSeconds, token);
         DateTimeOffset boundary = now.AddSeconds(-Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0));
-        var expired = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.EnqueuedAt < boundary &&
+        long[] expired = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.EnqueuedAt < boundary &&
                 !db.HostSecurityBatches.Any(batch => batch.AgentId == x.AgentId && batch.BatchId == x.BatchId) &&
                 (x.RetainUntil == null || x.RetainUntil <= now) &&
                 (x.TrustedReceivedAt != null && x.TrustedReceivedAt >= cutover && x.RetainUntil != null || legacyDeadline <= now))
-            .OrderBy(x => x.RowId).Select(x => new { x.RowId, x.ByteCount }).Take(BatchSize).ToArrayAsync(token);
+            .OrderBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize).ToArrayAsync(token);
         if (expired.Length == 0) return 0;
-        if (state.InboxReceiptCount is null || state.InboxReceiptPayloadBytes is null)
-        {
-            (state.InboxReceiptCount, state.InboxReceiptPayloadBytes) = await AgentReceiptUsage.ReadAsync(db, agentId, token);
-        }
         Domain.ReceivedBatch? latest = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && !EF.Property<bool>(x, "PendingDelivery"))
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
         if (latest is not null) state.RecordCommittedBatch(latest);
-        long[] ids = expired.Select(x => x.RowId).ToArray();
-        int removed = await db.ReceivedBatches.Where(x => x.AgentId == agentId && ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
-        if (removed != expired.Length || state.InboxReceiptCount < removed || state.InboxReceiptPayloadBytes < expired.Sum(x => (long)x.ByteCount))
-            throw new InvalidOperationException("Agent receipt usage is inconsistent.");
-        state.InboxReceiptCount = checked(state.InboxReceiptCount.Value - removed);
-        state.InboxReceiptPayloadBytes = checked(state.InboxReceiptPayloadBytes.Value - expired.Sum(x => (long)x.ByteCount));
+        int removed = await db.ReceivedBatches.Where(x => x.AgentId == agentId && expired.Contains(x.RowId)).ExecuteDeleteAsync(token);
+        if (removed != expired.Length) throw new InvalidOperationException("Agent receipt cleanup count mismatch.");
         state.InboxDeletedTotal = checked(state.InboxDeletedTotal + removed);
         state.InboxLastDeletedCount = removed;
         state.InboxLastDeletedAt = now;

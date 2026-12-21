@@ -2,7 +2,6 @@ extern alias HostMonitoring;
 extern alias GatewayHost;
 extern alias SecurityHost;
 
-using Vigiloom.Operations.LogAdmission;
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -42,8 +41,6 @@ using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Tests.Fixtures;
 using Vigiloom.Infrastructure.Persistence;
@@ -733,12 +730,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             await using (SchedulingDbContext db = new(hostScheduling)) await db.Database.MigrateAsync(token);
             ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(operationsDb.ConnectionString, "operations");
-            services.AddModuleSqlServer<LogAdmissionDbContext>(operationsDb.ConnectionString, "logquota");
             services.AddModuleSqlServer<CentralLogsDbContext>(operationsDb.ConnectionString, "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
             services.AddModuleSqlServer<SchedulingDbContext>(operationsDb.ConnectionString, "scheduling");
             using ServiceProvider provider = services.BuildServiceProvider();
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
             RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -862,35 +857,17 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 savedLogSource = (await created.Content.ReadFromJsonAsync<HostLogConfigurationResult>(cancellationToken: token))!.Source!;
             }
             string logRevision;
-            EntityTagHeaderValue logEtag;
             using (HttpResponseMessage settings = await client.GetAsync("/api/v1/agent/log-settings", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, settings.StatusCode);
                 AgentLogSettingsSnapshot? snapshot = await settings.Content.ReadFromJsonAsync<AgentLogSettingsSnapshot>(cancellationToken: token);
                 Assert.AreEqual(savedLogSource.Settings.SourceId, Assert.ContainsSingle(snapshot!.Sources).SourceId);
                 logRevision = snapshot.Revision;
-                logEtag = settings.Headers.ETag!;
                 using HttpRequestMessage unchangedRequest = new(HttpMethod.Get, "/api/v1/agent/log-settings");
                 unchangedRequest.Headers.IfNoneMatch.Add(settings.Headers.ETag!);
                 using HttpResponseMessage unchanged = await client.SendAsync(unchangedRequest, token);
                 Assert.AreEqual(HttpStatusCode.NotModified, unchanged.StatusCode);
             }
-            LogQuotaAdministration logPolicy = new(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            LogQuotaSnapshot originalQuota = await logPolicy.GetAsync(token);
-            LogQuotaSnapshot? limitedQuota = await logPolicy.UpdateAsync(originalQuota.Values with { SourceBurst = 1 }, originalQuota.Version,
-                Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token);
-            Assert.IsNotNull(limitedQuota);
-            using (HttpRequestMessage changedRequest = new(HttpMethod.Get, "/api/v1/agent/log-settings"))
-            {
-                changedRequest.Headers.IfNoneMatch.Add(logEtag);
-                using HttpResponseMessage changed = await client.SendAsync(changedRequest, token);
-                Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode);
-                AgentLogSettingsSnapshot? smaller = await changed.Content.ReadFromJsonAsync<AgentLogSettingsSnapshot>(cancellationToken: token);
-                Assert.AreEqual(1, smaller!.MaxBatchRecords);
-                Assert.AreNotEqual(logRevision, smaller.Revision);
-            }
-            Assert.IsNotNull(await logPolicy.UpdateAsync(originalQuota.Values, limitedQuota.Version,
-                Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token));
             AgentQueueSnapshot queue = new(0, 0, 0, capacity.Capacity.PayloadBytes, capacity.Capacity.BatchCount);
             AgentQueueCapacityReport capacityReport = new(capacity, DateTimeOffset.UtcNow, null);
             AgentLogSourceObservation[] observations = Enumerable.Range(0, 256).Select(_ =>

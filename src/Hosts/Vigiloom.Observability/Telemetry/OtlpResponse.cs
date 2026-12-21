@@ -25,7 +25,7 @@ internal static class OtlpResponse
             return Failure(StatusCodes.Status503ServiceUnavailable, "Telemetry is temporarily unavailable; retry later.");
         }
         return result.Status == ExportStatus.BatchTooLarge
-            ? Failure(StatusCodes.Status400BadRequest, "Batch exceeds the effective quota burst; reduce the exporter batch size.")
+            ? Failure(StatusCodes.Status400BadRequest, "Log batch exceeds the supported size.")
             : Failure(StatusCodes.Status400BadRequest, "Invalid telemetry request.");
     }
 

@@ -23,20 +23,6 @@ internal static class ServiceInstanceEndpoints
             context.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await management.ListAsync(serviceId, page, token));
         }).Produces<IReadOnlyList<ServiceInstanceSummary>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
-        admin.MapGet("/policy", async (InstanceManagement policy, HttpContext context, CancellationToken token) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(await policy.GetPolicyAsync(token));
-        }).Produces<InstancePolicySnapshot>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
-        admin.MapPut("/policy", async (InstancePolicyInput input, HttpContext context, InstanceManagement policy, CancellationToken token) =>
-            await ApiMutation.ExecuteAsync(context, async actor =>
-            {
-                if (input.PerService <= 0 || input.Total <= 0) return Results.BadRequest();
-                InstancePolicySnapshot? saved = await policy.UpdatePolicyAsync(input, actor, token);
-                return saved is null ? Results.Conflict() : Results.Ok(saved);
-            }, allowApiCredential: false))
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))
-            .Produces<InstancePolicySnapshot>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(429);
         admin.MapPost("/{instanceId:guid}/{action}", async (Guid instanceId, string action, ServiceInstanceUpdate request,
             HttpContext context, InstanceManagement management, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>

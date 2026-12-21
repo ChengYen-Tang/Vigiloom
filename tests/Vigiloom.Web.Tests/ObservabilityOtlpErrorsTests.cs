@@ -22,8 +22,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using ObservabilityHost::Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
 
@@ -132,14 +130,6 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             using HttpClient client = host.CreateClient();
             IDbContextFactory<ServiceObservabilityDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
             await using (ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            IDbContextFactory<LogAdmissionDbContext> quotaContexts = host.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>();
-            await using (LogAdmissionDbContext quotaDb = await quotaContexts.CreateDbContextAsync(token)) await quotaDb.Database.MigrateAsync(token);
-            LogQuotaSettings? traceQuota = await client.GetFromJsonAsync<Vigiloom.Contracts.Operations.LogQuotaSettings>("/internal/v1/trace-quota", token);
-            Assert.IsNotNull(traceQuota);
-            using HttpResponseMessage updateTrace = await client.PutAsJsonAsync("/internal/v1/trace-quota", new UpdateTraceQuotaCommand(
-                traceQuota with { SourceRate = 25, SourceBurst = 50, GlobalRate = 100, GlobalBurst = 200 }, Guid.CreateVersion7()), token);
-            updateTrace.EnsureSuccessStatusCode();
-            Assert.AreEqual(25, (await client.GetFromJsonAsync<Vigiloom.Contracts.Operations.LogQuotaSettings>("/internal/v1/trace-quota", token))!.SourceRate);
             TelemetryRetentionSnapshot? policy = await client.GetFromJsonAsync<TelemetryRetentionSnapshot>("/internal/v1/telemetry-retention", token);
             Assert.IsNotNull(policy);
             Guid actor = Guid.CreateVersion7();
@@ -161,14 +151,6 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
                 db.Services.Add(monitor);
                 await db.SaveChangesAsync(token);
             }
-            await using (ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token))
-            {
-                await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-                LogAdmissionResult admitted = await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                    [new TraceSource(monitor.Id, monitor.Id, 1)], token);
-                Assert.AreEqual(LogAdmissionStatus.Accepted, admitted.Status);
-                await tx.CommitAsync(token);
-            }
             HealthNetworkPolicySnapshot? networks = await client.GetFromJsonAsync<HealthNetworkPolicySnapshot>("/internal/v1/health-admin/networks", token);
             Assert.IsNotNull(networks);
             using HttpResponseMessage saveNetworks = await client.PutAsJsonAsync("/internal/v1/health-admin/networks",
@@ -184,11 +166,6 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             Assert.AreEqual(HealthTargetStatus.Saved, healthTarget!.Status);
             HealthTargetSnapshot[]? healthTargets = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={monitor.Id:D}&page=1", token);
             Assert.AreEqual(healthTarget.Target!.Id, healthTargets!.Single().Id);
-            InstancePolicySnapshot? instancePolicy = await client.GetFromJsonAsync<InstancePolicySnapshot>("/internal/v1/instance-admin/policy", token);
-            Assert.IsNotNull(instancePolicy);
-            using HttpResponseMessage savePolicy = await client.PutAsJsonAsync("/internal/v1/instance-admin/policy",
-                new UpdateInstancePolicyCommand(new InstancePolicyInput(instancePolicy.PerService, instancePolicy.Total, instancePolicy.Version), actor), token);
-            savePolicy.EnsureSuccessStatusCode();
         }, context.CancellationToken);
 
     private sealed class LogCount : IApplicationLogRetentionCounter

@@ -23,7 +23,6 @@ using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Resource.V1;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
@@ -93,7 +92,6 @@ public sealed class CollectorInteropTests(TestContext context)
                 IDbContextFactory<CentralLogsDbContext> logs = operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
                 await using (OperationsDbContext db = await operations.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-                await using (LogAdmissionDbContext db = await operations.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await MigrateSchedulingAsync(operationDb.ConnectionString, token);
                 string operationsAddress = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 using WebApplicationFactory<ObservabilityHost::Program> observation = new WebApplicationFactory<ObservabilityHost::Program>().WithWebHostBuilder(web =>
@@ -109,7 +107,6 @@ public sealed class CollectorInteropTests(TestContext context)
                 using HttpClient observationClient = observation.CreateClient();
                 IDbContextFactory<ServiceObservabilityDbContext> observations = observation.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
                 await using (ServiceObservabilityDbContext db = await observations.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-                await using (LogAdmissionDbContext db = await observation.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await MigrateSchedulingAsync(observationDb.ConnectionString, token);
                 string address = observation.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(x => x.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
                 // Register approved identities directly so Collector delivery tests do not depend on approval UI.

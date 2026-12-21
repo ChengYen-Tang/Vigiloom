@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Identity.Persistence;
 using Vigiloom.Migrator;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
@@ -100,12 +99,10 @@ switch (service)
     case "observability":
         await ApplicationOrigins.RequireResourcesFirstAsync(target);
         await MigrateAsync<ServiceObservabilityDbContext>(target, "service");
-        await MigrateAsync<LogAdmissionDbContext>(target, "logquota");
         if (source is not null) await ObservabilityDataMigration.CopyAsync(source, target);
         break;
     case "operations":
         await MigrateAsync<OperationsDbContext>(target, "operations");
-        await MigrateAsync<LogAdmissionDbContext>(target, "logquota");
         await MigrateAsync<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs");
         if (source is not null) await OperationsDataMigration.CopyAsync(source, target, securityLogQueue: Environment.GetEnvironmentVariable("Work__SecurityLogQueue") ?? "vigiloom.security.logs");
         await HostLogBackfill.RunAsync(Factory<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs"), CancellationToken.None);

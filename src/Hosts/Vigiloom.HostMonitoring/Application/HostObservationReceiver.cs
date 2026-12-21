@@ -28,10 +28,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             select new ReceiptLookup(inbox, previous == null ? null : previous.Digest,
                 previous != null && EF.Property<bool>(previous, "PendingDelivery")));
 
-    public async Task<BatchReceiptStatus> ReceiveAsync(RegisteredAgentIdentity identity, ReadOnlyMemory<byte> payload, CancellationToken token) =>
-        (await ReceiveDetailedAsync(identity, payload, token)).Status;
-
-    public async Task<BatchReceiptResult> ReceiveDetailedAsync(RegisteredAgentIdentity identity, ReadOnlyMemory<byte> payload, CancellationToken token)
+    public async Task<BatchReceiptStatus> ReceiveAsync(RegisteredAgentIdentity identity, ReadOnlyMemory<byte> payload, CancellationToken token)
     {
         Guid agentId = identity.AgentId;
         if (agentId.Version != 7) return BatchReceiptStatus.Unauthorized;
@@ -59,13 +56,13 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         }
         else if ((schemaVersion is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(payload.Span, out logBatch))
         {
-            if (logs is null) return BatchReceiptStatus.CapacityExceeded;
+            if (logs is null) return BatchReceiptStatus.Unavailable;
             batchId = logBatch!.BatchId;
             enqueuedAt = logBatch.EnqueuedAt;
         }
         else if (InventoryChunkCodec.TryRead(payload.Span, out inventory))
         {
-            if (security is null) return BatchReceiptStatus.CapacityExceeded;
+            if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = inventory!.BatchId;
             enqueuedAt = inventory.EnqueuedAt;
             securityItems = Math.Max(1, inventory.Items.Count);
@@ -73,7 +70,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         }
         else if (IntegrityChunkCodec.TryRead(payload.Span, out IntegrityChunk? integrity))
         {
-            if (security is null) return BatchReceiptStatus.CapacityExceeded;
+            if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = integrity!.BatchId;
             enqueuedAt = integrity.EnqueuedAt;
             securityItems = Math.Max(1, integrity.Items.Count);
@@ -81,7 +78,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         }
         else if (BaselineBatchCodec.TryRead(payload.Span, out BaselineBatch? baseline))
         {
-            if (security is null) return BatchReceiptStatus.CapacityExceeded;
+            if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = baseline!.BatchId;
             enqueuedAt = baseline.EnqueuedAt;
             securityItems = baseline.Items.Count;
@@ -89,14 +86,14 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         }
         else if (YaraStartBatchCodec.TryRead(payload.Span, out yaraStart))
         {
-            if (security is null) return BatchReceiptStatus.CapacityExceeded;
+            if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = yaraStart!.BatchId;
             enqueuedAt = yaraStart.EnqueuedAt;
             securityItems = 1;
         }
         else if (YaraResultBatchCodec.TryRead(payload.Span, out YaraResultBatch? yara))
         {
-            if (security is null) return BatchReceiptStatus.CapacityExceeded;
+            if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = yara!.BatchId;
             enqueuedAt = yara.EnqueuedAt;
             securityItems = 1;
@@ -204,16 +201,6 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             duplicates = (await existingLogs.ToArrayAsync(token)).ToHashSet();
         }
 
-        long receiptCount;
-        long receiptBytes;
-        if (policy.CleanupCutoverAt is not null && state?.InboxReceiptCount is { } count && state.InboxReceiptPayloadBytes is { } bytes)
-            (receiptCount, receiptBytes) = (count, bytes);
-        else
-            (receiptCount, receiptBytes) = await AgentReceiptUsage.ReadAsync(db, agentId, token);
-        if (receiptCount >= AgentBatchReceiver.MaximumRetainedBatchesPerAgent ||
-            payload.Length > AgentBatchReceiver.MaximumRetainedBytesPerAgent - receiptBytes)
-            return BatchReceiptStatus.CapacityExceeded;
-
         DateTimeOffset now = clock.GetUtcNow();
         state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
         ReceivedBatch receipt = new(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
@@ -249,11 +236,6 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         state.ReplayClockFloor = policyTime;
         state.LastReplayIssue = null;
         state.LastReplayIssueAt = null;
-        if (policy.CleanupCutoverAt is not null)
-        {
-            state.InboxReceiptCount = checked(receiptCount + 1);
-            state.InboxReceiptPayloadBytes = checked(receiptBytes + payload.Length);
-        }
         await db.SaveChangesAsync(token);
         if (securityBatch is not null && inventory is null)
             await security!.WriteAsync(db, new HostSecurityBatchReady(agentId, batchId, identity.DeviceId, identity.DeviceGeneration, securityBatch.Kind), token);
@@ -263,7 +245,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         return logBatch is null ? BatchReceiptStatus.Accepted : await DeliverLogAsync(identity, logBatch, digest, token);
     }
 
-    private async Task<BatchReceiptResult> DeliverLogAsync(RegisteredAgentIdentity identity, AgentLogBatch batch, byte[] digest, CancellationToken token)
+    private async Task<BatchReceiptStatus> DeliverLogAsync(RegisteredAgentIdentity identity, AgentLogBatch batch, byte[] digest, CancellationToken token)
     {
         LogReceipt result = await logs!.ReceiveAsync(identity, batch, token);
         if (result.Status != LogReceiptStatus.Accepted)
@@ -271,9 +253,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             {
                 LogReceiptStatus.Conflict => BatchReceiptStatus.Conflict,
                 LogReceiptStatus.Invalid => BatchReceiptStatus.Invalid,
-                LogReceiptStatus.RateLimited => new BatchReceiptResult(BatchReceiptStatus.RateLimited, result.RetryAfter),
-                LogReceiptStatus.BatchTooLarge => BatchReceiptStatus.LogBatchTooLarge,
-                _ => BatchReceiptStatus.CapacityExceeded
+                _ => BatchReceiptStatus.Unavailable
             };
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);

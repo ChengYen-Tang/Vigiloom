@@ -5,8 +5,6 @@ using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Resource.V1;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application;

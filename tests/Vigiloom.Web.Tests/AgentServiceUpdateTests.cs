@@ -19,7 +19,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using HostAgentStatus = HostMonitoring::Vigiloom.HostMonitoring.Domain.HostAgentStatus;

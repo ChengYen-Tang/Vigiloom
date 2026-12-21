@@ -45,18 +45,6 @@ internal sealed class ApplicationManagementTools(IApplicationManagement applicat
     public async Task<Change<ApplicationStateChangeStatus>> SetApplicationArchived(Guid id, string version, bool archived, CancellationToken token) =>
         new(await applications.SetArchivedAsync(id, version, archived, http.ActorId(), token));
 
-    [Authorize(Roles = WorkspaceAccess.Administrator)]
-    [McpServerTool(ReadOnly = true, UseStructuredContent = true),
-     Description("Read the platform application instance policy.")]
-    public Task<InstancePolicySnapshot> GetInstancePolicy(CancellationToken token) =>
-        instances.GetPolicyAsync(token);
-
-    [Authorize(Roles = WorkspaceAccess.Administrator)]
-    [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Change the application instance policy.")]
-    public async Task<InstancePolicySnapshot> UpdateInstancePolicy(InstancePolicyInput input, CancellationToken token) =>
-        await instances.UpdatePolicyAsync(input, http.ActorId(), token)
-            ?? throw new McpException("Resource not found or changed. Read the current settings before retrying.");
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),

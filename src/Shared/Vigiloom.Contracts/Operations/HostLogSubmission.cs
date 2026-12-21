@@ -9,7 +9,7 @@ public sealed record HostLogSubmission(Guid AgentId, Guid DeviceId, long DeviceG
 /// <summary>Identifies committed host events required by an internal consumer.</summary>
 public sealed record HostLogReadRequest(Guid AgentId, IReadOnlyCollection<Guid> MessageIds);
 
-public enum LogReceiptStatus { Accepted, Invalid, Conflict, RateLimited, BatchTooLarge, Busy }
+public enum LogReceiptStatus { Accepted, Invalid, Conflict, BatchTooLarge = 4, Busy = 5 }
 
 /// <summary>The result of saving a Log submission.</summary>
-public sealed record LogReceipt([property: JsonRequired] LogReceiptStatus Status, TimeSpan? RetryAfter = null);
+public sealed record LogReceipt([property: JsonRequired] LogReceiptStatus Status);

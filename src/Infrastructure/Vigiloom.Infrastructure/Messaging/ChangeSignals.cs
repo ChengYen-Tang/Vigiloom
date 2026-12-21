@@ -48,7 +48,7 @@ public static class ChangeSignalRegistration
                 ["", "service-discovery", "services" or "sources", ..] => ChangeArea.Resources,
                 ["", "admin", "publications", ..] => ChangeArea.Resources,
                 ["", "health-reports", ..] => ChangeArea.Application,
-                ["", "settings" or "admin" or "log-quota" or "trace-quota" or "accounts", ..] => ChangeArea.Settings,
+                ["", "settings" or "admin" or "accounts", ..] => ChangeArea.Settings,
                 _ => ChangeArea.None
             };
             if (area != ChangeArea.None) context.RequestServices.GetRequiredService<ChangeSignals>().Mark(area);

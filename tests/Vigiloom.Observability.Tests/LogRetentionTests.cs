@@ -7,7 +7,6 @@ using OpenTelemetry.Proto.Resource.V1;
 using StackExchange.Redis;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain;
@@ -66,9 +65,6 @@ public sealed class LogRetentionTests(TestContext context)
             PooledDbContextFactory<CentralLogsDbContext> logs = new(new DbContextOptionsBuilder<CentralLogsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options);
             await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (LogAdmissionDbContext db = new(new DbContextOptionsBuilder<LogAdmissionDbContext>()
-                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options))
-                await db.Database.MigrateAsync(token);
             await using (OperationsDbContext db = new(new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options))
                 await db.Database.MigrateAsync(token);
@@ -100,7 +96,6 @@ public sealed class LogRetentionTests(TestContext context)
                 Field("deployment.environment.name", "prod"), Field("service.instance.id", "node") } }, ScopeLogs = { scope } };
             ExportResult result = await export.LogsAsync(self, new() { ResourceLogs = { resource } }, token);
             Assert.AreEqual(ExportStatus.Complete, result.Status);
-            Assert.AreEqual(2, delivery.Additional);
             Assert.HasCount(2, latest.Attributes);
             DateTimeOffset? received = await buffer.LastReceivedAsync(service.Id, DiagnosticSignal.Log, token);
             Assert.IsNotNull(received);
@@ -131,10 +126,8 @@ public sealed class LogRetentionTests(TestContext context)
         public Task<LogReceipt> SendSourcesAsync(ApplicationLogBatch[] batches, CancellationToken token) =>
             ingestion.ReceiveSourcesAsync(batches, token);
 
-        internal int Additional { get; private set; }
         public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token)
         {
-            Additional = batch.AdditionalRecordCount;
             return ingestion.ReceiveGroupedAsync(batch, token);
         }
 

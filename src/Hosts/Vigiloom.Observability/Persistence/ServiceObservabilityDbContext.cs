@@ -11,7 +11,6 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
     public DbSet<MonitoredService> Services => Set<MonitoredService>();
     public DbSet<ServiceInstance> Instances => Set<ServiceInstance>();
     internal DbSet<OtlpNetworkPolicy> OtlpNetworkPolicies => Set<OtlpNetworkPolicy>();
-    public DbSet<InstancePolicy> InstancePolicies => Set<InstancePolicy>();
     public DbSet<LogRecord> LogRecords => Set<LogRecord>();
     public DbSet<LogContext> LogContexts => Set<LogContext>();
     public DbSet<TraceContext> TraceContexts => Set<TraceContext>();
@@ -221,20 +220,6 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         instance.HasIndex(x => new { x.Id, x.ServiceId }).IsUnique();
         instance.HasOne<MonitoredService>().WithMany()
             .HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
-
-        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InstancePolicy> policy = modelBuilder.Entity<InstancePolicy>();
-        policy.ToTable("InstancePolicies", table =>
-        {
-            table.HasCheckConstraint("CK_InstancePolicies_Central", "[Name] = 'central'");
-            table.HasCheckConstraint("CK_InstancePolicies_Limits", "[PerService] > 0 AND [Total] > 0");
-        });
-        policy.HasKey(x => x.Id).IsClustered(false);
-        policy.Property(x => x.Id).ValueGeneratedNever();
-        policy.Property(x => x.RowId).UseIdentityColumn();
-        policy.HasIndex(x => x.RowId).IsUnique().IsClustered();
-        policy.Property(x => x.Name).HasMaxLength(32).IsRequired();
-        policy.HasIndex(x => x.Name).IsUnique();
-        policy.Property(x => x.Version).IsRowVersion();
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogContext> logContext = modelBuilder.Entity<LogContext>();
         logContext.ToTable("LogContexts", table => table.HasCheckConstraint("CK_LogContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536"));

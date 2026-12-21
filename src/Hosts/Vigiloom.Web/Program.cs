@@ -365,7 +365,6 @@ app.MapPost("/internal/v1/dashboard-audit/retention/delete", async (AuditRetenti
 app.MapServiceDetailsEndpoints();
 app.MapServiceInstanceEndpoints();
 app.MapHealthTargetEndpoints();
-app.MapLogQuotaEndpoints();
 app.MapOperationAuditEndpoints();
 app.MapPlatformStatusEndpoints();
 app.MapGet("/api/v1/workspace/changes", WorkspaceChanges.Stream)

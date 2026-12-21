@@ -269,7 +269,13 @@ public sealed class InstanceManagementTests(TestContext context)
                 await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({service.Id},{"legacy"},{new byte[32]},{now},{now})", token);
                 await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.Id},{"orders"},{"prod"},{"Orders"},{now},{now},{now},{false})", token);
                 await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{service.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA logquota", token);
+                await db.Database.ExecuteSqlRawAsync("CREATE TABLE logquota.TraceBuckets (Id int)", token);
                 await db.Database.MigrateAsync(token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("""
+                    SELECT COUNT(*) AS [Value] FROM sys.tables
+                    WHERE schema_id = SCHEMA_ID(N'logquota') OR object_id = OBJECT_ID(N'service.InstancePolicies')
+                    """).SingleAsync(token));
             }
             await using ServiceObservabilityDbContext verify = new(options);
             ServiceInstance existing = await verify.Instances.AsNoTracking().SingleAsync(token);
@@ -353,7 +359,7 @@ public sealed class InstanceManagementTests(TestContext context)
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Management_PolicyAndRetirementAreVersionedAndAuditedAtomically() =>
+    public Task Management_RetirementIsVersionedAndAuditedAtomically() =>
         Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -370,16 +376,6 @@ public sealed class InstanceManagementTests(TestContext context)
             }
             Factory factory = new(options);
             Guid actor = Guid.CreateVersion7();
-            InstancePolicyAdministration failingPolicy = new(factory, TimeProvider.System, new FailAudit());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => failingPolicy.UpdateAsync(new(2, 5, ""), actor, token));
-            InstancePolicyAdministration policies = new(factory, TimeProvider.System, new OperationAuditWriter());
-            InstancePolicySnapshot initial = await policies.GetAsync(token);
-            Assert.AreEqual(1000, initial.PerService);
-            InstancePolicySnapshot? saved = await policies.UpdateAsync(new(2, 5, initial.Version), actor, token);
-            Assert.IsNotNull(saved);
-            Assert.IsNull(await policies.UpdateAsync(new(3, 6, initial.Version), actor, token));
-            Assert.AreEqual(2, (await policies.GetAsync(token)).PerService);
-
             Guid instanceId;
             await using (ServiceObservabilityDbContext db = new(options))
             await using (IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
@@ -407,7 +403,6 @@ public sealed class InstanceManagementTests(TestContext context)
             }
             OperationAuditQueryService audit = new(new OperationsFactory(operations));
             OperationAuditQuery query = new(now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
-            Assert.HasCount(1, (await audit.QueryInstancePoliciesAsync(query, token)).Items);
             Assert.HasCount(2, (await audit.QueryServiceInstancesAsync(query, token)).Items);
         }, context.CancellationToken);
 

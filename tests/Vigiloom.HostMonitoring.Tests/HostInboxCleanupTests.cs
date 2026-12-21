@@ -84,8 +84,6 @@ public sealed class HostInboxCleanupTests(TestContext context)
             await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(2, await snapshot.ReceivedBatches.CountAsync(token));
             HostInboxState state = await snapshot.InboxStates.SingleAsync(token);
-            Assert.AreEqual(2L, state.InboxReceiptCount);
-            Assert.AreEqual(90L, state.InboxReceiptPayloadBytes);
             Assert.AreEqual(2L, state.InboxDeletedTotal);
             Assert.IsNotNull(state.ReplayCleanedBefore);
             await snapshot.HostSecurityBatches.ExecuteDeleteAsync(token);
