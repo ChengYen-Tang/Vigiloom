@@ -30,7 +30,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Resources");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();

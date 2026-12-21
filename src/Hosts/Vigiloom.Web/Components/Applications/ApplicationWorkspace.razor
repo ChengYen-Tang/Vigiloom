@@ -56,7 +56,14 @@
                     <tbody>@foreach (ServiceInstanceDetails item in workspace.Instances?.Items ?? [])
                     {
                         ServiceHealthState state = item.Health ?? ServiceHealthState.Unknown;
-                        <tr><td data-label="@T("名稱", "名称", "Name")">@item.Name</td><td data-label="@T("健康", "健康", "Health")"><span class="badge @ApplicationStatus.Color(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationStatus.Label(state))</span></td>
+                        <tr @key="item.Id"><td data-label="@T("名稱", "名称", "Name")">@item.Name</td>
+                            <td data-label="@T("健康", "健康", "Health")">
+                                <span class="badge @ApplicationStatus.Color(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationStatus.Label(state))</span>
+                                @if (item is { Retired: false, CheckedAt: DateTimeOffset at, Dependencies: { Length: > 0 } checks })
+                                {
+                                    <DependencyDetails Checks="checks" CheckedAt="at" />
+                                }
+                            </td>
                             <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>
                             <td><div class="actions">
                                 <a class="button" href="@Link("events", instance: item.Id)">@T("關聯證據", "关联证据", "Related evidence")</a>

@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
 
@@ -14,6 +16,8 @@ public static class EventRegistration
         {
             services.AddSingleton(topology);
             services.TryAddSingleton<RabbitConnection>();
+            services.AddHealthChecks().AddCheck<DependencyReadiness.Broker>("rabbitmq",
+                HealthStatus.Degraded, timeout: DependencyReadiness.Timeout);
             services.TryAddSingleton<RabbitEventPublisher>();
             services.TryAddScoped<OutboxWriter>();
             services.TryAddScoped<EventOutbox>();

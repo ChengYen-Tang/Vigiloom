@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Temporalio.Extensions.Hosting;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 
 namespace Vigiloom.Infrastructure.Work;
@@ -13,6 +15,8 @@ public static class TemporalRegistration
         public IServiceCollection AddVigiloomTemporalClient(string address, string temporalNamespace)
         {
             services.AddTemporalClient(address, temporalNamespace);
+            services.AddHealthChecks().AddCheck<DependencyReadiness.Workflow>("temporal",
+                HealthStatus.Degraded, timeout: DependencyReadiness.Timeout);
             services.AddScoped<ServiceWorkClient>();
             services.TryAddScoped<OutboxWriter>();
             services.AddScoped<TemporalWorkWriter>();

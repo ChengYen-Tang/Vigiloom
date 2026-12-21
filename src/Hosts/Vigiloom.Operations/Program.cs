@@ -166,11 +166,12 @@ builder.Services.AddSingleton(services =>
 builder.Services.AddScoped<SchedulingOverview>();
 builder.Services.AddSingleton<SchedulingHealth>();
 builder.Services.AddScoped<NetworkDiagnosticsStore>();
-builder.Services.AddHealthChecks().AddCheck<OperationsDatabaseHealth>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<OperationsDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddScoped<AuditRetentionSettings>();
 builder.Services.AddScoped<AuditRetentionCleanup>();
 if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")

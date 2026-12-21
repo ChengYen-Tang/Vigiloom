@@ -9,6 +9,8 @@ public sealed class DatabaseReadiness<TContext>(IDbContextFactory<TContext> cont
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         await using TContext db = await contexts.CreateDbContextAsync(cancellationToken);
-        return await db.Database.CanConnectAsync(cancellationToken) ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        bool connected = await db.Database.CanConnectAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return connected ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
     }
 }

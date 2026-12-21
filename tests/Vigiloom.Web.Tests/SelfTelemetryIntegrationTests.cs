@@ -602,17 +602,26 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsFalse(await verify.MetricContexts.AnyAsync(row => row.ServiceId == workerServiceId && row.MetricName == "vigiloom.test.diagnostic", token));
                 SelfTelemetryIdentity identity = idleHost.Services.GetRequiredService<SelfTelemetryIdentity>();
                 SelfHealthReport selfHealth = new(identity.ServiceName, identity.Environment, identity.InstanceId,
-                    Guid.CreateVersion7(), DateTimeOffset.UtcNow, HealthCheckObservationKind.Healthy);
+                    Guid.CreateVersion7(), DateTimeOffset.UtcNow, HealthCheckObservationKind.Healthy)
+                {
+                    Dependencies = [new(ServiceDependency.Database, true, 3, false), new(ServiceDependency.RabbitMQ, true, 2, false)]
+                };
                 using (HttpResponseMessage denied = await gatewayClient.PostAsJsonAsync("/internal/v1/self-health", selfHealth, token))
                     Assert.AreEqual(HttpStatusCode.NotFound, denied.StatusCode);
                 using (HttpResponseMessage sent = await client.PostAsJsonAsync("/internal/v1/self-health", selfHealth, token))
                     Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 ServiceHealthStatus? workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Healthy, workerHealth!.State);
-                SelfHealthReport second = selfHealth with { InstanceId = "second-instance", ReportId = Guid.CreateVersion7(), ObservedAt = DateTimeOffset.UtcNow, State = HealthCheckObservationKind.Unhealthy };
+                SelfHealthReport second = selfHealth with { InstanceId = "second-instance", ReportId = Guid.CreateVersion7(), ObservedAt = DateTimeOffset.UtcNow,
+                    State = HealthCheckObservationKind.Unhealthy, Dependencies = [new(ServiceDependency.Database, false, 3000, true)] };
                 using (HttpResponseMessage sent = await client.PostAsJsonAsync("/internal/v1/self-health", second, token)) Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Degraded, workerHealth!.State);
+                string instancesPath = $"/internal/v1/services/{workerServiceId:D}/instances";
+                ServiceInstancePage? snapshots = await client.GetFromJsonAsync<ServiceInstancePage>(instancesPath, token);
+                Assert.IsNotNull(snapshots);
+                Assert.HasCount(2, snapshots.Items.Single(item => item.Name == identity.InstanceId).Dependencies!);
+                Assert.IsTrue(Assert.ContainsSingle(snapshots.Items.Single(item => item.Name == "second-instance").Dependencies!).TimedOut);
                 await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
                 {
                     IReadOnlyList<ServiceInstanceSummary> instances = await scope.ServiceProvider.GetRequiredService<ServiceInstanceAdministration>().ListAsync(workerServiceId, 1, token);
@@ -632,6 +641,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 }
                 RecordingSelfHealthSink recording = new();
                 await new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>().Append(recording)).ExpireDueAsync(token);
+                snapshots = await client.GetFromJsonAsync<ServiceInstancePage>(instancesPath, token);
+                Assert.IsNull(snapshots!.Items.Single(item => item.Name == "second-instance").Dependencies);
                 Assert.Contains(x => x.TargetId == secondTarget && x.State == ServiceHealthState.Unhealthy, recording.Transitions);
                 ServiceHealthHistory? history = await new HealthHistoryReader(observationContexts).ReadAsync(workerServiceId, oldEvidence.AddSeconds(1), DateTimeOffset.UtcNow.AddSeconds(-1), token);
                 DateTimeOffset afterExpiry = oldEvidence.AddSeconds(66);

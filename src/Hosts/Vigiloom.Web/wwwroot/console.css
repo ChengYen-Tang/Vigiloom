@@ -390,6 +390,12 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: var(--f
 .application-target { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .application-target small { overflow-wrap: anywhere; }
 .record-meta { display: block; overflow-wrap: anywhere; color: var(--muted); }
+.dependency-checks { margin-top: .4rem; font-variant-numeric: tabular-nums; }
+.dependency-checks summary { cursor: pointer; color: var(--accent); }
+.dependency-checks dl { display: grid; gap: .4rem; margin: .6rem 0; }
+.dependency-checks dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.dependency-checks dd { margin: 0; }
+.dependency-checks dd small { display: inline-block; min-width: 4.5rem; text-align: end; }
 .longest-span { font-weight: 700; }
 .group-editor .filters label:first-of-type { flex: 1 1 15rem; }
 .group-editor .filters :is(input, select) { width: 100%; }

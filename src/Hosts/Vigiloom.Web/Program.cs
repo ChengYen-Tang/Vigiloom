@@ -416,8 +416,11 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
         503 => "service_unavailable",
         _ => "request_failed"
     }));
+bool separateScheduling = builder.Configuration.GetConnectionString("Scheduling") is { Length: > 0 } scheduling &&
+    scheduling != builder.Configuration.GetConnectionString("Vigiloom");
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
+    .AddDbContextCheck<SchedulingDbContext>(name: separateScheduling ? "database" : "scheduling-database", tags: ["platform"]);
+if (separateScheduling) builder.Services.AddSchedulingReadiness(builder.Configuration);
 
 builder.Services.AddChangeSignals(builder.Configuration, listen: true);
 WebApplication? app = builder.Build();

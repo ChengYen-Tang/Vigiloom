@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Domain.Health;
@@ -15,10 +16,14 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
     }
 
     public sealed record OverviewStatus(ServiceHealthStatus Status, DateTimeOffset? LastEvaluatedAt, bool CollectionStopped, bool SourceRevoked,
-        IReadOnlyDictionary<Guid, ServiceHealthState>? InstanceStates = null);
+        IReadOnlyDictionary<Guid, ServiceHealthState>? InstanceStates = null)
+    {
+        internal Dictionary<Guid, (DateTimeOffset At, DependencyCheck[] Checks)>? Dependencies { get; init; }
+    }
 
     /// <summary>Uses the same evidence and freshness rules for a bounded page of services.</summary>
-    public async Task<IReadOnlyDictionary<Guid, OverviewStatus>> ReadManyAsync(IReadOnlyList<Guid> serviceIds, CancellationToken token)
+    public async Task<IReadOnlyDictionary<Guid, OverviewStatus>> ReadManyAsync(IReadOnlyList<Guid> serviceIds,
+        CancellationToken token, bool includeDependencies = false)
     {
         if (serviceIds.Count > 250 || serviceIds.Any(id => id.Version != 7) || serviceIds.Distinct().Count() != serviceIds.Count)
             throw new ArgumentException("Invalid services.", nameof(serviceIds));
@@ -54,7 +59,8 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                               policy == null ? null : policy.Version, schedule == null ? null : new ScheduleEvidence(
                                   schedule.Enabled, schedule.LastEvaluatedAt, schedule.EvidenceAt, schedule.SourceVersion,
                                   schedule.ServiceVersion, schedule.TargetVersion, schedule.InstanceVersion, schedule.NetworkVersion,
-                                  schedule.State, schedule.Streak, schedule.StreakCount, schedule.StreakAt))).ToArrayAsync(token);
+                                  schedule.State, schedule.Streak, schedule.StreakCount, schedule.StreakAt,
+                                  includeDependencies ? schedule.DependenciesJson : null))).ToArrayAsync(token);
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         ILookup<Guid, HealthRow> lookup = rows.ToLookup(row => row.ServiceId);
         ILookup<Guid, Guid> instancesByService = activeInstances.ToLookup(instance => instance.ServiceId, instance => instance.Id);
@@ -65,6 +71,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
     private static OverviewStatus Evaluate(HealthRow[] rows, bool configured, DateTimeOffset now, bool collectionStopped, bool sourceRevoked, bool isSelf, IEnumerable<Guid> activeInstances)
     {
         EvaluatedHealth[] states = new EvaluatedHealth[rows.Length];
+        Dictionary<Guid, (DateTimeOffset, DependencyCheck[])>? dependencies = null;
         ServiceHealthUnknownReason reasons = ServiceHealthUnknownReason.None;
         if (rows.Length == 0)
             reasons = configured ? ServiceHealthUnknownReason.Disabled : ServiceHealthUnknownReason.NotConfigured;
@@ -86,6 +93,12 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                 (HealthStreak)schedule.Streak, schedule.StreakCount, schedule.StreakAt, schedule.LastEvaluatedAt);
             HealthExpiryResult expired = HealthEvaluation.Expire(state, now, row.IntervalSeconds, row.TimeoutSeconds);
             states[i] = expired.State.State;
+            if (isSelf && row.InstanceId is Guid instance && states[i] != EvaluatedHealth.Unknown &&
+                schedule.LastEvaluatedAt is DateTimeOffset checkedAt && schedule.DependenciesJson is string json)
+            {
+                dependencies ??= [];
+                dependencies[instance] = (checkedAt, JsonSerializer.Deserialize<DependencyCheck[]>(json) ?? []);
+            }
             if (expired.State.State == EvaluatedHealth.Unknown)
             {
                 TimeSpan freshness = TimeSpan.FromSeconds(2 * row.IntervalSeconds + row.TimeoutSeconds);
@@ -104,7 +117,8 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
         }
         HealthAggregate aggregate = isSelf ? HealthAggregation.Combine(instanceStates!.Values.Select(x => (EvaluatedHealth)x)) : HealthAggregation.Combine(states);
         return new(new((ServiceHealthState)aggregate.State, aggregate.Participants, aggregate.Unknown, reasons),
-            rows.Max(x => x.Schedule?.LastEvaluatedAt), collectionStopped, sourceRevoked, instanceStates);
+            rows.Max(x => x.Schedule?.LastEvaluatedAt), collectionStopped, sourceRevoked, instanceStates)
+            { Dependencies = dependencies };
     }
 
     private sealed record HealthService(Guid Id, bool IsSelf, bool CollectionStopped, bool SourceRevoked, bool Configured);
@@ -114,7 +128,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
         Guid? InstanceId, byte[]? InstanceVersion, DateTimeOffset? InstanceRetired, byte[]? PolicyVersion, ScheduleEvidence? Schedule);
     private sealed record ScheduleEvidence(bool Enabled, DateTimeOffset? LastEvaluatedAt, DateTimeOffset? EvidenceAt, byte[]? SourceVersion,
         byte[]? ServiceVersion, byte[]? TargetVersion, byte[]? InstanceVersion, byte[]? NetworkVersion,
-        byte State, byte Streak, int StreakCount, DateTimeOffset? StreakAt);
+        byte State, byte Streak, int StreakCount, DateTimeOffset? StreakAt, string? DependenciesJson);
 
     private static bool Same(byte[]? left, byte[]? right) =>
         left is null ? right is null : right is not null && left.AsSpan().SequenceEqual(right);

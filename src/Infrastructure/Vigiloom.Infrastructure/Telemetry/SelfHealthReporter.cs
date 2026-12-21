@@ -25,7 +25,7 @@ internal sealed class SelfHealthReporter(IHttpClientFactory clients, HealthCheck
                     _ => HealthCheckObservationKind.Unhealthy
                 };
                 SelfHealthReport report = new(identity.ServiceName, identity.Environment, identity.InstanceId,
-                    Guid.CreateVersion7(), DateTimeOffset.UtcNow, state);
+                    Guid.CreateVersion7(), DateTimeOffset.UtcNow, state) { Dependencies = Dependencies(result) };
                 using HttpClient client = clients.CreateClient("Vigiloom.SelfHealth");
                 using HttpResponseMessage response = await client.PostAsJsonAsync(new Uri(identity.Receiver, "internal/v1/self-health"), report, stoppingToken);
                 if (!response.IsSuccessStatusCode)
@@ -34,5 +34,28 @@ internal sealed class SelfHealthReporter(IHttpClientFactory clients, HealthCheck
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { logger.LogWarning(ex, "Could not report self health"); }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    // Only report known dependencies. Provider errors can contain connection details.
+    internal static DependencyCheck[] Dependencies(HealthReport report)
+    {
+        List<DependencyCheck> checks = [];
+        foreach ((string name, HealthReportEntry entry) in report.Entries)
+        {
+            ServiceDependency? dependency = name switch
+            {
+                "database" => ServiceDependency.Database,
+                "scheduling-database" => ServiceDependency.SchedulingDatabase,
+                "rabbitmq" => ServiceDependency.RabbitMQ,
+                "garnet" => ServiceDependency.Garnet,
+                "temporal" => ServiceDependency.Temporal,
+                "web" => ServiceDependency.Web,
+                _ => null
+            };
+            if (dependency is null) continue;
+            checks.Add(new(dependency.Value, entry.Status == HealthStatus.Healthy,
+                (int)Math.Ceiling(entry.Duration.TotalMilliseconds), entry.Exception is OperationCanceledException or TimeoutException));
+        }
+        return [.. checks.OrderBy(check => check.Dependency)];
     }
 }

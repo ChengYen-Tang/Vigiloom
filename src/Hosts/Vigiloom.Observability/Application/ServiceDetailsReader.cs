@@ -63,7 +63,14 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
             .OrderBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize + 1)
             .Select(x => new ServiceInstanceDetails(x.Id, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt != null))
             .ToArrayAsync(token);
-        IReadOnlyDictionary<Guid, ServiceHealthState>? states = (await new HealthStatusReader(contexts).ReadManyAsync([id], token)).GetValueOrDefault(id)?.InstanceStates;
-        return new ServiceInstancePage(rows.Take(PageSize).Select(x => x with { Health = states?.GetValueOrDefault(x.Id) }).ToArray(), rows.Length > PageSize);
+        HealthStatusReader.OverviewStatus? status = (await new HealthStatusReader(contexts)
+            .ReadManyAsync([id], token, includeDependencies: true)).GetValueOrDefault(id);
+        return new ServiceInstancePage(rows.Take(PageSize).Select(item =>
+        {
+            ServiceInstanceDetails result = item with { Health = status?.InstanceStates?.GetValueOrDefault(item.Id) };
+            if (!item.Retired && status?.Dependencies?.TryGetValue(item.Id, out (DateTimeOffset At, DependencyCheck[] Checks) snapshot) == true)
+                result = result with { Dependencies = snapshot.Checks, CheckedAt = snapshot.At };
+            return result;
+        }).ToArray(), rows.Length > PageSize);
     }
 }

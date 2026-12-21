@@ -42,7 +42,11 @@ public sealed class SelfTelemetryIdentityTests
             ["Services:Observability:Url"] = "http://localhost:5057"
         });
         builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
-        builder.Services.AddHealthChecks().AddCheck("test", () => HealthCheckResult.Unhealthy());
+        builder.Services.AddHealthChecks()
+            .AddCheck("database", () => HealthCheckResult.Unhealthy())
+            .AddCheck("garnet", () => HealthCheckResult.Degraded("internal address", new TimeoutException()))
+            .AddCheck("rabbitmq", () => HealthCheckResult.Healthy())
+            .AddCheck("other", () => HealthCheckResult.Healthy());
         builder.Services.AddHttpClient("Vigiloom.SelfHealth").ConfigurePrimaryHttpMessageHandler(() => new ReportHandler(received));
         using IHost host = builder.Build();
         await host.StartAsync(TestContext.CancellationToken);
@@ -52,6 +56,11 @@ public sealed class SelfTelemetryIdentityTests
             Assert.AreEqual("Vigiloom.Network", report.ServiceName);
             Assert.AreEqual("network-slot-1", report.InstanceId);
             Assert.AreEqual(HealthCheckObservationKind.Unhealthy, report.State);
+            Assert.IsNotNull(report.Dependencies);
+            Assert.HasCount(3, report.Dependencies);
+            Assert.IsTrue(report.Dependencies.Single(item => item.Dependency == ServiceDependency.Garnet).TimedOut);
+            Assert.IsFalse(report.Dependencies.Single(item => item.Dependency == ServiceDependency.Database).Available);
+            Assert.IsTrue(report.Dependencies.Single(item => item.Dependency == ServiceDependency.RabbitMQ).Available);
             Assert.AreEqual(7, report.ReportId.Version);
         }
         finally { await host.StopAsync(TestContext.CancellationToken); }

@@ -56,7 +56,13 @@ if (builder.Configuration.GetValue<bool>("Vigiloom:Gateway:AutoCertificate"))
     });
 }
 builder.AddVigiloomSelfTelemetry("Vigiloom.Gateway");
-builder.Services.AddHealthChecks();
+builder.Services.AddHttpClient("WebReadiness", (services, client) =>
+{
+    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["ReverseProxy:Clusters:web:Destinations:web:Address"] ?? "http://vigiloom-web/");
+    client.Timeout = Timeout.InfiniteTimeSpan;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHealthChecks().AddCheck<WebReadiness>("web",
+    Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddVigiloomIdentityCredentialClient();
 builder.Services.AddVigiloomIdentityCookieClient();

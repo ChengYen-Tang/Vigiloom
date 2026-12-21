@@ -32,7 +32,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<NetworkDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<NetworkDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
@@ -116,6 +116,7 @@ builder.Services.AddHostedService<SpeedWorker>();
 builder.Services.AddHostedService<WorkDispatcher>();
 if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")

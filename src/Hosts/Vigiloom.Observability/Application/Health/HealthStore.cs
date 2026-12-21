@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Services;
@@ -218,7 +219,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
     }
 
     internal async Task<bool> CommitPushAsync(Guid targetId, AuthenticatedSource authenticated, Guid reportId,
-        DateTimeOffset observedAt, HealthObservationKind kind, CancellationToken token)
+        DateTimeOffset observedAt, HealthObservationKind kind, CancellationToken token, DependencyCheck[]? dependencies = null)
     {
         if (targetId.Version != 7 || reportId.Version != 7 || observedAt.Offset != TimeSpan.Zero ||
             kind is < HealthObservationKind.Healthy or > HealthObservationKind.Unhealthy) return false;
@@ -247,6 +248,8 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold, source.Version, service.Version, instanceVersion, target.Version);
         byte previousState = schedule.State;
         if (!await ApplyEvaluationAsync(db, schedule, work, null, kind, observedAt, now, token)) return false;
+        if (source.IsSelf)
+            schedule.DependenciesJson = dependencies is { Length: > 0 } ? JsonSerializer.Serialize(dependencies) : null;
         if (transitionSinks is not null && previousState != schedule.State)
         {
             HealthTransition transition = new(targetId, service.Id, identity.InstanceId, schedule.Generation,

@@ -9,6 +9,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Web.Workspace;
 using Vigiloom.Web.Client.Components;
+using Vigiloom.Web.Components.Applications;
 using Vigiloom.Web.Components.Devices;
 using Vigiloom.Web.Components.Layout;
 
@@ -17,6 +18,32 @@ namespace Vigiloom.Web.Tests;
 [TestClass]
 public sealed class SharedComponentsTests
 {
+    [TestMethod]
+    [DataRow("en", "Dependencies", "Timeout")]
+    [DataRow("zh-TW", "依賴項目", "逾時")]
+    [DataRow("zh-Hans", "依赖项", "超时")]
+    public async Task DependencyDetailsShowInstanceResults(string culture, string label, string timeout)
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            DependencyCheck[] checks = [new(ServiceDependency.Database, true, 12, false), new(ServiceDependency.Garnet, false, 3000, true)];
+            string html = await RenderAsync<DependencyDetails>(new()
+            {
+                [nameof(DependencyDetails.Checks)] = checks,
+                [nameof(DependencyDetails.CheckedAt)] = DateTimeOffset.UnixEpoch
+            });
+            Assert.Contains($"{label} · 1/2", html);
+            Assert.Contains("SQL Server", html);
+            Assert.Contains("12 ms", html);
+            Assert.Contains("Garnet", html);
+            Assert.Contains(timeout, html);
+            Assert.Contains("3000 ms", html);
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    }
+
     [TestMethod]
     public void FullApplicationPageKeepsInactiveServicesOutOfAttentionCounts()
     {

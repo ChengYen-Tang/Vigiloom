@@ -40,7 +40,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Observability");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ServiceObservabilityDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ServiceObservabilityDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -214,6 +214,7 @@ builder.Services.AddHostedService<HealthExpiryWorker>();
 builder.Services.AddHostedService<WorkDispatcher>();
 if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
@@ -281,6 +282,11 @@ app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSour
 {
     if (report.ReportId.Version != 7 || report.ObservedAt == default ||
         report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
+    if (report.Dependencies is { } dependencies &&
+        (dependencies.Length > Enum.GetValues<ServiceDependency>().Length ||
+         dependencies.Any(check => check is null || !Enum.IsDefined(check.Dependency) || check.DurationMs < 0 ||
+             check.Available && check.TimedOut) ||
+         dependencies.DistinctBy(check => check.Dependency).Count() != dependencies.Length)) return Results.BadRequest();
     AuthenticatedSource source = await selfSource.GetAsync(token);
     CandidateObservation observation = await services.ObserveAsync(source, report.ServiceName, report.Environment, report.ServiceName, token);
     if (observation != CandidateObservation.AlreadyApproved) return Results.BadRequest();
@@ -289,7 +295,7 @@ app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSour
     DateTimeOffset at = report.ObservedAt.ToUniversalTime();
     if (target.Value.CreatedAt is { } created && at < created) at = created;
     return await store.CommitPushAsync(target.Value.Id, source, report.ReportId, at,
-        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
+        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token, report.Dependencies)
         ? Results.NoContent() : Results.Conflict();
 }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 app.MapPost("/api/v1/health-reports/{targetId:guid}", async (Guid targetId, PushHealthReport report, HttpContext context,

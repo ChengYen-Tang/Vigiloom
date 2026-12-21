@@ -12,7 +12,7 @@ using Vigiloom.Identity.Domain;
 
 WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Identity");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<IdentityAccessDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<IdentityAccessDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddAuthorization(options => options.AddPolicy(BuiltInRoles.Administrator, policy => policy.RequireRole(BuiltInRoles.Administrator)));
 builder.Services.AddModuleSqlServer<IdentityAccessDbContext>(

@@ -46,7 +46,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Security");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<SecurityAnalysisDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<SecurityAnalysisDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddModuleSqlServer<SecurityAnalysisDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Security")
         ?? throw new InvalidOperationException("ConnectionStrings:Security is required."), "security", pooled: true);
@@ -95,6 +95,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", false))
 {
     if (!rabbitEnabled)
         throw new InvalidOperationException("RabbitMQ must be enabled for security intelligence audit delivery.");
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")

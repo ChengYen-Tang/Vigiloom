@@ -10,7 +10,11 @@ public sealed record ServiceDetails(Guid Id, string Name, string ServiceKey, str
 }
 
 /// <summary>A registered instance belonging to an approved application service.</summary>
-public sealed record ServiceInstanceDetails(Guid Id, string Name, DateTimeOffset CreatedAt, bool Retired, ServiceHealthState? Health = null);
+public sealed record ServiceInstanceDetails(Guid Id, string Name, DateTimeOffset CreatedAt, bool Retired, ServiceHealthState? Health = null)
+{
+    public DependencyCheck[]? Dependencies { get; init; }
+    public DateTimeOffset? CheckedAt { get; init; }
+}
 
 /// <summary>A bounded page of service instances.</summary>
 public sealed record ServiceInstancePage(IReadOnlyList<ServiceInstanceDetails> Items, bool HasMore);

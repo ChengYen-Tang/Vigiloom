@@ -28,12 +28,27 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task ReadinessIsServedByGatewayInsteadOfProxy()
     {
-        using WebApplicationFactory<Program> factory = new();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using WebApplication upstream = builder.Build();
+        bool available = true;
+        upstream.MapGet("/health/live", () => available ? Results.Ok() : Results.StatusCode(503));
+        await upstream.StartAsync(TestContext.CancellationToken);
+        string address = upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ReverseProxy:Clusters:web:Destinations:web:Address"] = address
+            })));
         using HttpClient client = factory.CreateClient();
         using HttpResponseMessage response = await client.GetAsync("/health/ready", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.AreEqual("Healthy", await response.Content.ReadAsStringAsync(TestContext.CancellationToken));
         Assert.AreEqual("text/plain", response.Content.Headers.ContentType?.MediaType);
+        available = false;
+        Assert.AreEqual("Degraded", await client.GetStringAsync("/health/ready", TestContext.CancellationToken));
+        available = true;
+        Assert.AreEqual("Healthy", await client.GetStringAsync("/health/ready", TestContext.CancellationToken));
     }
     public TestContext TestContext { get; set; } = null!;
     [TestMethod]
