@@ -328,6 +328,8 @@ app.MapServiceReads();
 app.MapTelemetryHistoryEndpoints();
 app.MapRetentionEndpoints();
 app.MapSourceEndpoints();
+app.MapGet("/" + OtlpNetworks.Path, OtlpNetworkSettings.ReadAsync);
+app.MapPut("/" + OtlpNetworks.Path, OtlpNetworkSettings.SaveAsync);
 internalApi.MapGet("/reception", async (ReceptionOverview overview, CancellationToken token, int page = 1) =>
     page is < 1 or > 200 ? Results.BadRequest() : Results.Ok(await overview.ListAsync(page, token)));
 internalApi.MapPost("/reception/latest-by-service", async (Guid[] ids, ReceptionOverview overview, CancellationToken token) =>

@@ -25,6 +25,14 @@ The example below shows **Vigiloom.Host** in the **Self** group. Check **Latest 
 - **Health is good but request statistics are empty.** Check the time range, source, service name, environment, and namespace. Verify that the application exports HTTP request metrics. Logs and traces alone may leave request statistics empty.
 - **The source changed.** Open **Health & telemetry sources → Relink telemetry source** and choose an unassigned source. Existing history stays with the original application.
 
+## Restrict telemetry sources
+
+In **Platform settings → Observability and retention → OTLP reception**, select **Custom** to restrict incoming traffic. You can also search for `OTLP` in platform settings. Enter one IPv4 address, IPv6 address or CIDR per row, such as `192.0.2.15` or `2001:db8::/48`. Save at least one valid entry. Switching back to **Allow all** (the default) keeps the last saved list.
+
+Use the address seen by the Gateway, usually the outbound IP of the NAT or Collector. If a reverse proxy sits in front of the Gateway, set the Gateway's `Vigiloom:Gateway:TrustedProxies` only to proxies that overwrite or append the client address correctly. The Gateway trusts one hop. Keep Observability off the public network.
+
+Each Gateway caches the policy for up to five seconds. External OTLP requests receive 403 for a denied source or 503 if a valid policy is unavailable. Internal Self telemetry, application registration, push health reports and outbound HTTP checks are unaffected.
+
 ---
 
 [Configure application health reports](push-health.md) · [Manage personal access tokens](credentials.md)

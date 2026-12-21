@@ -478,6 +478,10 @@ dialog::backdrop, .overlay { background: #02091599; }
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px;
     margin: 0; padding: 0; border: 0;
 }
+.otlp-policy label.check > input[type="radio"] { width: auto; }
+.otlp-custom { display: grid; gap: 10px; }
+.otlp-policy:has(input[value="all"]:checked) .otlp-custom { display: none; }
+.otlp-network { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .observation-fields legend { padding: 0 0 8px; font-weight: 600; }
 .observation-fields > small { grid-column: 1 / -1; }
 .observation-fields + .observation-fields { margin-top: 8px; }

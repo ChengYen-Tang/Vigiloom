@@ -84,7 +84,8 @@ builder.Services.AddHttpClient(SourceAuthentication.SchemeName, (services, clien
 {
     string address = services.GetRequiredService<IConfiguration>()["Vigiloom:Gateway:SourceIdentityAddress"] ?? "http://vigiloom-observability";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }).AddServiceDiscovery();
+builder.Services.AddSingleton<OtlpNetworkFilter>();
 builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
 {
     options.LoginPath = "/account/login";
@@ -151,9 +152,21 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), otlp =>
+{
+    ForwardedHeadersOptions? ingress = TrustedProxyForwarding.Create(builder.Configuration);
+    if (ingress is not null)
+    {
+        ingress.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor;
+        otlp.UseForwardedHeaders(ingress);
+    }
     otlp.Use(async (context, next) =>
     {
-        try { await next(context); }
+        try
+        {
+            if (HttpMethods.IsPost(context.Request.Method))
+                await context.RequestServices.GetRequiredService<OtlpNetworkFilter>().InvokeAsync(context, next);
+            else await next(context);
+        }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
         catch (Exception) when (!context.Response.HasStarted)
         {
@@ -164,7 +177,8 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), 
         if (!context.Response.HasStarted && context.Response.StatusCode >= 400 && context.Response.ContentLength is null)
             await OtlpErrors.WriteAsync(context, context.Response.StatusCode is StatusCodes.Status502BadGateway or StatusCodes.Status504GatewayTimeout
                 ? StatusCodes.Status503ServiceUnavailable : context.Response.StatusCode);
-    }));
+    });
+});
 app.UseAuthentication();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/heartbeat") ||
     context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||

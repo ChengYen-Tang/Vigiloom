@@ -1,0 +1,26 @@
+@foreach (Row row in rows)
+{
+    <div class="otlp-network" @key="row">
+        <input disabled="@(!RendererInfo.IsInteractive)" name="network" aria-label="IP / CIDR" placeholder="192.168.1.0/24" autocomplete="off" spellcheck="false" @bind="row.Value" @bind:event="oninput" />
+        <button disabled="@(!RendererInfo.IsInteractive)" class="button" type="button" @onclick="() => rows.Remove(row)">@RemoveLabel</button>
+    </div>
+}
+<div><button disabled="@(!RendererInfo.IsInteractive)" type="button" class="button" @onclick="() => rows.Add(new())">＋ @AddLabel</button></div>
+
+@code {
+    [Parameter, EditorRequired] public string[] Entries { get; set; } = [];
+    [Parameter, EditorRequired] public string AddLabel { get; set; } = "";
+    [Parameter, EditorRequired] public string RemoveLabel { get; set; } = "";
+    private readonly List<Row> rows = [];
+
+    protected override void OnInitialized()
+    {
+        foreach (string entry in Entries) rows.Add(new() { Value = entry });
+        if (rows.Count == 0) rows.Add(new());
+    }
+
+    private sealed class Row
+    {
+        public string Value { get; set; } = "";
+    }
+}

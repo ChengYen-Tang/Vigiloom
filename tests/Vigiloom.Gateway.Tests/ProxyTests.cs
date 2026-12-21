@@ -644,6 +644,7 @@ public sealed class ProxyTests
             return context.Request.Headers.Authorization == "Bearer valid-source"
                 ? Results.Json(new { SourceId = sourceId }) : Results.Unauthorized();
         });
+        observability.MapGet("/internal/v1/reception/networks", () => new Vigiloom.Contracts.Services.OtlpNetworks(true, [], ""));
         observability.MapPost("/api/v1/otlp/v1/metrics", async (HttpContext context) =>
         {
             Assert.IsFalse(context.Request.Headers.ContainsKey("Authorization"));
@@ -698,11 +699,77 @@ public sealed class ProxyTests
     }
 
     [TestMethod]
+    public async Task OtlpChecksOnlyTrustedForwardersAndRefreshesWithoutFailingOpen()
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using WebApplication upstream = builder.Build();
+        int reads = 0;
+        int accepted = 0;
+        bool allowAll = false;
+        bool available = true;
+        upstream.MapGet("/internal/v1/reception/networks", () =>
+        {
+            Interlocked.Increment(ref reads);
+            return available ? Results.Ok(new Vigiloom.Contracts.Services.OtlpNetworks(allowAll,
+                ["192.0.2.0/24", "2001:db8::/48"], "v")) : Results.StatusCode(503);
+        });
+        upstream.MapPost("/api/v1/otlp/v1/{signal}", () => { Interlocked.Increment(ref accepted); return Results.NoContent(); });
+        await upstream.StartAsync(TestContext.CancellationToken);
+        string address = upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        PolicyClock clock = new();
+        using WebApplicationFactory<Program> gateway = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseSetting("Vigiloom:Gateway:TrustedProxies:0", "10.0.0.1");
+            host.UseSetting("Vigiloom:Gateway:SourceIdentityAddress", address);
+            host.UseSetting("ReverseProxy:Clusters:observability:Destinations:observability:Address", address);
+            host.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock));
+        });
+        async Task<int> Send(string ip, string signal, string? forwarded = null)
+        {
+            HttpContext result = await gateway.Server.SendAsync(request =>
+            {
+                request.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+                request.Request.Method = "POST";
+                request.Request.Path = $"/api/v1/otlp/v1/{signal}";
+                if (forwarded is not null) request.Request.Headers["X-Forwarded-For"] = forwarded;
+            }, TestContext.CancellationToken);
+            return result.Response.StatusCode;
+        }
+        int[] results = await Task.WhenAll(Send("192.0.2.12", "logs"), Send("::ffff:192.0.2.13", "metrics"),
+            Send("2001:db8::27", "traces"), Send("198.51.100.2", "logs", "192.0.2.13"),
+            Send("10.0.0.1", "metrics", "192.0.2.15"), Send("10.0.0.1", "traces", "192.0.2.15, 198.51.100.3"));
+        Assert.AreSequenceEqual(new[] { 204, 204, 204, 403, 204, 403 }, results);
+        Assert.AreEqual(4, accepted);
+        Assert.AreEqual(1, reads);
+        clock.Advance();
+        allowAll = true;
+        Assert.AreEqual(204, await Send("198.51.100.2", "metrics"));
+        clock.Advance();
+        available = false;
+        Assert.AreEqual(503, await Send("198.51.100.2", "metrics"));
+        Assert.AreEqual(5, accepted);
+        clock.Advance();
+        available = true;
+        allowAll = false;
+        Assert.AreEqual(403, await Send("198.51.100.2", "metrics"));
+        Assert.AreEqual(4, reads);
+    }
+
+    private sealed class PolicyClock : TimeProvider
+    {
+        private long timestamp;
+        public override long GetTimestamp() => timestamp;
+        public void Advance() => timestamp += 6 * TimestampFrequency;
+    }
+
+    [TestMethod]
     public async Task OtlpReceiverOutageReturnsProtobufUnavailable()
     {
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Vigiloom:Gateway:SourceIdentityAddress"] = "http://127.0.0.1:1",
                 ["ReverseProxy:Clusters:observability:Destinations:observability:Address"] = "http://127.0.0.1:1"
             })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });

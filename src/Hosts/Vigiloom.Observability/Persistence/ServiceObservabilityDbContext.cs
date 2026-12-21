@@ -11,6 +11,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
     public DbSet<ServiceCandidate> Candidates => Set<ServiceCandidate>();
     public DbSet<MonitoredService> Services => Set<MonitoredService>();
     public DbSet<ServiceInstance> Instances => Set<ServiceInstance>();
+    internal DbSet<OtlpNetworkPolicy> OtlpNetworkPolicies => Set<OtlpNetworkPolicy>();
     public DbSet<InstancePolicy> InstancePolicies => Set<InstancePolicy>();
     public DbSet<LogRecord> LogRecords => Set<LogRecord>();
     public DbSet<LogContext> LogContexts => Set<LogContext>();
@@ -38,6 +39,18 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("service");
+        modelBuilder.Entity<OtlpNetworkPolicy>(entity =>
+        {
+            entity.ToTable("OtlpNetworkPolicies", table =>
+                table.HasCheckConstraint("CK_OtlpNetworkPolicies_Central", "[Name] = 'central'"));
+            entity.HasKey(x => x.Id).IsClustered(false);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.RowId).UseIdentityColumn();
+            entity.HasIndex(x => x.RowId).IsUnique().IsClustered();
+            entity.Property(x => x.Name).HasMaxLength(16);
+            entity.HasIndex(x => x.Name).IsUnique();
+            entity.Property(x => x.Version).IsRowVersion();
+        });
         modelBuilder.Entity<StabilityServiceState>(entity =>
         {
             entity.HasKey(x => x.ServiceId).IsClustered();

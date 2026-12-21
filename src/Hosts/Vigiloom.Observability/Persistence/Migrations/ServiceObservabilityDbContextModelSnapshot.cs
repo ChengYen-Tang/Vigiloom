@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Vigiloom.Observability.Persistence;
 
@@ -16,7 +17,7 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220181856_SelfDependencySnapshot";
+    public override string LastMigrationId => "20261221142520_OtlpNetworkPolicy";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1265,6 +1266,59 @@ partial class ServiceObservabilityDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_MetricRollupWindows_Revisions", "[InputRevision] > 0 AND (([ProjectedRevision] IS NULL AND [ProjectionVersion] IS NULL AND [ProjectedAt] IS NULL AND [IsComplete] = 0 AND [RawPruned] = 0) OR ([ProjectedRevision] IS NOT NULL AND [ProjectedRevision] > 0 AND [ProjectedRevision] <= [InputRevision] AND [ProjectionVersion] IS NOT NULL AND [ProjectionVersion] > 0 AND [ProjectedAt] IS NOT NULL))");
 
                         t.HasCheckConstraint("CK_MetricRollupWindows_Utc", "DATEPART(TZOFFSET, [WindowStart]) = 0 AND ([ProjectedAt] IS NULL OR DATEPART(TZOFFSET, [ProjectedAt]) = 0)");
+                    });
+            });
+
+        modelBuilder.Entity("Vigiloom.Observability.Domain.Telemetry.OtlpNetworkPolicy", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("AllowAll")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("nvarchar(16)");
+
+                b.Property<string>("NetworksJson")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("UpdatedBy")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                KeyBuilder key = b.HasKey("Id");
+
+                SqlServerKeyBuilderExtensions.IsClustered(key, false);
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                IndexBuilder index = b.HasIndex("RowId")
+                    .IsUnique();
+
+                SqlServerIndexBuilderExtensions.IsClustered(index);
+
+                b.ToTable("OtlpNetworkPolicies", "service", t =>
+                    {
+                        t.HasCheckConstraint("CK_OtlpNetworkPolicies_Central", "[Name] = 'central'");
                     });
             });
 

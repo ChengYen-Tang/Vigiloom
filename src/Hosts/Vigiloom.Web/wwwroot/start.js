@@ -15,11 +15,17 @@ function guardEditorNavigation(event) {
     const dialog = event.target.closest("[data-workspace-dialog]");
     const form = dialog?.querySelector(":is(.group-editor, .tabbed-editor) form[method=post]");
     if (!form || event.target === form) return;
-    const changed = [...form.querySelectorAll("input:not([type=hidden]):enabled, textarea")].some(field =>
-        field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue);
+    const changed = [...form.querySelectorAll("input:not([type=hidden]):enabled, textarea")].some(field => {
+        if (field.type === "checkbox" || field.type === "radio") return field.checked !== field.defaultChecked;
+        if (field.closest("[data-initial-entries]")) return false;
+        return field.value !== field.defaultValue;
+    });
+    // Interactive lists can replace the server-rendered inputs, including their default values.
+    const listChanged = [...form.querySelectorAll("[data-initial-entries]")].some(list =>
+        [...list.querySelectorAll("input")].map(field => field.value.trim()).filter(Boolean).join("\n") !== list.dataset.initialEntries);
     const unitChanged = [...form.querySelectorAll("select:enabled")].some(field =>
         field.selectedIndex !== Math.max(0, [...field.options].findIndex(option => option.defaultSelected)));
-    if (!changed && !unitChanged) return;
+    if (!changed && !listChanged && !unitChanged) return;
     event.preventDefault();
     const warning = dialog.querySelector("[data-unsaved]");
     warning.hidden = false;

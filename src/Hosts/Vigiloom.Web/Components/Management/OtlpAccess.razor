@@ -1,0 +1,95 @@
+@page "/settings/otlp-networks"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Infrastructure.Clients.Management
+@inject ReceptionManagement Reception
+@inject NavigationManager Navigation
+
+<ObservabilityDialog Current="@Path" Context="back">
+    @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    else if (Saved) { <p role="status" class="good">@T("已儲存，Gateway 會在 5 秒內套用。", "已保存，Gateway 会在 5 秒内应用。", "Saved. Gateways will apply this within 5 seconds.")</p> }
+    @if (policy is not null)
+    {
+        <form method="post" @formname="otlp-networks" @onsubmit="SaveAsync" class="form-grid otlp-policy">
+            <AntiforgeryToken />
+            <input type="hidden" name="version" value="@policy.Version" />
+            <fieldset class="observation-fields">
+                <legend>@T("允許的 OTLP 來源網路", "允许的 OTLP 来源网络", "Allowed OTLP source networks")</legend>
+                <label class="check"><input type="radio" name="mode" value="all" checked="@policy.AllowAll" />@T("全部允許（預設）", "全部允许（默认）", "Allow all (default)")</label>
+                <label class="check"><input type="radio" name="mode" value="custom" checked="@(!policy.AllowAll)" />@T("自訂", "自定义", "Custom")</label>
+            </fieldset>
+            <div class="otlp-custom" data-initial-entries="@string.Join('\n', policy.Networks)">
+                <small>@T("填入 Gateway 看到的來源 IP 或 CIDR 網段。使用 Collector 時，填入它的出口 IP。", "填入 Gateway 看到的来源 IP 或 CIDR 网段。使用 Collector 时，填入它的出口 IP。", "Enter the IP or CIDR seen by the Gateway. For a Collector, use its outbound IP.")</small>
+                <Vigiloom.Web.Client.Components.Workspace.NetworkRows @rendermode="InteractiveAuto"
+                    Entries="policy.Networks" AddLabel="@T("新增網路", "新增网络", "Add network")"
+                    RemoveLabel="@T("移除", "移除", "Remove")" />
+            </div>
+            <div class="actions dialog-form-footer">
+                <a class="button" href="@back" data-discard-changes>@T("取消", "取消", "Cancel")</a>
+                <button type="submit" class="button primary">@T("儲存", "保存", "Save")</button>
+            </div>
+        </form>
+    }
+    @if (reload)
+    {
+        <a class="button" href="@SettingsDialog.Link(Path, SettingsSearch)" data-discard-changes>@T("重新載入設定", "重新加载设置", "Reload settings")</a>
+    }
+</ObservabilityDialog>
+
+@code {
+    private const string Path = "/settings/otlp-networks";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private OtlpNetworks? policy;
+    private string? error;
+    private bool reload;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpMethods.IsPost(HttpContext.Request.Method))
+        {
+            policy = new(false, [], "");
+            return;
+        }
+        try { policy = await Reception.ReadNetworksAsync(HttpContext.RequestAborted); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { Unavailable(); }
+    }
+
+    private async Task SaveAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection fields = await HttpContext.Request.ReadFormAsync(token);
+        string mode = fields["mode"].ToString();
+        if (mode is not ("all" or "custom") || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor))
+        {
+            Unavailable();
+            return;
+        }
+        string[] entries = fields["network"].OfType<string>().Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+        policy = new(mode == "all", entries, fields["version"].ToString());
+        try
+        {
+            await Reception.SaveNetworksAsync(new(policy, actor), token);
+            Navigation.NavigateTo(SettingsDialog.Link(Path + "?saved=true", SettingsSearch), forceLoad: true);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            error = T("請至少填入一個有效的 IPv4、IPv6 或 CIDR 網段，並檢查每一列。", "请至少填入一个有效的 IPv4、IPv6 或 CIDR 网段，并检查每一行。", "Enter at least one IPv4, IPv6 or CIDR network and check each entry.");
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            reload = true;
+            policy = null;
+            error = T("設定已被其他人修改，請重新載入。", "设置已被其他人修改，请重新加载。", "Settings changed. Reload before editing.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { Unavailable(); }
+    }
+
+    private void Unavailable()
+    {
+        reload = true;
+        error = T("無法確認遙測接收設定，請重新載入。", "无法确认遥测接收设置，请重新加载。", "Could not verify OTLP settings. Reload and try again.");
+    }
+}

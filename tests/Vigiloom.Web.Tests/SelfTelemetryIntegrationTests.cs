@@ -92,7 +92,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 { ["ConnectionStrings:Resources"] = resourcesDb.ConnectionString, ["Services:Observability:Url"] = "http://127.0.0.1:1", ["Work:ObservabilityQueue"] = taskQueue, ["Work:AuditQueue"] = taskQueue + "-audit" }));
                 web.ConfigureTestServices(services =>
                 {
-                    RemoveWorkers(services);
+                    TelemetryTestHost.RemoveWorkers(services);
                     services.RemoveAll<IDbContextFactory<ResourcesDbContext>>();
                     services.RemoveAll<DbContextOptions<ResourcesDbContext>>();
                     services.AddPooledDbContextFactory<ResourcesDbContext>(options => options.UseSqlServer(resourcesDb.ConnectionString,
@@ -120,7 +120,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
-                web.ConfigureTestServices(services => RemoveWorkers(services));
+                web.ConfigureTestServices(TelemetryTestHost.RemoveWorkers);
             });
             operations.UseKestrel(0);
             using HttpClient operationsClient = operations.CreateClient();
@@ -142,7 +142,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     ["Services:Resources:Url"] = resourceAddress, ["Services:Operations:Url"] = operationsAddress, ["Work:OperationsQueue"] = taskQueue + "-operations", ["Work:AuditQueue"] = taskQueue + "-operations", ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
                 web.ConfigureTestServices(services =>
                 {
-                    RemoveWorkers(services);
+                    TelemetryTestHost.RemoveWorkers(services);
                     services.RemoveAll<IApiCredentialValidation>();
                     services.AddSingleton<IApiCredentialValidation, TestApiCredential>();
                     services.RemoveAll<IDbContextFactory<ServiceObservabilityDbContext>>();
@@ -612,7 +612,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             string idleName = stability ? "Vigiloom.Network" : "Vigiloom.Mcp";
             idleBuilder.AddVigiloomSelfTelemetry(idleName);
             // The test posts health reports explicitly. Keep the metrics exporter, but avoid a competing startup report.
-            RemoveWorkers(idleBuilder.Services);
+            TelemetryTestHost.RemoveWorkers(idleBuilder.Services);
             using System.Diagnostics.Metrics.Meter meter = new("Microsoft.AspNetCore.Hosting");
             System.Diagnostics.Metrics.Histogram<double> duration = meter.CreateHistogram<double>("http.server.request.duration", "s");
             System.Diagnostics.Metrics.Counter<long> diagnostic = meter.CreateCounter<long>("vigiloom.test.diagnostic");
@@ -860,15 +860,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "Vigiloom.Web" } });
         resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "Production" } });
         return resource;
-    }
-
-    private static void RemoveWorkers(IServiceCollection services)
-    {
-        foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "SelfHealthReporter" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
-             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true ||
-             item.ImplementationFactory?.Method.Name.Contains("AddVigiloomEventReceiver", StringComparison.Ordinal) == true)).ToArray())
-            services.Remove(descriptor);
     }
 
     private sealed class NoopOutboxHandler : IOutboxHandler
