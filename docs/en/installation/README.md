@@ -4,6 +4,8 @@
 
 This guide walks you through a fresh installation of Server `0.1.0-preview.3`. For another release, change the Git tag, image tags, and file names together. Both methods use prebuilt services and require no .NET SDK. If you already have an account, see the [administrator guide](../administrator/README.md).
 
+[Deploy the MCP service](mcp.md)
+
 | Deployment | Method | Prerequisites |
 | --- | --- | --- |
 | Evaluate the full platform on one host | [Docker Hub](docker.md) | Linux x64 containers, Docker Compose, Bash, curl, and OpenSSL |

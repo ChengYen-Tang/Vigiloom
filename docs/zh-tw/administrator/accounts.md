@@ -20,4 +20,4 @@
 
 ---
 
-[建立群組與管理成員](groups.md) · [管理 API 與 OTLP 憑證](credentials.md)
+[建立群組與管理成員](groups.md) · [管理個人存取權杖與 OTLP 憑證](credentials.md)

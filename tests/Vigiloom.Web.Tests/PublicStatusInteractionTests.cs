@@ -1,7 +1,7 @@
+using Vigiloom.Infrastructure.Clients.Network;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Vigiloom.Contracts.Network;
-using Vigiloom.Web.Network;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;

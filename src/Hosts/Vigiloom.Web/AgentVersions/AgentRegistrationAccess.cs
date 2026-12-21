@@ -22,7 +22,3 @@ internal interface IMachineAgentIdentity
     Task<AgentIdentityStatus> BeginRotationAsync(string? credential, byte[]? newVerifier, CancellationToken token);
     Task<AgentIdentityStatus> FinishRotationAsync(string? credential, CancellationToken token);
 }
-internal interface IDeviceInventoryAgent
-{
-    Task<(bool Exists, Guid? AgentId)> ResolveAsync(Guid deviceId, CancellationToken token);
-}

@@ -66,6 +66,9 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         credential.Property(x => x.RowId).UseIdentityColumn().Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         credential.HasIndex(x => x.RowId).IsUnique().IsClustered();
         credential.Property(x => x.Name).HasMaxLength(128).IsRequired();
+        credential.Property(x => x.Uses).HasDefaultValue(Vigiloom.Contracts.Identity.TokenUse.Api);
+        credential.HasIndex(x => x.McpActorId).IsUnique();
+        credential.HasIndex(x => new { x.CreatedBy, x.CreatedAt });
         credential.Property(x => x.Verifier).HasColumnType("binary(32)").IsRequired();
         credential.Property(x => x.Version).IsRowVersion();
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApiCredentialAuditEvent> credentialAudit = modelBuilder.Entity<ApiCredentialAuditEvent>();

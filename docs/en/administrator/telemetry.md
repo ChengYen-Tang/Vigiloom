@@ -32,4 +32,4 @@ The example below shows **Vigiloom.Host** in the **Self** group. Check **Latest 
 
 ---
 
-[Configure application health reports](push-health.md) · [Manage API and OTLP credentials](credentials.md)
+[Configure application health reports](push-health.md) · [Manage personal access tokens and OTLP credentials](credentials.md)

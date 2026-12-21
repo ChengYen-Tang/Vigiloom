@@ -26,6 +26,7 @@
                 {
                     <Vigiloom.Web.Client.Components.Workspace.ConsoleAccount @rendermode="InteractiveAuto" InitialIdentity="identity" SignIn="@SignIn"
                         ChangePassword="@AccountNavigation.WithReturnUrl("/account/change-password", AccountOrigin)"
+                        Tokens="@AccountNavigation.WithReturnUrl("/account/api-credentials", AccountOrigin)"
                         SignInSecurity="@AccountNavigation.WithReturnUrl("/account/two-factor-settings", AccountOrigin)" />
                     <form method="post" action="@AccountNavigation.WithReturnUrl("/account/logout", CurrentUrl)" data-enhance="false">
                         <AntiforgeryToken />
@@ -62,7 +63,7 @@
     private Guid? activeGroup;
     private string CurrentUrl => new Uri(Navigation.Uri).PathAndQuery;
     private string SignIn => AccountNavigation.WithReturnUrl("/account/login", CurrentUrl);
-    private string AccountOrigin => Path is "/account/change-password" or "/account/two-factor-settings"
+    private string AccountOrigin => Path is "/account/api-credentials" or "/account/change-password" or "/account/two-factor-settings"
         ? AccountNavigation.ReturnDestination(HttpContext?.Request.Query["ReturnUrl"].ToString()) : CurrentUrl;
     private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
     private bool IsOverview => Path is "" or "/workspace";
@@ -116,7 +117,7 @@
             @if (admin)
             {
                 bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
-                    || Path is "/account/manage" or "/account/api-credentials" or "/account/otlp-credentials";
+                    || Path is "/account/manage" or "/account/otlp-credentials";
                 <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
             }
             <RepositoryLink />

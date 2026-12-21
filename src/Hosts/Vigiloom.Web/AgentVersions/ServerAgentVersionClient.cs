@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Packages;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Vigiloom.Contracts.Agent;

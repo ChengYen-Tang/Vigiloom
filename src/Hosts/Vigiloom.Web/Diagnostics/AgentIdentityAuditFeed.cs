@@ -1,5 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Activity;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Diagnostics;
 

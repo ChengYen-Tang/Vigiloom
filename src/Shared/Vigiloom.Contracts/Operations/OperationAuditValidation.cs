@@ -66,12 +66,18 @@ public static class OperationAuditValidation
     public static bool IsValid(EventEvidenceAccessed access) => access.EvidenceId.Version == 7 && (access.Kind switch
     {
         "host-log" => access.DeviceId is { Version: 7 } && access.AgentId is { Version: 7 },
+        "export-host-logs" or "export-host-metrics" or "export-ping" => access.DeviceId == access.EvidenceId && ValidExport(access),
+        "export-service-logs" or "export-traces" or "export-incidents" => access.DeviceId is null && ValidExport(access),
         "host-log-list" => access.DeviceId == access.EvidenceId && access.AgentId is null,
         "sigma-rule" => access.DeviceId is null && access.AgentId is null,
         "yara-scan" => access.DeviceId is { Version: 7 } && access.AgentId is null,
         "yara-list" => access.DeviceId == access.EvidenceId && access.AgentId is null,
         _ => false
     });
+
+    private static bool ValidExport(EventEvidenceAccessed access) =>
+        access.AgentId is null && access.From is DateTimeOffset start && access.Until is DateTimeOffset end &&
+        start.Offset == TimeSpan.Zero && end.Offset == TimeSpan.Zero && start < end && end - start <= TimeSpan.FromDays(31);
 
     public static bool IsValid(EventTimelineAccessed access) => access.From.Offset == TimeSpan.Zero && access.Until.Offset == TimeSpan.Zero &&
         access.Until > access.From && access.Until - access.From <= TimeSpan.FromDays(31) && access.GroupId is null or { Version: 7 } &&

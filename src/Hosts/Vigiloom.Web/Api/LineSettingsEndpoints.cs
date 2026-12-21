@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Platform;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Api;
@@ -6,7 +7,7 @@ internal static class LineSettingsEndpoints
 {
     public static void MapLineSettingsEndpoints(this WebApplication app)
     {
-        app.MapPost("/settings/line/group", async (HttpContext context, Vigiloom.Web.Operations.LineManagement channel, CancellationToken token) =>
+        app.MapPost("/settings/line/group", async (HttpContext context, LineManagement channel, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
                 IFormCollection? form = await context.Request.ReadFormAsync(token);
@@ -14,7 +15,7 @@ internal static class LineSettingsEndpoints
                 return await channel.SetGroupAsync(id, form["name"].ToString(), approved, actor, token)
                     ? Results.Redirect("/settings/line?saved=group") : Results.BadRequest();
             }, allowApiCredential: false)).RequireAuthorization(AccessPolicies.Administrator);
-        app.MapPost("/settings/line/test", async (HttpContext context, Vigiloom.Web.Operations.LineManagement queue, CancellationToken token) =>
+        app.MapPost("/settings/line/test", async (HttpContext context, LineManagement queue, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async _ =>
             {
                 IFormCollection? form = await context.Request.ReadFormAsync(token);

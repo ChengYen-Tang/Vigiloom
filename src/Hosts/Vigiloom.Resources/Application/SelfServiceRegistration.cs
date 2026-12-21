@@ -14,7 +14,7 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
     private static readonly HashSet<string> KnownServices =
     [
         with(StringComparer.Ordinal),
-        "Vigiloom.Web", "Vigiloom.Gateway", "Vigiloom.Identity", "Vigiloom.Resources",
+        "Vigiloom.Web", "Vigiloom.Gateway", "Vigiloom.Identity", "Vigiloom.Resources", "Vigiloom.Mcp",
         "Vigiloom.Network", "Vigiloom.Host", "Vigiloom.Observability", "Vigiloom.Security", "Vigiloom.Operations", "Vigiloom.Messaging"
     ];
 

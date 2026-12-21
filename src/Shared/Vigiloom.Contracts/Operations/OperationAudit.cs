@@ -51,7 +51,13 @@ public sealed record EventTimelineAccessed(DateTimeOffset From, DateTimeOffset U
     int Page, int ItemCount, bool Exported) : OperationAuditDetails;
 
 /// <summary>Records access to one evidence item without copying its contents.</summary>
-public sealed record EventEvidenceAccessed(string Kind, Guid EvidenceId, Guid? DeviceId = null, Guid? AgentId = null) : OperationAuditDetails;
+public sealed record EventEvidenceAccessed(string Kind, Guid EvidenceId, Guid? DeviceId = null, Guid? AgentId = null) : OperationAuditDetails
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? From { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Until { get; init; }
+}
 
 /// <summary>Non-secret values in a central speed-test setting version.</summary>
 public sealed record SpeedSettingsAuditValues(bool Automatic, int IntervalHours, int MaxMiB, int TimeoutSeconds);

@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Applications;
 using System.Net;
 using System.Net.Http.Json;
 using System.Globalization;
@@ -11,7 +13,7 @@ using Microsoft.Playwright;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;

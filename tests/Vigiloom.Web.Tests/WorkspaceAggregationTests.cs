@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -12,8 +13,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
 

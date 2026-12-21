@@ -32,4 +32,4 @@ Collector 以 OTLP/HTTP protobuf 分別送往上述 Gateway 路徑下的 `/v1/me
 
 ---
 
-[設定應用主動回報](push-health.md) · [管理 API 與 OTLP 憑證](credentials.md)
+[設定應用主動回報](push-health.md) · [管理個人存取權杖與 OTLP 憑證](credentials.md)

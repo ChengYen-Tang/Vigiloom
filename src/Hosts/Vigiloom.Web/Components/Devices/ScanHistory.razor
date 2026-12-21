@@ -1,3 +1,5 @@
+@using Vigiloom.Infrastructure.Clients.Activity
+@using Vigiloom.Infrastructure.Clients.Security
 @page "/devices/{Id:guid}/yara-scans"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using System.ComponentModel.DataAnnotations

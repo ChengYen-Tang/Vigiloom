@@ -8,6 +8,8 @@ namespace Vigiloom.Identity;
 
 internal static class IdentityAuditEndpoints
 {
+    private sealed record CredentialActor(Guid Id, Guid? McpId, string Name, Guid OwnerId, string? OwnerName);
+
     public static void MapIdentityAuditEndpoints(this WebApplication app)
     {
         app.MapPost("/internal/identity/audit/query", async (IdentityAuditQueryRequest request, HttpContext context,
@@ -26,6 +28,16 @@ internal static class IdentityAuditEndpoints
             if (request.Ids.Length > AuditFeedLimits.PageSize) return Results.BadRequest();
             Dictionary<Guid, string> names = await db.Users.AsNoTracking().Where(user => request.Ids.Contains(user.Id) && user.UserName != null)
                 .ToDictionaryAsync(user => user.Id, user => user.UserName!, token);
+            foreach (CredentialActor actor in await db.ApiCredentials.AsNoTracking()
+                .Where(x => request.Ids.Contains(x.Id) || (x.McpActorId != null && request.Ids.Contains(x.McpActorId.Value)))
+                .Select(x => new CredentialActor(x.Id, x.McpActorId, x.Name, x.CreatedBy,
+                    db.Users.Where(user => user.Id == x.CreatedBy).Select(user => user.UserName).FirstOrDefault()))
+                .ToArrayAsync(token))
+            {
+                string owner = actor.OwnerName ?? actor.OwnerId.ToString("D");
+                if (request.Ids.Contains(actor.Id)) names[actor.Id] = $"{owner} · {actor.Name} · API";
+                if (actor.McpId is Guid mcp && request.Ids.Contains(mcp)) names[mcp] = $"{owner} · {actor.Name} · MCP";
+            }
             return Results.Ok(names);
         });
     }

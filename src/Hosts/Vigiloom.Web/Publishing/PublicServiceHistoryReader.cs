@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Services;
 

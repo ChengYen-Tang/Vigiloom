@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Platform;
+using Vigiloom.Infrastructure.Clients.Activity;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -10,9 +12,8 @@ using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Events;
-using Vigiloom.Web.Operations;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;

@@ -58,15 +58,13 @@ internal static class AgentManagementEndpoints
                 catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
                 { return Results.Redirect("/devices/agent-install?cached=error"); }
             }, allowApiCredential: false)).RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
-        app.MapGet("/api/v1/agent-installers/{version}/{rid}", async (string version, string rid, AgentInstallerStore installers, CancellationToken token) =>
+        app.MapPost("/internal/v1/agent-installers/{version}/{rid}", async (string version, string rid, AgentInstallerStore installers, CancellationToken token) =>
         {
-            try
-            {
-                Stream? stream = await installers.OpenAsync(version, rid, token);
-                return stream is null ? Results.NotFound() : Results.File(stream, "application/octet-stream", GitHubAgentReleases.InstallerName(rid));
-            }
+            try { return await installers.CacheAsync(version, rid, token) ? Results.Ok() : Results.NotFound(); }
             catch (ArgumentException) { return Results.BadRequest(); }
-        }).RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
+        });
+        app.MapGet("/internal/v1/agent-installers/{version}/{rid}", DownloadInstaller);
+        app.MapGet("/api/v1/agent-installers/{version}/{rid}", DownloadInstaller).RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
         app.MapPost("/api/v1/agent-packages/cache", async (PackageDownload request, HttpContext context, PackageCatalog catalog, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async _ =>
             {
@@ -119,4 +117,14 @@ internal static class AgentManagementEndpoints
     }
 
     private sealed record PackageDownload(string Version, string RuntimeIdentifier);
+
+    private static async Task<IResult> DownloadInstaller(string version, string rid, AgentInstallerStore installers, CancellationToken token)
+    {
+        try
+        {
+            Stream? stream = await installers.OpenAsync(version, rid, token);
+            return stream is null ? Results.NotFound() : Results.File(stream, "application/octet-stream", GitHubAgentReleases.InstallerName(rid));
+        }
+        catch (ArgumentException) { return Results.BadRequest(); }
+    }
 }

@@ -27,4 +27,4 @@ HTTP 204 means the platform accepted the report. Health status changes according
 
 ---
 
-[Configure the Collector and verify telemetry](telemetry.md) · [Manage API and OTLP credentials](credentials.md)
+[Configure the Collector and verify telemetry](telemetry.md) · [Manage personal access tokens and OTLP credentials](credentials.md)

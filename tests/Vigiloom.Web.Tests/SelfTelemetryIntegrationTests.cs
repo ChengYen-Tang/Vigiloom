@@ -3,6 +3,7 @@ extern alias ResourcesHost;
 extern alias OperationsHost;
 extern alias GatewayHost;
 extern alias IdentityHost;
+using Vigiloom.Infrastructure.Clients.Management;
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -274,7 +275,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
                 SourceCredentialIssue issued = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
                     .IssueAsync("Rotation test", Guid.CreateVersion7(), webToken);
-                string rotation = $"/account/api-credentials?otlp=true&rotate={issued.SourceId:D}";
+                string rotation = $"/account/otlp-credentials?rotate={issued.SourceId:D}";
                 using HttpResponseMessage denied = await webClient.GetAsync(rotation, webToken);
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 using HttpClient admin = PingTestSite.Client(webFactory);
@@ -295,7 +296,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
                 AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.IsNull(success.QuerySelector("dialog .overlay, dialog ul.list"));
-                Assert.AreEqual("/account/api-credentials?otlp=true", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+                Assert.AreEqual("/account/otlp-credentials", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrWhiteSpace(next));
                 using HttpResponseMessage before = await PostExternalMetricsAsync(gatewayClient, issued.Secret, webToken);
@@ -574,7 +575,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             HostApplicationBuilder idleBuilder = Host.CreateApplicationBuilder();
             idleBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             { ["Services:Observability:Url"] = observationAddress, ["Vigiloom:SelfTelemetry:Enabled"] = "true" });
-            idleBuilder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+            string idleName = stability ? "Vigiloom.Network" : "Vigiloom.Mcp";
+            idleBuilder.AddVigiloomSelfTelemetry(idleName);
             // The test posts health reports explicitly. Keep the metrics exporter, but avoid a competing startup report.
             RemoveWorkers(idleBuilder.Services);
             using System.Diagnostics.Metrics.Meter meter = new("Microsoft.AspNetCore.Hosting");
@@ -588,7 +590,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Guid workerServiceId;
                 await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
                 {
-                    ApplicationService worker = await db.ApplicationServices.SingleAsync(x => x.ServiceKey == "Vigiloom.Network", token);
+                    ApplicationService worker = await db.ApplicationServices.SingleAsync(x => x.ServiceKey == idleName, token);
                     Group group = await db.Groups.SingleAsync(x => x.Name == "Self", token);
                     Assert.IsTrue(await db.ServiceGroups.AnyAsync(x => x.ServiceId == worker.Id && x.GroupId == group.Id, token));
                     workerServiceId = worker.Id;

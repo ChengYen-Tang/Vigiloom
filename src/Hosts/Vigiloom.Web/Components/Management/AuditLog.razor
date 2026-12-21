@@ -4,6 +4,7 @@
 @using Vigiloom.Contracts.Operations
 @using Vigiloom.Web.Diagnostics
 @inject AuditFeedReader Audit
+@inject IdentityAuditReader Identities
 @inject TimeProvider Clock
 @inject NavigationManager Navigation
 @inject ILogger<AuditLog> Logger
@@ -39,7 +40,7 @@
                     <table><thead><tr><th>UTC</th><th>@T("操作者", "操作者", "Actor")</th><th>@T("操作", "操作", "Action")</th><th>@T("對象", "对象", "Subject")</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                     <tbody>@foreach (AuditFeedEntry item in result.Items)
                     {
-                        <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("操作者", "操作者", "Actor")">@item.ActorId</td><td data-label="@T("操作", "操作", "Action")"><span class="badge">@item.Action</span></td><td data-label="@T("對象", "对象", "Subject")">@item.SubjectId</td><td data-label="@T("結果", "结果", "Result")">@item.Outcome</td><td><AuditDetails Entry="item" Source="result.Source" /></td></tr>
+                        <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("操作者", "操作者", "Actor")">@if (item.ActorId is Guid actor && actors.TryGetValue(actor, out string? name)) { <span title="@actor">@name</span> } else { @item.ActorId }</td><td data-label="@T("操作", "操作", "Action")"><span class="badge">@item.Action</span></td><td data-label="@T("對象", "对象", "Subject")">@item.SubjectId</td><td data-label="@T("結果", "结果", "Result")">@item.Outcome</td><td><AuditDetails Entry="item" Source="result.Source" /></td></tr>
                     }</tbody></table>
                 </div>
                 <nav class="actions" aria-label="Pagination">
@@ -64,6 +65,7 @@
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private bool? Retention { get; set; }
     private AuditFeedPage? result;
+    private Dictionary<Guid, string> actors = [];
     private string? message;
     private DateOnly start;
     private DateOnly end;
@@ -92,6 +94,16 @@
                 new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
                 Math.Clamp(Page ?? 1, 1, 1000));
             result = await Audit.QueryAsync(HttpContext.User, AuditFeedReader.Parse(Active)!.Value, query, token);
+            Guid[] ids = result.Items.Select(item => item.ActorId).OfType<Guid>().Distinct().ToArray();
+            actors = [];
+            if (ids.Length > 0)
+            {
+                try { actors = await Identities.NamesAsync(HttpContext.User, ids, token); }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+                {
+                    Logger.LogWarning(ex, "Could not resolve audit actors.");
+                }
+            }
             message = null;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)

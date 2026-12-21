@@ -1,6 +1,6 @@
+using Vigiloom.Infrastructure.Clients.Platform;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Web.Authentication;
-using Vigiloom.Web.LogQuota;
 using LogQuotaContract = Vigiloom.Contracts.Operations.LogQuotaSettings;
 
 namespace Vigiloom.Web.Api;

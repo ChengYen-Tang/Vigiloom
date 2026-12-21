@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Overview
 @page "/services"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using Vigiloom.Contracts.Publishing
@@ -305,7 +306,7 @@
         Matches(health?.Status.State ?? ServiceHealthState.Unknown);
 
     private Task<GroupServicePage> ReadPageAsync(int page, CancellationToken token) =>
-        Services.GetRequiredService<Vigiloom.Web.Groups.IServiceMembership>().ListAsync(Group, false, Group is null ? null : true, Search is { Length: <= 100 } ? Search : null,
+        Services.GetRequiredService<Vigiloom.Infrastructure.Clients.Resources.IServiceMembership>().ListAsync(Group, false, Group is null ? null : true, Search is { Length: <= 100 } ? Search : null,
             page, token, excludeSelf: Group is null);
 
     private async Task<GroupServicePage> FilterAsync(int number, CancellationToken token)

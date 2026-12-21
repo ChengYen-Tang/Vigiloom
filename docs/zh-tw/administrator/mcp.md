@@ -1,0 +1,30 @@
+# 透過 MCP 連接 AI 用戶端
+
+[管理員操作手冊](README.md) · [部署方式](../installation/mcp.md) · [English](../../en/administrator/mcp.md)
+
+1. 開啟右上角使用者選單，選擇 **個人存取權杖 → 建立 PAT**。填入名稱與有效天數（1～365 天），勾選 **MCP**。需要共用同一張權杖呼叫 API 時，也勾選 **API**。
+2. 選擇權限，輸入自己的目前密碼，按 **建立 PAT**。複製 MCP 伺服器網址，並將只會顯示一次的 PAT 存入用戶端的密鑰管理功能。
+3. 選擇 **Streamable HTTP**，填入以 `/mcp` 結尾的 HTTPS Gateway 網址。設定用戶端每次請求帶上 `Authorization: Bearer <PAT>`。請勿將 Token 貼到對話、網址或工具參數。
+4. 列出工具，先以 `{"page":1}` 呼叫 `list_groups`。從結果選一個群組 ID，作為 `get_workspace` 的 `groupId`。完整對照見[工具清單](../../mcp-coverage.md)。
+
+唯讀可查詢監控資料與匯出。管理員另可修改設定和執行管理操作。兩種角色皆無法管理帳號、權限或憑證。請在 AI 用戶端設定永久刪除、公開資料、升級及回滾前須確認。編輯前先查目前版本。指派 Agent 版本後，以相同 Agent ID 呼叫 `get_agent_version` 查看進度。掃描則以設備和掃描 ID 呼叫 `get_yara_scan`。
+
+## 下載資料
+
+以 `export_monitoring_data` 傳入檔案清單。以下範例請替換成實際應用服務 ID 及 UTC 時段。
+
+```json
+{"files":[{"kind":"Traces","resourceId":"<application-id>","from":"2026-12-01T00:00:00Z","until":"2026-12-01T01:00:00Z"}]}
+```
+
+在五分鐘內將回傳的 `body` 原樣以 JSON POST 到同一個 Gateway 的 `path`，將回應串流寫入本機檔案。妥善保管票券。單檔為 UTF-8 BOM、英文欄名的 CSV，多檔為 ZIP。Python 可使用 `encoding="utf-8-sig"` 搭配 `csv.DictReader`。事件時間線另可使用 `export_event_page` 匯出指定篩選頁。
+
+| 類別 | 查詢範圍 |
+| --- | --- |
+| HostLogs、HostMetrics | 使用設備 ID。主機效能每次最多 24 小時。 |
+| Ping | 指定設備 ID、量測位置與對齊五分鐘的 UTC 時間，最多七天。可依目標或介面卡篩選。統計時依 RowType 選 Sample 或 Bucket，避免重複計算。 |
+| ServiceLogs、Traces、Incidents | 使用應用服務 ID。若證據查詢達到上限，請縮小時間範圍。 |
+
+其他時間範圍最多 31 天。下載安裝包及上傳離線 KEV 檔時，由用戶端使用既有 MCP 管理員憑證，依工具回傳的方法與路徑傳送檔案。
+
+在 API 分頁撤銷憑證後，後續呼叫與尚未使用的下載票券會立即失效。收到 HTTP 401 時請檢查憑證是否有效、過期或已撤銷。找不到某個工具時，請先確認是否需要管理員權限。

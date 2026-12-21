@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Workspace;

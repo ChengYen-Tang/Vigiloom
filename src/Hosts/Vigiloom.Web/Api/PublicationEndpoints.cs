@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Overview;
+using Vigiloom.Infrastructure.Clients.Applications;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Web.Authentication;
@@ -9,6 +11,17 @@ internal static class PublicationEndpoints
 {
     public static void MapPublicationEndpoints(this WebApplication app)
     {
+        app.MapGet("/internal/v1/trends/group-latency", async (Guid? groupId, int hours, IPublicStatusClient published,
+            TimeProvider clock, CancellationToken token) =>
+        {
+            if (hours is not (1 or 24)) return Results.BadRequest();
+            PublicDevice[] visible = await PublishedConsole.ReadAllAsync(
+                (page, ct) => published.DevicesAsync(null, page, groupId, ct), device => device.Id, token);
+            return Results.Ok(await GroupLatency.ReadAsync(published, visible, hours, clock, token));
+        });
+        app.MapGet("/internal/v1/trends/devices/{id:guid}/history-preview", async (Guid id, DeviceHistoryPreviewReader preview, CancellationToken token) =>
+            await preview.ReadAsync(id, token) is { } history ? Results.Ok(history) : Results.NotFound());
+
         RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         admin.MapGet("/{kind}/{id:guid}", async (string kind, Guid id, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
         {

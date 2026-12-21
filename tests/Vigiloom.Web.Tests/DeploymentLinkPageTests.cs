@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Management;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;

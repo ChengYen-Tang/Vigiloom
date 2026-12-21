@@ -9,7 +9,8 @@
 - [登入與查看監控總覽](overview.md)
 - [建立群組與管理成員](groups.md)
 - [管理帳號與公開範圍](accounts.md)
-- [管理 API 與 OTLP 憑證](credentials.md)
+- [管理個人存取權杖與 OTLP 憑證](credentials.md)
+- [透過 MCP 連接 AI 用戶端](mcp.md)
 
 ## 設備與主機
 

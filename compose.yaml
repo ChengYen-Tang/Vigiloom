@@ -154,6 +154,7 @@ services:
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
       Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
       Services__vigiloom-web__http__0: vigiloom-web:8080
+      Services__vigiloom-mcp__http__0: vigiloom-mcp:8080
       Services__vigiloom-agent__http__0: vigiloom-web:8080
       Services__vigiloom-resources__http__0: vigiloom-resources:8080
       Services__vigiloom-network__http__0: vigiloom-network:8080
@@ -166,6 +167,27 @@ services:
       - "${VIGILOOM_HTTPS_PORT:-7043}:7043"
     networks:
       default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
+
+  vigiloom-mcp:
+    image: kenneth850511/vigiloom-mcp:${VIGILOOM_IMAGE_TAG:-latest}
+    pull_policy: always
+    configs: [compose-instance]
+    entrypoint: ["/bin/bash", "/compose-instance"]
+    command: ["/app/mcp/Vigiloom.Mcp"]
+    restart: unless-stopped
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+    environment:
+      VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+      ASPNETCORE_URLS: http://+:8080
+      Services__Web__Url: http://vigiloom-web:8080
+      Services__Identity__Url: http://vigiloom-identity:8080
+      Services__Resources__Url: http://vigiloom-resources:8080
+      Services__Network__Url: http://vigiloom-network:8080
+      Services__Operations__Url: http://vigiloom-operations:8080
+      Services__HostMonitoring__Url: http://vigiloom-host-monitoring:8080
+      Services__Security__Url: http://vigiloom-security:8080
+      Services__Observability__Url: http://vigiloom-observability:8080
 
   vigiloom-web:
     <<: *platform

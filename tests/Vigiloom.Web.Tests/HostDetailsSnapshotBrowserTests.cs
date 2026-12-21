@@ -1,5 +1,6 @@
 extern alias ResourcesHost;
 extern alias SecurityHost;
+using Vigiloom.Infrastructure.Clients.Activity;
 
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Hosting;
@@ -27,7 +28,7 @@ using Vigiloom.Contracts.Vulnerabilities;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Testing.SqlServer;
 
@@ -241,7 +242,7 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
+                services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
                 services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
             });
         });

@@ -15,6 +15,14 @@ services:
       dockerfile: src/Hosts/Vigiloom.Gateway/Dockerfile
     command: ["dotnet", "Vigiloom.Gateway.dll"]
 
+  vigiloom-mcp:
+    image: vigiloom-preview-mcp:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Mcp/Dockerfile
+    command: ["dotnet", "Vigiloom.Mcp.dll"]
+
   vigiloom-web:
     image: vigiloom-preview-web:local
     pull_policy: build

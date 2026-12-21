@@ -1,10 +1,17 @@
-# Manage API and OTLP credentials
+# Manage personal access tokens and OTLP credentials
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/credentials.md)
 
-## Allow another system to call the API
+## Create a personal access token (PAT)
 
-Open **Platform settings → API and OTLP credentials → Issue credential**. Enter a name describing the purpose and the number of days the credential should remain valid. For read-only access, leave **Allow writes** unchecked. Enter your administrator password, issue the credential, and deliver it securely to the intended system. When it is no longer needed, select **Revoke** and confirm. Revocation takes effect immediately.
+1. Sign in and open the username menu in the upper right. Select **Personal access tokens → Create PAT**.
+2. Enter a name and a lifetime of 1–365 days. Select **API**, [**MCP**](mcp.md) or both. Selecting both lets the two clients use the same token.
+3. Access defaults to read only. Administrators can also grant administrator access. Enter your own current password, select **Create PAT** and save the token in the client's secret store. It appears only once.
+4. Send `Authorization: Bearer <PAT>` over HTTPS. Choose **Revoke** in the token list to stop access.
+
+Each request requires both the owner's current permissions and the grant on the PAT. A downgrade applies on the next request. Locked or deleted accounts cannot use their tokens. API endpoints retain their own authorization policies. Account, role, credential and token management require web sign-in.
+
+Administrators can revoke another user's PAT from **All users** without seeing its secret. The audit log identifies the owner, token name and API or MCP source for audited operations. Existing API credentials belong to their creators and retain API-only access.
 
 ## Rotate a Collector credential
 

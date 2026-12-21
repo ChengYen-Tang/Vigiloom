@@ -87,6 +87,24 @@ public sealed class WorkspaceBrowserTests
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
             await OpenAccountMenuAsync(page);
+            await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "修改密碼", Exact = true })).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "個人存取權杖" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "建立 PAT" }).ClickAsync();
+            ILocator patDialog = page.Locator("dialog[open]");
+            await patDialog.Locator("input[name='Input.Name']").FillAsync("local test");
+            await patDialog.GetByLabel("API", new() { Exact = true }).CheckAsync();
+            await patDialog.GetByLabel("MCP", new() { Exact = true }).CheckAsync();
+            await patDialog.Locator("select[name='Input.CanWrite']").SelectOptionAsync("true");
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } patFolder)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(patFolder, "pat-create.png") });
+            await patDialog.Locator("input[type=password]").FillAsync("Strong-Password-123");
+            await patDialog.GetByRole(AriaRole.Button, new() { Name = "建立 PAT" }).ClickAsync();
+            await Assertions.Expect(patDialog.Locator("textarea[readonly]")).ToBeVisibleAsync();
+            await patDialog.GetByRole(AriaRole.Link, new() { Name = "完成" }).ClickAsync();
+            await Assertions.Expect(patDialog.Locator("tbody")).ToContainTextAsync("API + MCP · 管理員");
+            await patDialog.Locator("[data-dialog-close]").First.ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
+            await OpenAccountMenuAsync(page);
             const string startScript = "**/start*.js";
             TaskCompletionSource startRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -120,6 +138,8 @@ public sealed class WorkspaceBrowserTests
             await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
 
             await page.Locator(".rail a[href='/settings']").ClickAsync();
+            await Assertions.Expect(page.Locator(".settings-sections")).ToContainTextAsync("使用者與角色");
+            await Assertions.Expect(page.Locator(".settings-sections a[href*='/account/change-password']")).ToHaveCountAsync(0);
             await page.SetViewportSizeAsync(390, 844);
             await page.GetByRole(AriaRole.Searchbox, new() { Name = "設定名稱" }).FillAsync("角色");
             await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();

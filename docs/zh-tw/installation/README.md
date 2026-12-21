@@ -4,6 +4,8 @@
 
 本手冊以 Server `0.1.0-preview.3` 為例，適用於全新安裝。若選用其他版本，請一併替換範例中的標籤、映像版本與檔名。兩種方式都使用已編譯的服務，無須安裝 .NET SDK。已有平台帳號的使用者可直接看[管理員操作手冊](../administrator/README.md)。
 
+[部署 MCP 服務](mcp.md)
+
 | 部署情境 | 選擇 | 需要準備 |
 | --- | --- | --- |
 | 用一台主機試用整套平台 | [從 Docker Hub 啟動](docker.md) | Linux x64 容器環境、Docker Compose、Bash、curl 和 OpenSSL |

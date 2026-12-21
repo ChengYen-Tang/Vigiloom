@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Packages;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Dom;
@@ -45,7 +46,7 @@ public sealed class AgentPackageUiTests(TestContext context)
                     services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
                         [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
                     services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
-                    services.AddHttpClient<Vigiloom.Web.Devices.RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(
+                    services.AddHttpClient<Vigiloom.Infrastructure.Clients.Resources.RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(
                         () => new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
                 });
             });

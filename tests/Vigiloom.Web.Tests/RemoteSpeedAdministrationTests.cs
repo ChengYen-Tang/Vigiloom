@@ -1,7 +1,7 @@
+using Vigiloom.Infrastructure.Clients.Network;
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Web.SpeedTests;
 
 namespace Vigiloom.Web.Tests;
 

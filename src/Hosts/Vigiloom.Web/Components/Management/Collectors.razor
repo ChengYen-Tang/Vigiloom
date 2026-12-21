@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Management
 @using System.Globalization
 @using Microsoft.AspNetCore.WebUtilities
 @page "/settings/collector"
@@ -103,7 +104,7 @@
             <section class="card">
                 <div class="heading">
                     <h2>@T("遙測來源", "遥测来源", "Telemetry sources")</h2>
-                    <a class="button" href="@SettingsDialog.Link("/account/api-credentials?otlp=true", SettingsSearch, Number)">@T("管理 OTLP 憑證", "管理 OTLP 凭证", "Manage OTLP credentials")</a>
+                    <a class="button" href="@SettingsDialog.Link("/account/otlp-credentials", SettingsSearch, Number)">@T("管理 OTLP 憑證", "管理 OTLP 凭证", "Manage OTLP credentials")</a>
                 </div>
                 @if (sources.Count == 0) { <p class="muted">@T("尚無遙測來源", "暂无遥测来源", "No telemetry sources")</p> }
                 <ul class="list">@foreach (ServiceSourceSummary item in sources)

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Packages;
 using Microsoft.AspNetCore.Mvc;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Web.AgentPackages;

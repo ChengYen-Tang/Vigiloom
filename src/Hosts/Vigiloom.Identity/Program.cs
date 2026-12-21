@@ -32,6 +32,7 @@ WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapIdentitySessionEndpoints();
 app.MapCredentialManagementEndpoints();
+app.MapExportGrants();
 app.MapAccountManagementEndpoints();
 app.MapAccountPasswordEndpoints();
 app.MapTwoFactorSettingsEndpoints();
@@ -42,17 +43,22 @@ app.MapPost("/internal/identity/audit/retention/delete", async (AuditRetentionRe
     request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteBatchAsync(request.Cutoff, request.BatchSize, token)));
 
 // This endpoint is for trusted internal service traffic and must not be exposed by the gateway.
-app.MapPost("/internal/identity/api-credentials/validate", async (
-    VerifyApiCredentialRequest request, HttpContext context, ApiCredentialVerifier verifier, CancellationToken token) =>
+app.MapPost("/internal/identity/api-credentials/validate", (VerifyApiCredentialRequest request, HttpContext context,
+    ApiCredentialVerifier verifier, CancellationToken token) => ValidateCredentialAsync(request, context, verifier, false, token));
+app.MapPost("/internal/identity/mcp-credentials/validate", (VerifyApiCredentialRequest request, HttpContext context,
+    ApiCredentialVerifier verifier, CancellationToken token) => ValidateCredentialAsync(request, context, verifier, true, token));
+
+static async Task<IResult> ValidateCredentialAsync(VerifyApiCredentialRequest request, HttpContext context,
+    ApiCredentialVerifier verifier, bool isMcp, CancellationToken token)
 {
     context.Response.Headers.CacheControl = "no-store";
     if (string.IsNullOrEmpty(request.Value) || !request.Value.StartsWith("vlg_", StringComparison.OrdinalIgnoreCase))
         return Results.Unauthorized();
-    VerifiedApiCredential? credential = await verifier.VerifyAsync(request.Value[4..], token);
+    VerifiedApiCredential? credential = await verifier.VerifyAsync(request.Value[4..], token, isMcp);
     return credential is null
         ? Results.Unauthorized()
         : Results.Ok(new VerifiedApiCredentialResponse(credential.Id, credential.Name, credential.CanWrite));
-});
+}
 
 app.Run();
 

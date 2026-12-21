@@ -73,16 +73,11 @@ public partial class SettingsDirectory
                     yield return ($"{ObservabilityDialog.Title} · {label}", destination, keywords);
                 }
                 break;
-            case "/account/api-credentials":
-                yield return (T("API 憑證", "API 凭证", "API credentials"), path, "");
-                yield return (T("OTLP 憑證", "OTLP 凭证", "OTLP credentials"), $"{path}?otlp=true", "");
-                break;
         }
     }
 
     private string PanelLink(string path) => path switch
     {
-        "/account/change-password" => Account.AccountNavigation.WithReturnUrl(path, SettingsDialog.Home(Search)),
         "/security" => path,
         "/devices/archived" => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "settingsSearch", Search ?? ""),
         _ => SettingsDialog.Link(path, Search)
@@ -108,8 +103,7 @@ public partial class SettingsDirectory
             (DeviceList.ArchiveTitle, "/devices/archived")]),
         new("account", T("帳號與接入", "账号与接入", "Accounts and access"), [
             (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),
-            (T("API 與 OTLP 憑證", "API 与 OTLP 凭证", "API and OTLP credentials"), "/account/api-credentials"),
-            (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector"),
-            (T("修改密碼", "修改密码", "Change password"), "/account/change-password")])
+            (T("OTLP 憑證", "OTLP 凭证", "OTLP credentials"), "/account/otlp-credentials"),
+            (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector")])
     ];
 }

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Activity;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Web.Events;
 using Microsoft.Extensions.Localization;

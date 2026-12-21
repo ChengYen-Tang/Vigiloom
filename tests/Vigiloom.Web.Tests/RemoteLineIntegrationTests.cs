@@ -1,4 +1,5 @@
 extern alias OperationsHost;
+using Vigiloom.Infrastructure.Clients.Platform;
 
 using System.Security.Cryptography;
 using System.Text;
@@ -14,7 +15,6 @@ using Vigiloom.Infrastructure.Scheduling.Persistence;
 using OperationsHost::Vigiloom.Operations.Application.Line;
 using OperationsHost::Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
 
@@ -48,14 +48,14 @@ public sealed class RemoteLineIntegrationTests(TestContext context)
             });
             using HttpClient client = host.CreateClient();
             RemoteLine remote = new(client);
-            Assert.IsTrue(await remote.SaveAsync(new Vigiloom.Web.Operations.LineChannelUpdate(true, "token", "secret", 25), Guid.CreateVersion7(), token));
+            Assert.IsTrue(await remote.SaveAsync(new Vigiloom.Infrastructure.Clients.Platform.LineChannelUpdate(true, "token", "secret", 25), Guid.CreateVersion7(), token));
             byte[] payload = Encoding.UTF8.GetBytes("{\"destination\":\"Utest\",\"events\":[{\"type\":\"join\",\"source\":{\"type\":\"group\",\"groupId\":\"Cnew\"}}]}");
             using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/line/webhook");
             request.Content = new ByteArrayContent(payload);
             request.Headers.Add("x-line-signature", Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), payload)));
             using HttpResponseMessage response = await client.SendAsync(request, token);
             Assert.AreEqual(System.Net.HttpStatusCode.OK, response.StatusCode);
-            Operations.LineChannelView settings = await remote.GetAsync(token);
+            Vigiloom.Infrastructure.Clients.Platform.LineChannelView settings = await remote.GetAsync(token);
             Assert.AreEqual(25, settings.AggregationSeconds);
             Assert.AreEqual("Cnew", Assert.ContainsSingle(settings.Groups).ExternalId);
             Assert.IsFalse(settings.Groups[0].Approved);

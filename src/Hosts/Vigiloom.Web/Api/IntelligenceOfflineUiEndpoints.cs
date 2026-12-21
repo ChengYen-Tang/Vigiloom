@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Security;
 using Vigiloom.Contracts.Intelligence;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
@@ -35,4 +36,3 @@ internal static class IntelligenceOfflineUiEndpoints
 
     private static IResult Redirect(Guid sourceId, string result) => Results.Redirect($"/settings/intelligence?source={sourceId:D}&import={result}");
 }
-

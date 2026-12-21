@@ -1,4 +1,6 @@
 extern alias ResourcesHost;
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Applications;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,8 +19,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;

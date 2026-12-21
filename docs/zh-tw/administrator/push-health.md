@@ -23,4 +23,4 @@ Content-Type: application/json
 
 ---
 
-[設定 Collector 並驗證遙測](telemetry.md) · [管理 API 與 OTLP 憑證](credentials.md)
+[設定 Collector 並驗證遙測](telemetry.md) · [管理個人存取權杖與 OTLP 憑證](credentials.md)

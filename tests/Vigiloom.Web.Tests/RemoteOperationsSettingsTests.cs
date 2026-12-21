@@ -1,4 +1,5 @@
 extern alias OperationsHost;
+using Vigiloom.Infrastructure.Clients.Platform;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -14,8 +15,6 @@ using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using OperationsHost::Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.LogQuota;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
 

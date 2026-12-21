@@ -1,9 +1,9 @@
+@using Vigiloom.Infrastructure.Clients.Platform
 @page "/settings/log-quota"
 @page "/settings/trace-quota"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using System.Security.Claims
 @using Vigiloom.Infrastructure.LogAdmission
-@using Vigiloom.Web.LogQuota
 @inject LogQuotaReader Logs
 @inject TraceQuotaAccess Traces
 @inject NavigationManager Navigation

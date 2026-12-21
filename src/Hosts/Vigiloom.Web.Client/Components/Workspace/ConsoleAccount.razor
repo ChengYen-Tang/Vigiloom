@@ -13,6 +13,7 @@
                 <small class="account-name" data-account-role>@string.Join(", ", active.Roles.Select(role => L[role].Value))</small>
                 <button class="button" type="button" disabled="@refreshing" @onclick="RefreshAsync">@L["重新確認登入狀態"]</button>
                 <a href="@ChangePassword" data-enhance-nav="false">@L["修改密碼"]</a>
+                <a href="@Tokens" data-enhance-nav="false">@L["個人存取權杖"]</a>
                 <a href="@SignInSecurity" data-enhance-nav="false">@L["登入與安全"]</a>
             </nav>
         </details>
@@ -38,6 +39,7 @@
     [Parameter] public WorkspaceIdentity? InitialIdentity { get; set; }
     [Parameter] public string SignIn { get; set; } = "/account/login";
     [Parameter] public string ChangePassword { get; set; } = "/account/change-password";
+    [Parameter] public string Tokens { get; set; } = "/account/api-credentials";
     [Parameter] public string SignInSecurity { get; set; } = "/account/two-factor-settings";
     private CancellationTokenSource lifetime = default!;
     private WorkspaceIdentity? identity;

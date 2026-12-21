@@ -1,5 +1,7 @@
 extern alias IdentityHost;
 extern alias ResourcesHost;
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Applications;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -27,8 +29,7 @@ using Vigiloom.Infrastructure.Authentication;
 using Microsoft.Data.SqlClient;
 using Temporalio.Client;
 using Temporalio.Exceptions;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;

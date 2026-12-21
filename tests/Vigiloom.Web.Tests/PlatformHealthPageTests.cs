@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Platform;
+using Vigiloom.Infrastructure.Clients.Management;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;

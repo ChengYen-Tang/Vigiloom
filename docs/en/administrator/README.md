@@ -9,7 +9,8 @@ If the platform has no administrator yet, [complete initial setup](../installati
 - [Sign in and read the overview](overview.md)
 - [Create a group and manage members](groups.md)
 - [Manage accounts and public access](accounts.md)
-- [Manage API and OTLP credentials](credentials.md)
+- [Manage personal access tokens and OTLP credentials](credentials.md)
+- [Connect an AI client with MCP](mcp.md)
 
 ## Devices and hosts
 
