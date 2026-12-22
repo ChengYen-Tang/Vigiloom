@@ -9,8 +9,8 @@ This step only applies to [applications](application.md) using push health check
 The example shows a **Disabled** target. Open **Edit health checks**, select **Enable health check**, and save. Confirm the target is enabled before sending reports.
 
 1. Copy the service ID from the application URL `/services/{serviceId}`. While signed in as an administrator, open `/api/v1/service-health/targets?serviceId={serviceId}` on the same Gateway in that browser. Replace the placeholder, including braces, with the actual ID.
-2. Find the enabled push target (`enabled=true`, `mode=1`) in the response. Use its `id` as `targetId`. If several targets match, check `instanceId`.
-3. Open **Edit health checks** for this application and select **Reporting key**. Generate the key, save it securely and configure the reporter to send it over HTTPS. Replacing a key invalidates the previous one for all reporters for this application. The example reports a healthy result.
+2. Find the enabled push target (`enabled=true`, `mode=1`) in the response. Use its `id` as `targetId`. Append `&page=2` to the URL to check the next page if needed. If several targets match, check `instanceId`.
+3. Open **Edit health checks** for this application and select **Reporting key**. Enter your administrator password, select **Generate key**, save the key shown once and configure the reporter to send it over HTTPS. Replacing a key invalidates the previous one for all reporters for this application. The example reports a healthy result.
 
 ```http
 POST /api/v1/health-reports/{targetId} HTTP/1.1
@@ -27,4 +27,4 @@ HTTP 204 means the platform accepted the report. Health status changes according
 
 ---
 
-[Configure the Collector and verify telemetry](telemetry.md) · [Manage personal access tokens](credentials.md)
+[Send OTLP and verify telemetry](telemetry.md) · [Manage personal access tokens](credentials.md)

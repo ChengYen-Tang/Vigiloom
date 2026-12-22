@@ -42,7 +42,7 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 | `/settings/stability` | [Retention](../src/Hosts/Vigiloom.Mcp/Tools/RetentionTools.cs) |
 | `/settings/telemetry-retention` | [Retention](../src/Hosts/Vigiloom.Mcp/Tools/RetentionTools.cs) |
 
-Account setup, sign-in, roles, credential administration, OTLP keys, channel secrets, enrollment secrets, and error pages have no tools. The client supplies authentication outside of model arguments. Administrative settings that use a secret preserve it.
+Manage the [Gateway OTLP source list](en/administrator/telemetry.md) in the web console. The health network tools control outbound HTTP probes. Account setup, sign-in, roles, credential administration, application reporting keys, channel secrets, enrollment secrets and error pages have no tools. The client supplies authentication outside of model arguments. Administrative settings that use a secret preserve it.
 
 ## Role and API map
 
@@ -50,7 +50,7 @@ Both roles can use the middle column. Administrators also have the right column.
 
 For example, call `list_groups` with `{"page":1}`. Then call `query_groups` with `{"get_group":{"id":"<group-id>"}}`. For a parameterless operation use an empty object, such as `{"list_schedules":{}}` in `read_schedules`. Each result retains the selected operation’s fields.
 
-After updating, refresh the client's tool list. To migrate an old call, find its name below and wrap its original arguments under that name if it now belongs to a group.
+For task examples, read the [built-in guides](../src/Hosts/Vigiloom.Mcp/Guides/) through `resources/list` and `resources/read`. Use `tools/list` to check the operations available to the connected PAT.
 
 | Family / API | Both roles | Administrator only |
 | --- | --- | --- |
@@ -89,5 +89,5 @@ After updating, refresh the client's tool list. To migrate an old call, find its
 
 - Identity assigns an MCP actor ID to each MCP-enabled PAT. API requests use the credential ID. Audit names resolve each to its owner, token name and transport. Existing audited commands take it from the authenticated request. Tools do not accept a replacement actor. Credential issuance and revocation remain in Identity.
 - Timeline access, host log reads, YARA evidence and CSV exports use the Operations audit flow. Each monitoring export records its kind, resource and time range. The scheduling dashboard records the credential, action, job identifier and result. Routine status reads keep the Web audit behavior.
-- [Gateway discovery and access tests](../tests/Vigiloom.Mcp.Tests/GatewayToolTests.cs) compare the full SDK inventory against the registered tool methods, enforce reader restrictions, and exercise file endpoints.
+- [Gateway discovery and access tests](../tests/Vigiloom.Mcp.Tests/GatewayToolTests.cs) compare the full SDK inventory against the registered tool methods, verify the server instructions and guide coverage for every operation, enforce reader restrictions and exercise file endpoints.
 - [SQL integration](../tests/Vigiloom.Web.Tests/McpIntegrationTests.cs) covers group writes and deletion, audit events, schedule actions, job status, credential expiry and revocation, and a paginated download. The scan and trace responses are fixtures. [Export tests](../tests/Vigiloom.Web.Tests/MonitoringExportTests.cs) exercise encoding, formula protection, retained Ping aggregates and ZIP.

@@ -16,6 +16,7 @@
 | `operations` | `Vigiloom.Operations` | 5058 | VigiloomOperations | `Operations` |
 | `host-monitoring` | `Vigiloom.HostMonitoring` | 5059 | VigiloomHost | `HostMonitoring` |
 | `security` | `Vigiloom.Security` | 5060 | VigiloomSecurity | `Security` |
+| `mcp` | `Vigiloom.Mcp` | 5061 | — | — |
 | `web` | `Vigiloom.Web` | 5043 | Vigiloom | `Vigiloom` |
 | `gateway` | `Vigiloom.Gateway` | 5044、7043 | — | — |
 

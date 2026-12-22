@@ -16,13 +16,11 @@ Before moving the deployment directory, note the project name in `docker compose
 
 On Docker Desktop for Windows, keep the named volumes. Mounting a Windows folder directly as the SQL Server data directory can prevent SQL Server from starting.
 
-## What should I check before upgrading an older preview?
+## Update the deployment
 
-- **Data location.** Stop the deployment and make a backup. If the old version used `data` or `VIGILOOM_DATA_PATH`, migrate the contents of `sqlserver`, `postgres`, `keys`, and `packages` to `sql-data`, `postgres-data`, `keys`, and `packages`, respectively. Preserve file permissions. You can reuse existing named volumes. The upgrade does not move these files automatically.
-- **Database version.** After upgrading SQL Server to 2025, you cannot switch the upgraded databases directly back to 2022. Verify that you can restore the earlier backup before upgrading.
-- **Credentials.** Keep the original `VIGILOOM_SQL_PASSWORD`, `VIGILOOM_TEMPORAL_PASSWORD`, `VIGILOOM_RABBITMQ_USER`, and `VIGILOOM_RABBITMQ_PASSWORD`. To rotate credentials, change them in the corresponding database or RabbitMQ first, then update the deployment configuration.
-- **Multiple Observability instances.** When upgrading to a release with compressed metric aggregates for the first time, stop all instances, migrate the database, then start all instances on the new version. Before downgrading, stop all instances and run the corresponding downgrade migration to restore the compressed aggregates before starting the older version.
+1. Back up the eight SQL databases, other persistent data, keys and configuration. Check that you can restore them. Preserve the Compose project name, volumes, database passwords and RabbitMQ credentials.
+2. Get the [Compose file and startup script](docker.md) for the same Server tag. Reapply your port, network and certificate settings. Keep the setup key removed. Update `VIGILOOM_IMAGE_TAG` in the existing `.env` without regenerating passwords.
+3. Check `docker compose config --images`, then run `docker compose pull`. Schedule downtime, stop all writers and replicas, then run `docker compose up -d --no-build` with the same project name.
+4. Verify the Migrator result in the [startup checks](start.md). Inspect instances, dependencies and timestamps in [Self](../administrator/self.md). Reconnect [MCP clients](../administrator/mcp.md) to refresh tools and guides.
 
----
-
-[Start containers and check service health](start.md)
+For standalone packages, stop writers and run the matching [Migrator](databases.md) once with `fresh-install`. It applies pending migrations across the eight databases. [Start services](services.md) after it succeeds.

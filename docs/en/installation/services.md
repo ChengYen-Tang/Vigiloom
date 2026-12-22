@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/services.md)
 
-Set the following variables in each process's environment. Use `x-platform-env` and each service's `environment` section in the [release configuration](https://github.com/ChengYen-Tang/Vigiloom/blob/server-v0.1.0-preview.3/compose.yaml) as a reference. Standalone executables do not automatically load Compose's `.env` file.
+Set the following variables in each process's environment. Use `x-platform-env` and each service's `environment` section in the [release configuration](../../../compose.yaml) as a reference. Standalone executables do not automatically load Compose's `.env` file.
 
 | Setting | Single-host example |
 | --- | --- |
@@ -18,9 +18,9 @@ Check the service addresses and ports in the Gateway's `appsettings.json`. Set `
 
 For the HTTPS endpoint used in this guide, set `ASPNETCORE_URLS=http://127.0.0.1:5044` and `Vigiloom__Gateway__AutoCertificate=true` on the Gateway. Set `Vigiloom__Gateway__CertificatePath` to a persistent PFX file path and `Vigiloom__Gateway__CertificatePassword` to the certificate password.
 
-Start the seven backend services first, then Web and Gateway. Use each service's extracted directory as its working directory. For example, run `./Vigiloom.Web` on Linux or `.\Vigiloom.Web.exe` on Windows from the Web directory. Keep each process running.
+Start Identity, Resources, Network, HostMonitoring, Observability, Operations and Security. Then start Web, [MCP](mcp.md) and Gateway. Use each service's extracted directory as its working directory. For example, run `./Vigiloom.Web` on Linux or `.\Vigiloom.Web.exe` on Windows from the Web directory. Keep each process running.
 
-On the deployment host, open the [Gateway readiness check](http://127.0.0.1:5044/health/ready). A response of `Healthy` confirms that the Gateway is responding. Open [initial setup](https://localhost:7043/account/setup) to create the administrator and check the other services.
+On the deployment host, open the [Gateway readiness check](http://127.0.0.1:5044/health/ready). A response of `Healthy` confirms that Gateway can reach the Web liveness endpoint. Open [initial setup](https://localhost:7043/account/setup) to create the administrator, then check the other services and dependencies in [Self](../administrator/self.md).
 
 ---
 

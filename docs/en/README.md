@@ -11,3 +11,5 @@ Deploy with [Docker Compose](installation/docker.md) or [Windows and Linux servi
 [Create a group](administrator/groups.md), then [add a Ping device](administrator/ping.md), [install a host Agent](administrator/agent.md), or [add an application](administrator/application.md).
 
 To investigate an issue, start with the [event timeline](administrator/events.md), [host performance and logs](administrator/hosts.md), or [vulnerabilities and fixes](administrator/security.md).
+
+[Check Self and its dependencies](administrator/self.md) to investigate the platform itself. For automation, [create a PAT](administrator/credentials.md) and [connect an MCP client](administrator/mcp.md).

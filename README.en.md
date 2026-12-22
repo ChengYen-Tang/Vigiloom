@@ -19,7 +19,7 @@ Vigiloom is an open-source, self-hosted platform for **network monitoring, host 
 | Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, processes, system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
 | Websites, APIs, and background services | [Configure health checks and OpenTelemetry](docs/en/administrator/application.md) | Availability, request volume, error rate, P95 latency, logs, and traces |
 
-Devices and applications can belong to multiple groups. Each application has its own identity and can span multiple hosts. Select the **Self** group to check the health of Vigiloom's own services.
+Devices and applications can belong to multiple groups. Each application has its own identity and can span multiple hosts. Select the **Self** group to [check Vigiloom instances and their dependencies](docs/en/administrator/self.md).
 
 ## Which hosts should you patch first?
 
@@ -44,14 +44,15 @@ You can also use the console for routine operations.
 
 - **File security.** Check file integrity or [scan selected files with YARA rules](docs/en/administrator/yara.md).
 - **Notifications.** [Set up LINE notifications](docs/en/administrator/notifications.md) to group incidents that occur close together into a single message.
-- **Access and sharing.** [Manage accounts and public visibility](docs/en/administrator/accounts.md) or [issue API credentials](docs/en/administrator/credentials.md). Signed-out visitors use the same interface and see only public resources and their statistics.
+- **Access and sharing.** [Manage accounts and public visibility](docs/en/administrator/accounts.md). Visitors see only public resources and their statistics.
+- **AI and automation.** Use a [personal access token](docs/en/administrator/credentials.md) for the API or an [MCP client](docs/en/administrator/mcp.md) to check health, investigate logs or export reports.
 
 ## Quick start
 
 Use **Docker Compose** to try the full platform on one host. You'll need a host that can run Linux x64 containers, Bash, curl, and OpenSSL. No .NET SDK is required.
 
 1. Follow the [deployment guide](docs/en/installation/docker.md) to download `compose.yaml` and `packaging/server/compose-instance.sh` from the same release. [Generate the initial `.env` file](docs/en/installation/docker.md#credentials).
-2. For [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3), check that `VIGILOOM_IMAGE_TAG=0.1.0-preview.3`. The `latest` tag tracks stable releases only. Run these commands in the directory containing `compose.yaml`.
+2. Check that `VIGILOOM_IMAGE_TAG` matches your Server version. Run the following commands in the directory containing `compose.yaml`.
 
    ```bash
    docker compose pull

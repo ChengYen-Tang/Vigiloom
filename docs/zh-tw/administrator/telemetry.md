@@ -1,4 +1,4 @@
-# 設定 Collector 並驗證遙測
+# 傳送 OTLP 並驗證遙測
 
 [文件首頁](../README.md) › [管理員操作手冊](README.md) · [English](../../en/administrator/telemetry.md)
 
@@ -6,10 +6,12 @@
 
 ```dotenv
 OTEL_SERVICE_NAME=orders-api
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.instance.id=orders-01
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp
 ```
+
+每個實例請換成自己的 `service.instance.id`，例如第二個實例使用 `orders-02`。確認應用已啟用所需的 OpenTelemetry 匯出器。
 
 SDK 會接上 `/v1/metrics`、`/v1/logs` 或 `/v1/traces`。平台不要求 OTLP 權杖。服務名稱等欄位只能比對應用身分，無法驗證傳送者，請限制只有可信任的來源能連到這些路徑。
 
@@ -31,6 +33,8 @@ SDK 會接上 `/v1/metrics`、`/v1/logs` 或 `/v1/traces`。平台不要求 OTLP
 請使用 Gateway 看到的來源位址。若經過 NAT 或 Collector，通常是出口 IP。若 Gateway 前還有反向代理，僅將會正確覆寫或附加來源位址的代理 IP 設為 Gateway 的 `Vigiloom:Gateway:TrustedProxies`，系統只取一層轉送。請勿直接對外開放 Observability。
 
 每個 Gateway 快取設定最多 5 秒。外部 OTLP 寫入遭拒時回傳 403，無法取得有效設定時回傳 503。這不影響 Self 內部遙測，也不改變應用加入、主動健康回報或 HTTP 健康檢查的規則。
+
+若要確認錯誤日誌是否入庫，請看[追查應用錯誤與例外](evidence.md)。
 
 ---
 

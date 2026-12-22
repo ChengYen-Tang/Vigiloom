@@ -2,9 +2,7 @@
 
 [Documentation](../README.md) · [繁體中文](../../zh-tw/installation/README.md)
 
-This guide walks you through a fresh installation of Server `0.1.0-preview.3`. For another release, change the Git tag, image tags, and file names together. Both methods use prebuilt services and require no .NET SDK. If you already have an account, see the [administrator guide](../administrator/README.md).
-
-[Deploy the MCP service](mcp.md)
+Choose a **Server** release with a `vigiloom-mcp-` asset on [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases). Use the part of the tag after `server-v`, including any prerelease suffix, for all services, images and configuration files. The host Agent has its own releases. Neither installation method requires the .NET SDK.
 
 | Deployment | Method | Prerequisites |
 | --- | --- | --- |
@@ -23,6 +21,10 @@ This guide walks you through a fresh installation of Server `0.1.0-preview.3`. F
 2. [Prepare infrastructure and initialize the databases](databases.md)
 3. [Configure and start the services](services.md)
 4. [Create the first administrator](setup.md)
+
+## After setup
+
+[Check MCP connectivity and access](mcp.md) · [Check Self and its dependencies](../administrator/self.md)
 
 ## Existing deployments
 

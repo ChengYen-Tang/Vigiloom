@@ -11,4 +11,6 @@
 
 ---
 
-[Set up LINE notifications](notifications.md) · [Inspect host performance and logs](hosts.md) · [Configure the Collector and verify telemetry](telemetry.md)
+[Check Self instances and dependencies](self.md) · [Investigate application errors and exceptions](evidence.md)
+
+[Set up LINE notifications](notifications.md) · [Inspect host performance and logs](hosts.md) · [Send OTLP and verify telemetry](telemetry.md)

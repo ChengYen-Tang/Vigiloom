@@ -15,9 +15,13 @@ Vigiloom supplies brief instructions and a guide index during MCP initialization
 
 The ten English guides cover monitoring, investigation, network, host, Agent, observability, security, reporting, management and operations. Both roles can read them. Administrator actions still require the corresponding PAT permission. Some clients do not automatically read resources or pass instructions to the model. Reconnect after a server upgrade to refresh the instructions and tools. The [guide files](../../../src/Hosts/Vigiloom.Mcp/Guides/) are also available in the repository.
 
+## Try a read-only check
+
+Ask the assistant to “Check the Self group only. Report healthy and affected service counts, the observation time and instances needing attention. Make no changes.” Compare the result with [Self](self.md) in **Overview**. Calling `get_workspace` without `groupId` excludes Self. Use `list_groups` to find the group with `isSelf=true` and pass its ID.
+
 ## Use grouped tools
 
-Refresh the client's tool list after upgrading. Choose one operation per call and put its arguments under the operation name. Use `{}` for an operation without arguments. Check the [tool map](../../mcp-coverage.md#role-and-api-map) to update existing calls.
+Pass arguments directly to standalone tools. For grouped tools, choose one operation and place its arguments under its name. Use `{}` for an operation without arguments. See the [tool map](../../mcp-coverage.md#role-and-api-map) for operations and permissions.
 
 | Task | Tool | Arguments |
 | --- | --- | --- |
@@ -38,10 +42,12 @@ POST only the returned JSON `body` to the returned `path` on the same Gateway wi
 
 | Kind | Scope |
 | --- | --- |
-| HostLogs, HostMetrics | Device ID. Metrics cover up to 24 hours. |
+| HostLogs, HostMetrics | Device ID. Host metrics are limited to the last 24 hours. |
 | Ping | Device ID, location, UTC five-minute boundaries, up to seven days. Filter by target or adapter. Select either Sample or Bucket rows to avoid counting the same period twice. |
 | ServiceLogs, Traces, Incidents | Application ID. Narrow the interval if the evidence query reaches its limit. |
 
 Other intervals cover up to 31 days. For installer downloads and offline KEV uploads, use the returned method and path with the client's existing MCP authentication. These transfers require Administrator.
 
-Revoke a credential on the same API tab. New calls and pending download tickets are denied immediately. HTTP 401 indicates missing, invalid, expired or revoked authentication. A tool missing from discovery may require Administrator.
+## Revocation and troubleshooting
+
+Revoke the PAT under [Personal access tokens](credentials.md) in the username menu. This blocks new calls and unused download tickets. For HTTP 401, check the token, its lifetime and whether it allows MCP. If a tool is missing, check permissions and reconnect.

@@ -1,4 +1,4 @@
-# Configure the Collector and verify telemetry
+# Send OTLP and verify telemetry
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/telemetry.md)
 
@@ -6,10 +6,12 @@
 
 ```dotenv
 OTEL_SERVICE_NAME=orders-api
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.instance.id=orders-01
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp
 ```
+
+Give each replica its own `service.instance.id`, such as `orders-02` for a second instance. Enable the OpenTelemetry exporters for the signals you need.
 
 The SDK appends `/v1/metrics`, `/v1/logs` or `/v1/traces`. No Vigiloom token is required. Limit access to trusted senders. Matching a registered identity does not authenticate the sender.
 
@@ -31,6 +33,8 @@ In **Platform settings → Observability and retention → OTLP reception**, sel
 Use the address seen by the Gateway, usually the outbound IP of the NAT or Collector. If a reverse proxy sits in front of the Gateway, set the Gateway's `Vigiloom:Gateway:TrustedProxies` only to proxies that overwrite or append the client address correctly. The Gateway trusts one hop. Keep Observability off the public network.
 
 Each Gateway caches the policy for up to five seconds. External OTLP requests receive 403 for a denied source or 503 if a valid policy is unavailable. Internal Self telemetry, application registration, push health reports and outbound HTTP checks are unaffected.
+
+To confirm that errors were stored, see [Investigate application errors and exceptions](evidence.md).
 
 ---
 

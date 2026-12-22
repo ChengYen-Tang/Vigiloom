@@ -2,9 +2,9 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/packages.md)
 
-Open **Assets** on the [Server release page](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3). Use all ten packages for the same release and operating system, along with their `.sha256` files. Extract each service into its own directory and keep its dependencies together. The `vigiloom-deployment-…` archive contains deployment examples. Each service executable ships in its own archive.
+Open **Assets** on the [Server release page](https://github.com/ChengYen-Tang/Vigiloom/releases). Use all eleven packages for the same release and operating system, along with their `.sha256` files. Extract each service into its own directory and keep its dependencies together. The `vigiloom-deployment-…` archive contains deployment examples. Each service executable ships in its own archive.
 
-Start in an empty directory and run the commands for your operating system. They download all ten packages and their checksum files, verify each SHA-256 checksum, and extract the packages. If you downloaded the files manually, skip the two download commands inside the loop.
+Start in an empty directory and run the commands for your operating system. They download all eleven packages and their checksum files, verify each SHA-256 checksum, and extract the packages. If you downloaded the files manually, skip the two download commands inside the loop.
 
 ## Linux x64
 
@@ -13,9 +13,10 @@ Use Bash, curl, sha256sum, and tar.
 ```bash
 (
   set -e
-  version=0.1.0-preview.3
+  read -r -p "Server version (without server-v): " version
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
   base="https://github.com/ChengYen-Tang/Vigiloom/releases/download/server-v$version"
-  for service in migrator identity resources network observability operations host-monitoring security web gateway; do
+  for service in migrator identity resources network observability operations host-monitoring security web mcp gateway; do
     file="vigiloom-$service-$version-linux-x64.tar.gz"
     curl -fsSLO "$base/$file"
     curl -fsSLO "$base/$file.sha256"
@@ -34,9 +35,10 @@ Use PowerShell.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$version = '0.1.0-preview.3'
+$version = Read-Host 'Server version (without server-v)'
+if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid Server version' }
 $base = "https://github.com/ChengYen-Tang/Vigiloom/releases/download/server-v$version"
-$services = 'migrator','identity','resources','network','observability','operations','host-monitoring','security','web','gateway'
+$services = 'migrator','identity','resources','network','observability','operations','host-monitoring','security','web','mcp','gateway'
 foreach ($service in $services) {
     $file = "vigiloom-$service-$version-win-x64.zip"
     Invoke-WebRequest "$base/$file" -OutFile $file
@@ -47,7 +49,7 @@ foreach ($service in $services) {
 }
 ```
 
-Windows executable names end in `.exe`. The packages include the .NET runtime and use ReadyToRun (R2R) precompilation starting with `0.1.0-preview.3`. The `web` package includes `Web.Client`. Docker images use a separate build process.
+Windows executable names end in `.exe`. The packages include the .NET runtime and use ReadyToRun (R2R) precompilation. The `web` package includes `Web.Client`. Docker images use service assemblies without R2R.
 
 ---
 

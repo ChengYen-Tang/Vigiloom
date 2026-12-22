@@ -19,6 +19,15 @@ This example uses an Orders API. A health check tells you whether the applicatio
 
 Selecting **Add** authorizes collection. Data sent before registration is discarded. Use a unique combination of service name, environment and namespace. Multiple instances of one application should share those values and use distinct `service.instance.id` values.
 
+![Registering Orders API with a service name, deployment environment and health URL](../images/add-application.jpg)
+
+## Check both connection directions
+
+- **Application to platform.** Send [OTLP](telemetry.md) from the application or Collector to the Gateway. For push health checks, send the results separately with the application's reporting key.
+- **Platform to application.** For an HTTP check, confirm that Observability resolves the hostname to an IP in an allowed destination network. Replace the sample URL with the actual endpoint. It can differ from the NAT address seen by the Gateway.
+
+As an administrator, open `/api/v1/service-health/networks` on the Gateway in your signed-in browser to review permitted HTTP destinations. Alternatively, call [MCP](mcp.md) tool `read_health_checks` with `{"get_health_networks":{}}`. To change the list, read the current version and networks first. Use `update_health_networks` under `configure_health_checks` to add the target IP or CIDR while preserving required entries. Gateway OTLP source filtering is independent of this policy.
+
 ---
 
-[Configure the Collector and verify telemetry](telemetry.md) · [Configure application health reports](push-health.md)
+[Send OTLP and verify telemetry](telemetry.md) · [Configure application health reports](push-health.md)

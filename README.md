@@ -19,7 +19,7 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 | Windows 或 Linux 主機 | [安裝 Agent](docs/zh-tw/administrator/agent.md) | CPU、記憶體、磁碟、程序、系統服務、日誌、軟體盤點與[漏洞評估](docs/zh-tw/administrator/security.md) |
 | 網站、API 與背景服務 | [設定健康檢查與 OpenTelemetry](docs/zh-tw/administrator/application.md) | 服務可用性、請求量、錯誤率、P95 延遲、日誌與追蹤 |
 
-設備和應用服務都可以加入多個群組。應用服務有獨立身分，不必綁定某台主機。選擇 **Self** 群組，還能查看 Vigiloom 自身各服務的健康狀態。
+設備和應用服務都可以加入多個群組。應用服務有獨立身分，不必綁定某台主機。選擇 **Self** 群組，還能[檢查 Vigiloom 各服務實例與依賴項目](docs/zh-tw/administrator/self.md)。
 
 ## 漏洞盤點：哪些主機需要優先修補？
 
@@ -44,14 +44,15 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 
 - **檔案安全**　檢查檔案完整性，或用 [YARA 規則掃描指定檔案](docs/zh-tw/administrator/yara.md)。
 - **告警通知**　[設定 LINE 通知](docs/zh-tw/administrator/notifications.md)，把短時間內接連發生的異常彙整成一則訊息。
-- **存取與分享**　[管理帳號與公開範圍](docs/zh-tw/administrator/accounts.md)，或[發行 API 憑證](docs/zh-tw/administrator/credentials.md)。未登入的訪客使用相同介面，只能看到公開項目與相應統計。
+- **存取與分享**　[設定帳號與公開範圍](docs/zh-tw/administrator/accounts.md)。訪客只能看到公開項目和相應統計。
+- **AI 與自動化**　用[個人存取權杖](docs/zh-tw/administrator/credentials.md)授權 API 或 [MCP 用戶端](docs/zh-tw/administrator/mcp.md)，讓 AI 助理查詢監控狀態、分析日誌或匯出報表。
 
 ## 快速開始
 
 在一台主機上試用，建議使用 **Docker Compose**。準備可執行 Linux x64 容器的環境、Bash、curl 與 OpenSSL，無須安裝 .NET SDK。
 
 1. 依[部署手冊](docs/zh-tw/installation/docker.md)下載同一版本的 `compose.yaml` 和 `packaging/server/compose-instance.sh`，再[產生首次安裝用的 `.env`](docs/zh-tw/installation/docker.md#credentials)。
-2. 在 `compose.yaml` 所在目錄執行下列指令。使用 [Server 0.1.0-preview.3](https://github.com/ChengYen-Tang/Vigiloom/releases/tag/server-v0.1.0-preview.3) 時，確認 `VIGILOOM_IMAGE_TAG=0.1.0-preview.3`。`latest` 只跟隨穩定版。
+2. 確認 `VIGILOOM_IMAGE_TAG` 與選用的 Server 版本相同。在 `compose.yaml` 所在目錄執行下列指令。
 
    ```bash
    docker compose pull

@@ -6,6 +6,8 @@ Ask IT for your Vigiloom URL. If the first administrator account hasn't been cre
 
 In **Overview**, choose a group and time range at the top right. **All groups (excluding Self)** shows the resources you monitor. Select **Self** to check Vigiloom's own services.
 
+[Check Self instances and dependencies](self.md) · [Investigate application errors](evidence.md)
+
 ![Overview with the group and time filters above the device, service, Agent, and security event cards](../images/monitoring-overview.jpg)
 
 The first three cards compare reachable devices, healthy services, and online Agents with their respective totals. In this example, **Healthy services** shows **0 / 2** because both services are stopped or disabled. Select the card to see which services are affected. **Security events** counts events during the selected period.

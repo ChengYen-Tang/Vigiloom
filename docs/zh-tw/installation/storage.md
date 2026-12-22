@@ -16,13 +16,11 @@
 
 在 Windows Docker Desktop 上請沿用具名磁碟區。直接把 Windows 資料夾掛到 SQL Server 的資料目錄可能導致啟動失敗。
 
-## 從舊版預覽環境升級前要檢查什麼？
+## 更新整套服務
 
-- **資料位置**　先停機並備份。若舊版使用 `data` 或 `VIGILOOM_DATA_PATH`，新版不會自動搬移。將 `sqlserver`、`postgres`、`keys`、`packages` 的內容分別移到對應的 `sql-data`、`postgres-data`、`keys`、`packages` 磁碟區，保留檔案權限。已使用具名磁碟區的項目可沿用。
-- **資料庫版本**　SQL Server 升至 2025 後不能直接換回 2022。升級前請先確認能還原先前的備份。
-- **既有密碼**　沿用初始化時的 `VIGILOOM_SQL_PASSWORD`、`VIGILOOM_TEMPORAL_PASSWORD`、`VIGILOOM_RABBITMQ_USER` 和 `VIGILOOM_RABBITMQ_PASSWORD`。若需輪替，先在對應的資料庫或 RabbitMQ 更新帳密，再同步修改部署設定。
-- **多個 Observability 實例**　首次升級至支援指標彙總壓縮的版本時，先停止全部實例，完成資料庫升級後再一起啟動新版。降版前也要先全部停止，透過對應的降版移轉還原已壓縮的彙總，再啟動舊版。
+1. 先備份八個 SQL 資料庫、其他持久資料、金鑰和部署設定，確認可還原。保留 Compose 專案名稱、磁碟區，以及資料庫與 RabbitMQ 的帳密。
+2. 從同一個 Server 標籤取得 [Compose 與啟動腳本](docker.md)，合併自己的連接埠、網段和憑證設定。保留首次設定密鑰已移除的狀態。只更新 `.env` 的 `VIGILOOM_IMAGE_TAG`，不要重新產生密碼。
+3. 先執行 `docker compose config --images` 核對版本，再執行 `docker compose pull`。安排停機，停止所有寫入服務和副本，再以相同專案名稱執行 `docker compose up -d --no-build`。
+4. 依[啟動檢查](start.md)核對 Migrator 結果，再到 [Self](../administrator/self.md) 確認實例、依賴和檢查時間。讓 [MCP 用戶端](../administrator/mcp.md)重新連線，取得目前的工具清單和操作指南。
 
----
-
-[啟動容器與檢查服務](start.md)
+若手動部署服務包，停止寫入後用同版 [Migrator](databases.md) 執行一次 `fresh-install`，成功後再[啟動服務](services.md)。這個命令會依序套用八個資料庫尚未執行的移轉。

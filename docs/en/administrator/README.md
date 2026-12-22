@@ -7,6 +7,7 @@ If the platform has no administrator yet, [complete initial setup](../installati
 ## Getting started
 
 - [Sign in and read the overview](overview.md)
+- [Check Self instances and dependencies](self.md)
 - [Create a group and manage members](groups.md)
 - [Manage accounts and public access](accounts.md)
 - [Manage personal access tokens](credentials.md)
@@ -25,8 +26,9 @@ If the platform has no administrator yet, [complete initial setup](../installati
 ## Applications
 
 - [Add an application](application.md)
-- [Configure the Collector and verify telemetry](telemetry.md)
+- [Send OTLP and verify telemetry](telemetry.md)
 - [Configure application health reports](push-health.md)
+- [Investigate application errors and exceptions](evidence.md)
 
 ## Network and alerts
 

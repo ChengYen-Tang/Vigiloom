@@ -19,6 +19,15 @@
 
 按下 **加入** 就是允許收集。加入前送出的遙測不會補存。請確認服務名稱、部署環境與命名空間的組合可唯一識別這個應用。同一應用有多個實例時，三個欄位保持一致，各自填入不同的 `service.instance.id`。
 
+![加入訂單 API，填入服務名稱、部署環境和健康檢查網址](../images/add-application.jpg)
+
+## 檢查兩個方向的連線
+
+- **應用送往平台**　讓應用或 Collector 將 [OTLP](telemetry.md) 送到 Gateway。若選擇主動健康回報，另用該應用的金鑰傳送檢查結果。
+- **平台連到應用**　使用 HTTP 檢查時，請確認 Observability 能解析主機名稱，且解析出的 IP 位於允許的目標網段。圖中的網址是範例，請換成實際端點。NAT 出口 IP 和健康檢查位址可以不同。
+
+管理員可在已登入的瀏覽器開啟 Gateway 的 `/api/v1/service-health/networks` 查看 HTTP 檢查允許的目的地。也可以用 [MCP](mcp.md) 的 `read_health_checks` 傳入 `{"get_health_networks":{}}`。若需調整，先核對既有清單與版本，再使用 `configure_health_checks` 的 `update_health_networks` 保留仍需要的項目並加入目標 IP 或 CIDR。這項設定與 Gateway 的 OTLP 來源清單分開。
+
 ---
 
-[設定 Collector 並驗證遙測](telemetry.md) · [設定應用主動回報](push-health.md)
+[傳送 OTLP 並驗證遙測](telemetry.md) · [設定應用主動回報](push-health.md)

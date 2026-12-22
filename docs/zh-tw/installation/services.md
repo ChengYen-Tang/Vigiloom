@@ -2,7 +2,7 @@
 
 [文件首頁](../README.md) › [安裝與部署](README.md) · [English](../../en/installation/services.md)
 
-在各服務的執行環境設定下列變數。可參照[本版完整設定](https://github.com/ChengYen-Tang/Vigiloom/blob/server-v0.1.0-preview.3/compose.yaml) 的 `x-platform-env` 和各服務的 `environment`。直接執行程式時，Compose 的 `.env` 不會自動載入。
+在各服務的執行環境設定下列變數。可參照[本版完整設定](../../../compose.yaml) 的 `x-platform-env` 和各服務的 `environment`。直接執行程式時，Compose 的 `.env` 不會自動載入。
 
 | 設定 | 單機範例 |
 | --- | --- |
@@ -18,7 +18,7 @@ Gateway 的 `appsettings.json` 已列出各服務的本機路由。核對實際�
 
 若要沿用本手冊的 HTTPS 入口，Gateway 設定 `ASPNETCORE_URLS=http://127.0.0.1:5044`、`Vigiloom__Gateway__AutoCertificate=true`，並設定 `Vigiloom__Gateway__CertificatePath` 為可持久保存的 PFX 路徑，`Vigiloom__Gateway__CertificatePassword` 為憑證密碼。
 
-以各自解壓目錄為工作目錄，先啟動七個後端服務，再啟動 Web 和 Gateway。例如 Linux 在 Web 目錄執行 `./Vigiloom.Web`，Windows 執行 `.\Vigiloom.Web.exe`。讓每個程序持續執行，在部署主機上開啟 [Gateway 就緒檢查](http://127.0.0.1:5044/health/ready)。若看到 `Healthy`，代表 Gateway 能回應。再開啟 [Gateway 首次設定](https://localhost:7043/account/setup) 建立管理員並檢查其他服務。
+以各自解壓目錄為工作目錄，先啟動 Identity、Resources、Network、HostMonitoring、Observability、Operations 和 Security，再啟動 Web、[MCP](mcp.md) 和 Gateway。例如 Linux 在 Web 目錄執行 `./Vigiloom.Web`，Windows 執行 `.\Vigiloom.Web.exe`。讓每個程序持續執行，在部署主機上開啟 [Gateway 就緒檢查](http://127.0.0.1:5044/health/ready)。若看到 `Healthy`，代表 Gateway 可連到 Web 的存活檢查。開啟 [Gateway 首次設定](https://localhost:7043/account/setup) 建立管理員，再到 [Self](../administrator/self.md) 核對其他服務與依賴項目。
 
 ---
 

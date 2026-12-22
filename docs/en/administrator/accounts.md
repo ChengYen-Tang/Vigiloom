@@ -6,6 +6,8 @@
 
 Open **Platform settings → Users and roles → Add account**. Choose **Read only** for monitoring access or **Administrator** for platform management. After saving, send the one-time password setup code securely to the user. Ask them to select **Activate account or reset password with a code** on the sign-in page.
 
+Users can change their own passwords or [create personal access tokens](credentials.md) from the username menu in the upper right. Administrators manage other accounts under **Users and roles**.
+
 ![Add account form with the example username monitor-reader and the Read only role](../images/create-account.jpg)
 
 <a id="public-access"></a>

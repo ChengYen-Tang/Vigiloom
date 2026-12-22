@@ -2,9 +2,7 @@
 
 [文件首頁](../README.md) · [English](../../en/installation/README.md)
 
-本手冊以 Server `0.1.0-preview.3` 為例，適用於全新安裝。若選用其他版本，請一併替換範例中的標籤、映像版本與檔名。兩種方式都使用已編譯的服務，無須安裝 .NET SDK。已有平台帳號的使用者可直接看[管理員操作手冊](../administrator/README.md)。
-
-[部署 MCP 服務](mcp.md)
+從 [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases) 選擇含 `vigiloom-mcp-` 套件的 **Server** 發布。記下 `server-v` 後面的完整版本號（含預發版後綴），所有服務、映像與設定都使用同一版本。Agent 另外發布。兩種安裝方式都無須 .NET SDK。
 
 | 部署情境 | 選擇 | 需要準備 |
 | --- | --- | --- |
@@ -23,6 +21,10 @@
 2. [準備基礎服務與初始化資料庫](databases.md)
 3. [設定並啟動各服務](services.md)
 4. [建立第一位管理員](setup.md)
+
+## 安裝後檢查
+
+[確認 MCP 連線及授權](mcp.md) · [檢查 Self 服務與依賴項目](../administrator/self.md)
 
 ## 既有部署
 

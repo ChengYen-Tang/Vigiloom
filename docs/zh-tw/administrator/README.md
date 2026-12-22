@@ -7,6 +7,7 @@
 ## 開始使用
 
 - [登入與查看監控總覽](overview.md)
+- [檢查 Self 服務與依賴項目](self.md)
 - [建立群組與管理成員](groups.md)
 - [管理帳號與公開範圍](accounts.md)
 - [管理個人存取權杖](credentials.md)
@@ -25,8 +26,9 @@
 ## 應用服務
 
 - [加入應用服務](application.md)
-- [設定 Collector 並驗證遙測](telemetry.md)
+- [傳送 OTLP 並驗證遙測](telemetry.md)
 - [設定應用主動回報](push-health.md)
+- [追查應用錯誤與例外](evidence.md)
 
 ## 網路與告警
 
