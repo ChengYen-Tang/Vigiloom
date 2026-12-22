@@ -71,7 +71,6 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
             using WebApplicationFactory<Program> operationsHost = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 foreach ((string key, string? value) in broker.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
@@ -105,7 +104,7 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
             using WebApplicationFactory<SecurityHost::Program> securityHost = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.UseSetting("RabbitMQ:Enabled", "true");
                 foreach ((string key, string? value) in broker.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>

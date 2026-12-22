@@ -14,7 +14,7 @@ When users report a slowdown, identify the affected Vigiloom service and replica
 | Observation | First check |
 | --- | --- |
 | SQL Server or scheduling database | Can the affected service reach its own database or the shared scheduling database? |
-| RabbitMQ, Garnet or Temporal | Check connectivity to messaging, cache or workflow services respectively. |
+| RabbitMQ and Garnet | Check connectivity to the message broker and cache. |
 | Web check on Gateway | Can Gateway reach `/health/live` on Web? |
 | MCP connection failure | [Check MCP readiness and Identity](../installation/mcp.md), then verify that the PAT allows MCP. |
 

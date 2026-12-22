@@ -64,7 +64,7 @@ public sealed class TelemetryRetentionTests(TestContext context)
             Factory factory = new(options);
             await using (ServiceObservabilityDbContext db = factory.CreateDbContext()) await db.Database.MigrateAsync(token);
             await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
-            EventAuditWriter auditWriter = new(new OutboxWriter([new NoopTemporalOutboxHandler()]));
+            EventAuditWriter auditWriter = new(new OutboxWriter([new NoopEventOutboxHandler()]));
             TelemetryRetentionSettings settings = new(factory, auditWriter, new EphemeralDataProtectionProvider(), new EmptyApplicationLogCounter());
             Guid actor = Guid.CreateVersion7();
             Contracts.Services.TelemetryRetentionSnapshot original = await settings.GetAsync(token);

@@ -84,7 +84,6 @@ public sealed class CollectorInteropTests(TestContext context)
                     web.UseUrls("http://127.0.0.1:0");
                     web.UseSetting("ConnectionStrings:Operations", operationDb.ConnectionString);
                     web.UseSetting("Hangfire:Enabled", "false");
-                    web.UseSetting("Temporal:EnableOperationsWorker", "false");
                     web.ConfigureTestServices(RemoveWorkers);
                 });
                 operations.UseKestrel(0);
@@ -225,8 +224,7 @@ public sealed class CollectorInteropTests(TestContext context)
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? service in services.Where(x => x.ServiceType == typeof(IHostedService) &&
-            (x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" ||
-             x.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray()) services.Remove(service);
+            (x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker")).ToArray()) services.Remove(service);
     }
     private static int Port(string output) => int.Parse(output.Trim().Split(':')[^1], System.Globalization.CultureInfo.InvariantCulture);
     private static Task<string> DockerAsync(CancellationToken token, params string[] args) => DockerAsync(token, false, args);

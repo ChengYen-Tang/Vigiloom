@@ -51,7 +51,7 @@ public sealed class ResourcesRetentionIntegrationTests(TestContext context)
             }
             using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Resources"] = resourcesDb.ConnectionString }));
                 web.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);

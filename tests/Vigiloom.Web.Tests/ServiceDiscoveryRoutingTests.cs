@@ -78,7 +78,6 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
         using WebApplicationFactory<OperationsHost::Program> host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
         {
             web.UseSetting("Hangfire:Enabled", "false");
-            web.UseSetting("Temporal:EnableOperationsWorker", "false");
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Operations"] = "Server=localhost;Database=unused;Integrated Security=true;Encrypt=false",

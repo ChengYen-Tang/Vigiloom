@@ -15,7 +15,7 @@ namespace Vigiloom.Network.Tests;
 [TestClass]
 [TestCategory("Integration")]
 [TestCategory("Database")]
-public sealed class TemporalPingTransitionTests(TestContext context)
+public sealed class EventPingTransitionTests(TestContext context)
 {
     [TestMethod]
     public Task PersistsDeliveryWithTransactionAndPreservesPredecessor() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

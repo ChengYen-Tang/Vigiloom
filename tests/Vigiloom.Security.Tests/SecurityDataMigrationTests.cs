@@ -35,8 +35,7 @@ public sealed class SecurityDataMigrationTests(TestContext context)
                         byte[] hash = new byte[32]; DateTimeOffset now = DateTimeOffset.UtcNow;
                         foreach (Guid id in new[] { securityId, otherId })
                             await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, CompletedAt) VALUES ({id}, {hash}, {now})", ct);
-                        TemporalWorkRequest work = new("security", new ServiceWork(HostLogDispatch.CombinedMessageType, "{}"));
-                        string payload = JsonSerializer.Serialize(work);
+                        string payload = JsonSerializer.Serialize(new { TaskQueue = "security", Work = new ServiceWork(HostLogDispatch.CombinedMessageType, "{}") });
                         await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({securityId}, N'temporal.service-work', {payload}, {now}, {now}, 2, 0)", ct);
                         await SecurityDataMigration.CopyAsync(source.ConnectionString, dedicated.ConnectionString, true, ct);
                         await using SecurityAnalysisDbContext copy = new(SecurityOptions(dedicated.ConnectionString));

@@ -93,7 +93,6 @@ internal sealed class DistributedAgentSite : IDisposable
                 web.UseSetting("ConnectionStrings:Operations", operationsConnection);
                 web.UseSetting("Services:Resources:Url", resources.BaseAddress!.ToString());
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureTestServices(RemoveWorkers);
             });
             site.owned.Add(site.Operations);
@@ -108,7 +107,7 @@ internal sealed class DistributedAgentSite : IDisposable
                 web.UseSetting("Services:Resources:Url", resources.BaseAddress!.ToString());
                 web.UseSetting("Services:Operations:Url", operations.BaseAddress!.ToString());
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
             });
             site.owned.Add(site.Host);
             site.Host.UseKestrel(0);
@@ -152,8 +151,7 @@ internal sealed class DistributedAgentSite : IDisposable
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" ||
-             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray())
+            (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker")).ToArray())
             services.Remove(descriptor);
     }
 

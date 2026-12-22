@@ -86,11 +86,8 @@ Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infras
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<DeviceChangeHandler>(builder.Services,
     Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "network"));
-builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233", builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Network")
     ?? throw new InvalidOperationException("ConnectionStrings:Network is required.")));
-if (builder.Configuration.GetValue("Temporal:EnableNetworkWorker", true))
-    builder.Services.AddVigiloomTemporalWorker<DeviceChangeHandler>(builder.Configuration["Work:NetworkQueue"] ?? "vigiloom.network.resources");
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<IPingTransitionSink, EventPingTransitionSink>();
 builder.Services.AddScoped<PingSettings>();

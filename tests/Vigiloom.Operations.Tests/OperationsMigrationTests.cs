@@ -130,9 +130,10 @@ public sealed class OperationsMigrationTests(TestContext context)
             Guid sigmaWork = Guid.CreateVersion7(); Guid iocWork = Guid.CreateVersion7(); Guid finishedWork = Guid.CreateVersion7();
             Guid eventMessage = Guid.CreateVersion7();
             string workPayload = JsonSerializer.Serialize(new HostLogDispatch(agentId, device.Id, 0, [eventMessage]));
+            string legacyPayload = JsonSerializer.Serialize(new { Work = new ServiceWork(HostLogDispatch.MessageType, workPayload, sigmaWork.ToString("D")) });
             await using (SchedulingDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token))
             {
-                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, N'temporal.service-work', {legacyPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
                 await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET LeaseId = {Guid.CreateVersion7()}, LeaseUntil = {now.AddMinutes(1)} WHERE MessageId = {iocWork}", token);
             }
             Guid scopeId = Guid.CreateVersion7();
@@ -289,13 +290,13 @@ public sealed class OperationsMigrationTests(TestContext context)
                 Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {delivery.Id} AND MessageType = 'line.push.v1'").SingleAsync(token));
                 Assert.AreEqual(3, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
                 string migrated = await db.Database.SqlQuery<string>($"SELECT Payload AS [Value] FROM scheduling.Outbox WHERE MessageId = {sigmaWork}").SingleAsync(token);
-                TemporalWorkRequest? request = JsonSerializer.Deserialize<TemporalWorkRequest>(migrated);
-                Assert.AreEqual("vigiloom.security.logs", request!.TaskQueue);
-                Assert.AreEqual(HostLogDispatch.MessageType, request.Work.Kind);
-                Assert.AreEqual(workPayload, request.Work.Payload);
-                Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {iocWork} AND MessageType = {TemporalOutboxHandler.Type} AND State = 0 AND LeaseId IS NULL").SingleAsync(token));
+                Vigiloom.Infrastructure.Messaging.ServiceEvent? request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(migrated);
+                Assert.AreEqual(sigmaWork, request!.Id);
+                Assert.AreEqual(HostLogDispatch.MessageType, request.Kind);
+                Assert.AreEqual(workPayload, request.Payload);
+                Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {iocWork} AND MessageType = {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type} AND State = 0 AND LeaseId IS NULL").SingleAsync(token));
                 Assert.AreEqual(0, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {finishedWork}").SingleAsync(token));
-                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {TemporalOutboxHandler.Type}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type}", token);
             }
             FakePush push = new();
             using HttpClient http = new(push);
@@ -304,7 +305,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Operations"] = target.ConnectionString,
-                    ["Temporal:Address"] = "127.0.0.1:1"
+
                 }));
                 web.ConfigureTestServices(services =>
                 {

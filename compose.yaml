@@ -13,7 +13,6 @@ x-platform-env: &platform-env
   Services__Operations__Url: http://vigiloom-operations:8080
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
-  Temporal__Address: temporal:7233
   ConnectionStrings__Garnet: garnet:6379
   RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
   RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
@@ -32,7 +31,6 @@ x-platform: &platform
     - keys:/data/keys
   depends_on:
     migrator: { condition: service_completed_successfully }
-    temporal: { condition: service_healthy }
 
 services:
   sqlserver:
@@ -74,20 +72,6 @@ services:
             GO"
         done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
 
-  postgres:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: temporal
-      POSTGRES_PASSWORD: ${VIGILOOM_TEMPORAL_PASSWORD:-P@ssw0rd}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U temporal"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   garnet:
     image: ghcr.io/microsoft/garnet:2.2.14
     restart: unless-stopped
@@ -109,23 +93,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-
-  temporal:
-    image: temporalio/auto-setup:1.28.1
-    restart: unless-stopped
-    environment:
-      DB: postgres12
-      DB_PORT: 5432
-      POSTGRES_SEEDS: postgres
-      POSTGRES_USER: temporal
-      POSTGRES_PWD: ${VIGILOOM_TEMPORAL_PASSWORD:-P@ssw0rd}
-    depends_on:
-      postgres: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
 
   migrator:
     image: kenneth850511/vigiloom-migrator:${VIGILOOM_IMAGE_TAG:-latest}
@@ -271,7 +238,6 @@ configs:
 volumes:
   sql-data:
   rabbitmq-data:
-  postgres-data:
   keys:
   packages:
 

@@ -36,7 +36,6 @@ public sealed class RemoteLineIntegrationTests(TestContext context)
             using WebApplicationFactory<OperationsHost::Program> host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.UseSetting("Temporal:EnableOperationsWorker", "false");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = database.ConnectionString }));
                 builder.ConfigureTestServices(services =>

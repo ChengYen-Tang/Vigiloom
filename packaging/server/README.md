@@ -8,7 +8,7 @@ WebAssembly.
 
 The separate `vigiloom-deployment-<version>.tar.gz`
 contains `compose.microservices.yaml` and deployment configuration. Compose
-starts the services, RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
+starts the services, RabbitMQ and Garnet. Garnet is an in-memory cache available
 to services at `garnet:6379` through `ConnectionStrings:Garnet`.
 SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
@@ -31,10 +31,10 @@ images using `VIGILOOM_IMAGE_TAG`. The release's `container.env.example`
 includes the corresponding version tag.
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, Temporal database password, and
+SQL connections, Gateway options, setup token, and
 `VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
 After initialization, change RabbitMQ credentials in the broker before updating `.env`.
-RabbitMQ delivers events. Temporal runs tracked jobs.
+RabbitMQ delivers events between services.
 Protect `.env`, certificates and the persistent data folder.
 Web and Resources share the Agent package directory. Services using Data
 Protection share the key ring and application name.

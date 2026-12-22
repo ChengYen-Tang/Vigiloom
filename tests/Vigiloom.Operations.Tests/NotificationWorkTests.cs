@@ -197,7 +197,7 @@ public sealed class NotificationWorkTests(TestContext context)
 
             OperationAudit audit = new(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
                 new GroupChanged(GroupAction.Created, 0, 0));
-            EventAuditWriter writer = new(new OutboxWriter([new TemporalType()]));
+            EventAuditWriter writer = new(new OutboxWriter([new EventType()]));
             await using (OperationsDbContext source = await factory.CreateDbContextAsync(token))
             {
                 await using IDbContextTransaction transaction = await source.Database.BeginTransactionAsync(token);
@@ -232,7 +232,7 @@ public sealed class NotificationWorkTests(TestContext context)
             Assert.AreEqual(audit.ActorId, auditPage.Items.Single().ActorId);
         }, context.CancellationToken);
 
-    private sealed class TemporalType : IOutboxHandler
+    private sealed class EventType : IOutboxHandler
     {
         public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>

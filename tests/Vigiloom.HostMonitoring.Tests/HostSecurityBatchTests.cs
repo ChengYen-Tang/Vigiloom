@@ -145,7 +145,7 @@ public sealed class HostSecurityBatchTests(TestContext context)
             DateTimeOffset old = nowUtc.AddDays(-40);
             await check.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET State = 2, CompletedAt = {old}", token);
             Guid pendingId = Guid.CreateVersion7();
-            await check.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({pendingId}, N'temporal.service-work', N'{{}}', {old}, {old}, 0, 0)", token);
+            await check.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({pendingId}, N'rabbitmq.service-event', N'{{}}', {old}, {old}, 0, 0)", token);
             Assert.AreEqual(2, await new HostWorkRetention(factory, new RetentionDays()).RunAsync(token));
             Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE State = 0").SingleAsync(token));
             IMigrator migrator = check.GetService<IMigrator>();

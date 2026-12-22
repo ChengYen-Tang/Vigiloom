@@ -88,7 +88,7 @@ public sealed class AgentChannelTests
         WebApplicationFactory<HostMonitoring::Program> app = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
         {
             web.UseUrls("http://127.0.0.1:0");
-            web.UseSetting("Temporal:Enabled", "false");
+            web.UseSetting("RabbitMQ:Enabled", "false");
             web.UseSetting("Hangfire:Enabled", "false");
             web.UseSetting("ConnectionStrings:SignalR", redis);
             web.ConfigureServices(services => services.AddHttpClient("resources")
@@ -107,7 +107,7 @@ public sealed class AgentChannelTests
         using WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
         {
             web.UseUrls("http://127.0.0.1:0");
-            web.UseSetting("Temporal:Enabled", "false");
+            web.UseSetting("RabbitMQ:Enabled", "false");
             web.UseSetting("Hangfire:Enabled", "false");
             web.ConfigureServices(services => services.AddHttpClient("resources")
                 .ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(agent, Guid.CreateVersion7())));
@@ -186,7 +186,7 @@ public sealed class AgentChannelTests
         using WebApplicationFactory<HostMonitoring::Program> app = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
         {
             web.UseUrls("http://127.0.0.1:0");
-            web.UseSetting("Temporal:Enabled", "false");
+            web.UseSetting("RabbitMQ:Enabled", "false");
             web.UseSetting("Hangfire:Enabled", "false");
             web.ConfigureServices(services => services.AddHttpClient("resources")
                 .ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(agent, other)));

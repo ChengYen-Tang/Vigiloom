@@ -10,8 +10,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
-using Temporalio.Client;
-using Temporalio.Exceptions;
 using Google.Protobuf;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -44,7 +42,7 @@ using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using Vigiloom.Contracts.Resources;
@@ -82,13 +80,12 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (observabilityDb, middle) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, token) =>
         {
-            string taskQueue = "vigiloom-req48-test-" + Guid.CreateVersion7().ToString("N");
             using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseEnvironment("Production");
                 web.UseUrls("http://127.0.0.1:0");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Resources"] = resourcesDb.ConnectionString, ["Services:Observability:Url"] = "http://127.0.0.1:1", ["Work:ObservabilityQueue"] = taskQueue, ["Work:AuditQueue"] = taskQueue + "-audit" }));
+                { ["ConnectionStrings:Resources"] = resourcesDb.ConnectionString, ["Services:Observability:Url"] = "http://127.0.0.1:1" }));
                 web.ConfigureTestServices(services =>
                 {
                     TelemetryTestHost.RemoveWorkers(services);
@@ -116,7 +113,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 web.UseEnvironment("Production");
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
                 web.ConfigureTestServices(TelemetryTestHost.RemoveWorkers);
@@ -136,7 +132,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 web.UseUrls("http://127.0.0.1:0");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Observability"] = observabilityDb.ConnectionString, ["ConnectionStrings:Garnet"] = garnet,
-                    ["Services:Resources:Url"] = resourceAddress, ["Services:Operations:Url"] = operationsAddress, ["Work:OperationsQueue"] = taskQueue + "-operations", ["Work:AuditQueue"] = taskQueue + "-operations", ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
+                    ["Services:Resources:Url"] = resourceAddress, ["Services:Operations:Url"] = operationsAddress, ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
                 web.ConfigureTestServices(services =>
                 {
                     TelemetryTestHost.RemoveWorkers(services);
@@ -749,7 +745,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     await using SqlDataReader records = await command.ExecuteReaderAsync(token);
                     while (await records.ReadAsync(token))
                     {
-                        Infrastructure.Messaging.ServiceEvent item = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(records.GetString(0))!;
+                        ServiceEvent item = JsonSerializer.Deserialize<ServiceEvent>(records.GetString(0))!;
                         await handler.ExecuteAsync(new(item.Kind, item.Payload, item.Id.ToString("D")), token);
                     }
                 }
@@ -766,18 +762,18 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 await using SqlConnection connection = new(resourcesDb.ConnectionString);
                 await connection.OpenAsync(token);
                 await using SqlCommand command = connection.CreateCommand();
-                command.CommandText = "SELECT MessageId, Payload FROM scheduling.Outbox ORDER BY RowId";
-                ServiceWork? work = null;
+                command.CommandText = "SELECT Payload FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event' ORDER BY RowId";
+                ServiceEvent? work = null;
                 await using (SqlDataReader records = await command.ExecuteReaderAsync(token))
                     while (await records.ReadAsync(token))
                     {
-                        Infrastructure.Messaging.ServiceEvent candidate = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(records.GetString(1))!;
+                        ServiceEvent candidate = JsonSerializer.Deserialize<ServiceEvent>(records.GetString(0))!;
                         if (candidate.Kind == kind && candidate.Payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))
-                            work = new ServiceWork(candidate.Kind, candidate.Payload, candidate.Id.ToString("D"));
+                            work = candidate;
                     }
                 Assert.IsNotNull(work);
                 await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<IServiceWorkHandler>().ExecuteAsync(work, token);
+                await scope.ServiceProvider.GetRequiredService<IServiceEventHandler>().HandleAsync(work, token);
             }
             using HttpResponseMessage anonymous = await client.GetAsync($"/api/v1/service-health/{serviceId:D}/status", token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -841,7 +837,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
 
     private sealed class NoopOutboxHandler : IOutboxHandler
     {
-        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
+        public string MessageType => EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 

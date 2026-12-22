@@ -53,7 +53,6 @@
     <Project Path="tests/Vigiloom.Contracts.Tests/Vigiloom.Contracts.Tests.csproj" />
     <Project Path="tests/Vigiloom.Infrastructure.Tests/Vigiloom.Infrastructure.Tests.csproj" />
     <Project Path="tests/Vigiloom.Identity.Tests/Vigiloom.Identity.Tests.csproj" />
-    <Project Path="tests/Vigiloom.MessagingProbe/Vigiloom.MessagingProbe.csproj" />
     <Project Path="tests/Vigiloom.Network.Tests/Vigiloom.Network.Tests.csproj" />
     <Project Path="tests/Vigiloom.Resources.Tests/Vigiloom.Resources.Tests.csproj" />
     <Project Path="tests/Vigiloom.Observability.Tests/Vigiloom.Observability.Tests.csproj" />

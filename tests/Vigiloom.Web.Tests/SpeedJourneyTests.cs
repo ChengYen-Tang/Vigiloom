@@ -50,7 +50,6 @@ public sealed class SpeedJourneyTests
             builder.UseSetting("ConnectionStrings:Network", database.ConnectionString);
             builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.UseSetting("Temporal:EnableNetworkWorker", "false");
             builder.ConfigureTestServices(services =>
             {
                 foreach (ServiceDescriptor? item in services.Where(x => x.ServiceType == typeof(IHostedService) &&

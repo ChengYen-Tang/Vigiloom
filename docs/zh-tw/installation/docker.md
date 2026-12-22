@@ -4,7 +4,7 @@
 
 ## 下載對應版本的設定
 
-在部署主機開啟 Bash，從[發布頁](https://github.com/ChengYen-Tang/Vigiloom/releases)複製 Server 版本號，省略 `server-v`。以下兩段指令請在同一個終端機執行。根目錄的 [Compose](../../../compose.yaml) 包含 SQL Server 2025 Developer、PostgreSQL、Temporal、RabbitMQ、Garnet 和 Vigiloom 服務，適合隔離環境試用。
+在部署主機開啟 Bash，從[發布頁](https://github.com/ChengYen-Tang/Vigiloom/releases)複製 Server 版本號，省略 `server-v`。以下兩段指令請在同一個終端機執行。根目錄的 [Compose](../../../compose.yaml) 包含 SQL Server 2025 Developer、RabbitMQ、Garnet 和 Vigiloom 服務，適合隔離環境試用。
 
 ```bash
 read -r -p "Server version (without server-v): " version &&
@@ -35,14 +35,12 @@ mkdir vigiloom && cd vigiloom && (
   : "${version:?Set the Server version in this shell first}"
   test -f compose.yaml && test -f packaging/server/compose-instance.sh || exit 1
   sql=$(openssl rand -hex 20)
-  temporal=$(openssl rand -hex 24)
   rabbit=$(openssl rand -hex 24)
   setup=$(openssl rand -hex 32)
   tls=$(openssl rand -hex 24)
   cat > .env <<EOF
 VIGILOOM_IMAGE_TAG=$version
 VIGILOOM_SQL_PASSWORD=Aa1!$sql
-VIGILOOM_TEMPORAL_PASSWORD=$temporal
 VIGILOOM_RABBITMQ_PASSWORD=$rabbit
 VIGILOOM_SETUP_TOKEN=$setup
 VIGILOOM_HTTP_PORT=127.0.0.1:5044

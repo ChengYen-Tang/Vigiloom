@@ -120,7 +120,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             {
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString,

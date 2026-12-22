@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using RabbitMQ.Client;
 using StackExchange.Redis;
-using Temporalio.Client;
 using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Infrastructure.Telemetry;
@@ -47,15 +46,6 @@ public static class DependencyReadiness
         {
             await connection.GetDatabase().PingAsync().WaitAsync(cancellationToken);
             return HealthCheckResult.Healthy();
-        }
-    }
-
-    internal sealed class Workflow(ITemporalClient client) : IHealthCheck
-    {
-        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
-        {
-            bool serving = await client.Connection.CheckHealthAsync(options: new() { CancellationToken = cancellationToken });
-            return serving ? HealthCheckResult.Healthy() : HealthCheckResult.Degraded();
         }
     }
 }

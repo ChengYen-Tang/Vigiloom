@@ -77,7 +77,7 @@ public sealed class AgentRegistrationTests
                 builder.Services.AddModuleSqlServer<ResourcesDbContext>(database.ConnectionString, "resources");
                 builder.Services.AddSingleton(TimeProvider.System);
                 builder.Services.AddScoped<AgentRegistration>();
-                builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
+                builder.Services.AddScoped<IOutboxHandler, TestEventOutboxHandler>();
                 builder.Services.AddScoped<OutboxWriter>();
                 builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
                 builder.Services.AddScoped<ResourceWork>();

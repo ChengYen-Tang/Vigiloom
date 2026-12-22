@@ -4,7 +4,7 @@
 
 ## 準備服務和資料庫
 
-先備妥 SQL Server、使用 PostgreSQL 的 Temporal、RabbitMQ 和 Garnet。下表為單機範例，內部服務只監聽回送位址，使用者和 Agent 透過 Gateway 連線。
+先備妥 SQL Server、RabbitMQ 和 Garnet。下表為單機範例，內部服務只監聽回送位址，使用者和 Agent 透過 Gateway 連線。
 
 | 套件代號 | 執行檔 | 範例連接埠 | SQL 資料庫 | 服務的 `ConnectionStrings__` 後綴 |
 | --- | --- | --- | --- | --- |

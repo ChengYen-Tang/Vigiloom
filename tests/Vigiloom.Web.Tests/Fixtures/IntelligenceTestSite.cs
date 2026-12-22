@@ -23,7 +23,7 @@ internal static class IntelligenceTestSite
             using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ConnectionStrings:Security", securityDb.ConnectionString);
-                builder.UseSetting("Temporal:Enabled", "true");
+                builder.UseSetting("RabbitMQ:Enabled", "true");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
             });

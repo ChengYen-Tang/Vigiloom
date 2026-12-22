@@ -48,6 +48,7 @@ builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies()
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 EventTopology eventTopology = VigiloomEventTopology.Create(builder.Configuration);
 builder.Services.AddVigiloomEvents(eventTopology);
+builder.Services.AddScoped<EventAuditWriter>();
 builder.Services.AddScoped<InstanceDeploymentCleanup>();
 builder.Services.AddScoped<NetworkInventory>();
 builder.Services.AddHttpClient("network-inventory", client =>
@@ -57,8 +58,6 @@ builder.Services.AddHttpClient("network-inventory", client =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddVigiloomEventReceiver<ResourceEvents>(
     VigiloomEventTopology.For(eventTopology, builder.Configuration, VigiloomEventTopology.Resources));
-builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-    builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Resources")
     ?? throw new InvalidOperationException("ConnectionStrings:Resources is required.")));
 builder.Services.AddScoped<ResourceWork>();

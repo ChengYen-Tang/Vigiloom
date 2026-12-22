@@ -7,7 +7,7 @@
 | 磁碟區 | 保留內容 |
 | --- | --- |
 | `sql-data` | 平台帳號、設定、監控資料及排程 |
-| `postgres-data`、`rabbitmq-data` | Temporal 工作資料與 RabbitMQ 狀態 |
+| `rabbitmq-data` | RabbitMQ 狀態 |
 | `keys`、`packages` | 共用金鑰、Gateway 憑證及已下載的 Agent 套件 |
 
 更換部署目錄前，請記下 `docker compose ls` 顯示的專案名稱。若名稱改變，Compose 可能建立空白磁碟區，讓既有資料看似消失。

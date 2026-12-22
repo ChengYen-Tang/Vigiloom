@@ -7,7 +7,7 @@ Choose a **Server** release with a `vigiloom-mcp-` asset on [GitHub Releases](ht
 | Deployment | Method | Prerequisites |
 | --- | --- | --- |
 | Evaluate the full platform on one host | [Docker Hub](docker.md) | Linux x64 containers, Docker Compose, Bash, curl, and OpenSSL |
-| Manage service processes and databases individually | [GitHub Releases](packages.md) | A Windows or Linux x64 host, SQL Server, Temporal with PostgreSQL, RabbitMQ, and Garnet |
+| Manage service processes and databases individually | [GitHub Releases](packages.md) | A Windows or Linux x64 host, SQL Server, RabbitMQ, and Garnet |
 
 ## Docker Compose
 

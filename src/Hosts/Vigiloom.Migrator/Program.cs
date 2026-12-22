@@ -116,7 +116,7 @@ switch (service)
     case "operations":
         await MigrateAsync<OperationsDbContext>(target, "operations");
         await MigrateAsync<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs");
-        if (source is not null) await OperationsDataMigration.CopyAsync(source, target, securityLogQueue: Environment.GetEnvironmentVariable("Work__SecurityLogQueue") ?? "vigiloom.security.logs");
+        if (source is not null) await OperationsDataMigration.CopyAsync(source, target);
         await HostLogBackfill.RunAsync(Factory<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs"), CancellationToken.None);
         break;
     case "security":

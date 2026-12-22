@@ -57,7 +57,6 @@ public sealed class HistoryEndpointTests(TestContext context)
                 { ["ConnectionStrings:Operations"] = database.ConnectionString }));
                 web.ConfigureTestServices(s =>
                 {
-                    HostWorkers.RemoveTemporal(s);
                     foreach (string? name in new[] { "WorkDispatcher", "LineAggregationWorker" })
                     {
                         ServiceDescriptor? worker = s.SingleOrDefault(item => item.ImplementationType?.Name == name);

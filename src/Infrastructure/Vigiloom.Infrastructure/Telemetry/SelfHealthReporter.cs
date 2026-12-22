@@ -48,7 +48,6 @@ internal sealed class SelfHealthReporter(IHttpClientFactory clients, HealthCheck
                 "scheduling-database" => ServiceDependency.SchedulingDatabase,
                 "rabbitmq" => ServiceDependency.RabbitMQ,
                 "garnet" => ServiceDependency.Garnet,
-                "temporal" => ServiceDependency.Temporal,
                 "web" => ServiceDependency.Web,
                 _ => null
             };

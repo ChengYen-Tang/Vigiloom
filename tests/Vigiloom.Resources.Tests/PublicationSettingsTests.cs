@@ -197,7 +197,7 @@ public sealed class PublicationSettingsTests(TestContext context)
             HostApplicationBuilder builder = Host.CreateApplicationBuilder();
             builder.Services.AddModuleSqlServer<ResourcesDbContext>(database.ConnectionString, "resources");
             builder.Services.AddSingleton(TimeProvider.System);
-            builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
+            builder.Services.AddScoped<IOutboxHandler, TestEventOutboxHandler>();
             builder.Services.AddScoped<OutboxWriter>();
             builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
             builder.Services.AddScoped<ResourceWork>();

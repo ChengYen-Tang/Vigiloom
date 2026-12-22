@@ -28,8 +28,6 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
     [TestMethod]
     public Task CancelledYaraAppearsInOperationsTimelineThroughRabbitMq()
     {
-        string? address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
-        if (string.IsNullOrWhiteSpace(address)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL_ISOLATED to a disposable Temporal instance.");
         string? rabbitPort = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
         if (string.IsNullOrWhiteSpace(rabbitPort)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
         return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, outerToken) =>
@@ -53,9 +51,6 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
                 using WebApplicationFactory<Program> operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
                 {
                     web.UseSetting("Hangfire:Enabled", "false");
-                    web.UseSetting("Work:OperationsQueue", queue);
-                    web.UseSetting("Work:AuditQueue", queue + "-audit");
-                    web.UseSetting("Temporal:Address", address);
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                     { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
@@ -63,13 +58,9 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
                 using HttpClient operationsClient = operations.CreateClient();
                 using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
                 {
-                    web.UseSetting("Work:SecurityQueue", queue + "-security");
-                    web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
-                    web.UseSetting("Temporal:Address", address);
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Security"] = securityDb.ConnectionString,
-                        ["Work:OperationsQueue"] = queue, ["Work:AgentQueue"] = queue + "-agent" }));
+                    { ["ConnectionStrings:Security"] = securityDb.ConnectionString }));
                 });
                 using HttpClient securityClient = security.CreateClient();
                 await using (SqlConnection connection = new(securityDb.ConnectionString))

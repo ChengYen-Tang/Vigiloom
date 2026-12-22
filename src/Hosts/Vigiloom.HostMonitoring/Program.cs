@@ -150,8 +150,7 @@ ISignalRServerBuilder signalR = builder.Services.AddSignalR()
     .AddHubOptions<AgentChannel>(options => options.MaximumReceiveMessageSize = AgentHeartbeatEndpoint.HubMessageBytes);
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
-bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
-bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", temporalEnabled);
+bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", true);
 if (rabbitEnabled)
 {
     Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
@@ -159,15 +158,6 @@ if (rabbitEnabled)
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<AgentChangeHandler>(builder.Services,
         Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "agent"));
     builder.Services.AddScoped<IHostSecurityWorkWriter, HostSecurityWorkWriter>();
-}
-if (temporalEnabled)
-{
-    builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-        builder.Configuration["Temporal:Namespace"] ?? "default");
-    builder.Services.AddVigiloomTemporalWorker<AgentChangeHandler>(builder.Configuration["Work:AgentQueue"] ?? "vigiloom.agent.resources");
-}
-if (rabbitEnabled || temporalEnabled)
-{
     builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("HostMonitoring")
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."), provider.GetServices<IOutboxHandler>(),
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));

@@ -59,12 +59,7 @@ public sealed class DeviceChangeMessagingTests
                 builder.Services.AddScoped<PublicationSettingsManager>();
                 builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
                 builder.Services.AddSingleton<IPackageLibraryTransport, CachedPackages>();
-                builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Work:NetworkQueue"] = networkQueue, ["Work:AgentQueue"] = agentQueue,
-                    ["Work:AuditQueue"] = auditQueue, ["Work:ObservabilityQueue"] = observabilityQueue
-                });
-                builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
+                builder.Services.AddScoped<IOutboxHandler, TestEventOutboxHandler>();
                 builder.Services.AddScoped<OutboxWriter>();
                 builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
                 builder.Services.AddScoped<ResourceWork>();

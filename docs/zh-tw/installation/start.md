@@ -21,7 +21,7 @@ docker compose ps -a
 | 檢查項目 | 預期結果 |
 | --- | --- |
 | `sql-init`、`migrator` | 依序建立資料庫、套用結構，成功後顯示 `Exited (0)` |
-| `temporal`、`postgres` 和其他基礎服務 | 持續執行，有健康檢查的服務應轉為 `healthy` |
+| `rabbitmq` 和其他基礎服務 | 持續執行，有健康檢查的服務應轉為 `healthy` |
 | `gateway`、`vigiloom-web`、`vigiloom-mcp` 和七個後端服務 | 持續執行，沒有反覆重新啟動 |
 
 在部署主機開啟 [首次設定](https://localhost:7043/account/setup)。其他電腦請把 `localhost` 換成部署主機的名稱。自動產生的憑證可能尚未受瀏覽器信任，輸入帳密前請確認連線對象與憑證。接著[建立第一位管理員](setup.md)。
@@ -30,7 +30,7 @@ docker compose ps -a
 
 ```bash
 docker compose logs --tail 80 sqlserver sql-init migrator
-docker compose logs --tail 80 temporal gateway vigiloom-web vigiloom-identity vigiloom-mcp
+docker compose logs --tail 80 rabbitmq gateway vigiloom-web vigiloom-identity vigiloom-mcp
 ```
 
 若 Docker 回報子網衝突，請在 `.env` 一起調整 `VIGILOOM_NETWORK_SUBNET`、`VIGILOOM_DYNAMIC_IP_RANGE` 和 `VIGILOOM_GATEWAY_IP`。動態分配範圍和 Gateway 固定位址都要在新子網內，且固定 IP 要在動態範圍外。

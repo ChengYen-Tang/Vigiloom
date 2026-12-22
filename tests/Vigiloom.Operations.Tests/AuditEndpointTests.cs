@@ -25,7 +25,6 @@ public sealed class AuditEndpointTests(TestContext context)
             {
                 builder.UseSetting("ConnectionStrings:Operations", database.ConnectionString);
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.UseSetting("Temporal:EnableOperationsWorker", "false");
                 builder.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);
             });
             using HttpClient client = host.CreateClient();

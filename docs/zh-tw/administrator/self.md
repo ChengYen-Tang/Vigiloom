@@ -14,7 +14,7 @@
 | 看到的項目 | 先查什麼 |
 | --- | --- |
 | SQL Server 或排程資料庫 | 受影響的服務能否連到自己的資料庫或共用排程資料庫 |
-| RabbitMQ、Garnet、Temporal | 分別檢查訊息傳遞、快取或背景工作服務的連線 |
+| RabbitMQ、Garnet | 分別檢查訊息傳遞與快取服務的連線 |
 | Gateway 的 Web 檢查 | 從 Gateway 是否能連到 Web 的 `/health/live` |
 | MCP 無法連線 | [檢查 MCP 的就緒端點與 Identity](../installation/mcp.md)，再核對 PAT 用途 |
 

@@ -131,9 +131,8 @@ public sealed class NetworkInstancesTests(TestContext context)
         WebApplicationFactory<NetworkHost::Program> Create(Probe probe) => new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.UseSetting("Temporal:EnableNetworkWorker", "false");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            { ["ConnectionStrings:Network"] = database.ConnectionString, ["Hangfire:Enabled"] = "false", ["Temporal:EnableNetworkWorker"] = "false" }));
+            { ["ConnectionStrings:Network"] = database.ConnectionString, ["Hangfire:Enabled"] = "false" }));
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IDevicePingSource>();

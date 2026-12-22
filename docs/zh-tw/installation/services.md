@@ -9,7 +9,7 @@
 | 監聽位置 | 每個內部服務設定自己的 `ASPNETCORE_URLS`，例如 Web 為 `http://127.0.0.1:5043` |
 | 服務資料庫 | 依[服務對照表](databases.md)設定，例如 Network 使用 `ConnectionStrings__Network` 連到 VigiloomNetwork。`ConnectionStrings__Scheduling` 共用 Vigiloom |
 | 服務間連線 | `Services__Identity__Url=http://127.0.0.1:5054`。同樣設定 `Resources`、`Network`、`Observability`、`Operations`、`Security` 和 `Web`。`Host` 與 `HostMonitoring` 都指向 5059 |
-| 基礎服務 | `Temporal__Address`、`ConnectionStrings__Garnet` 填入實際主機與埠號。RabbitMQ 設定 `RabbitMQ__HostName`、`RabbitMQ__UserName`、`RabbitMQ__Password` |
+| 基礎服務 | `ConnectionStrings__Garnet` 填入實際主機與埠號。RabbitMQ 設定 `RabbitMQ__HostName`、`RabbitMQ__UserName`、`RabbitMQ__Password` |
 | 持久目錄 | 各服務共用 `Vigiloom__DataProtection__KeyRingPath`。Web 與 Resources 另共用 `Vigiloom__AgentPackages__CachePath`。執行帳號須能讀寫 |
 | 首次設定 | Web 和 Identity 設定相同的隨機 `Vigiloom__SetupToken`，可用 `openssl rand -hex 32` 產生 |
 | 排程與實例 | Security 設定 `Hangfire__Enabled=true`。每個服務實例給一個重啟後不變的 `Vigiloom__SelfTelemetry__InstanceId`，例如 `web-01` |

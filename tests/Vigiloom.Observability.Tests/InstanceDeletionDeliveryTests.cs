@@ -122,7 +122,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             LineDelivery sharedDelivery = Delivery(0, 3);
             operations.Set<LineDelivery>().AddRange(Delivery(0, 1), Delivery(0, 2), sharedDelivery);
             await operations.SaveChangesAsync(token);
-            OutboxWriter writer = new([new Fixtures.NoopTemporalOutboxHandler()]);
+            OutboxWriter writer = new([new Fixtures.NoopEventOutboxHandler()]);
             ServiceInstanceAdministration admin = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(observations),
                 new EventAuditWriter(writer));
             EventOutbox failing = new(new OutboxWriter([]));

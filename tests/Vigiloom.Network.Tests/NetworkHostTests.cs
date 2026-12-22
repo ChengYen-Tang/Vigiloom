@@ -54,7 +54,6 @@ public sealed class NetworkHostTests(TestContext context)
         {
             web.UseSetting("ConnectionStrings:Network", "Server=localhost;Database=unused;Integrated Security=true;Encrypt=false");
             web.UseSetting("Hangfire:Enabled", "false");
-            web.UseSetting("Temporal:EnableNetworkWorker", "false");
             web.ConfigureTestServices(services =>
             {
                 foreach (ServiceDescriptor? item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
@@ -87,7 +86,6 @@ public sealed class NetworkHostTests(TestContext context)
             {
                 web.UseEnvironment("Production");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.UseSetting("ConnectionStrings:Operations", operationsDb.ConnectionString);
                 web.UseSetting("ConnectionStrings:Scheduling", operationsDb.ConnectionString);
             });
@@ -98,7 +96,6 @@ public sealed class NetworkHostTests(TestContext context)
             {
                 web.UseEnvironment("Production");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableNetworkWorker", "false");
                 web.UseSetting("ConnectionStrings:Network", networkDb.ConnectionString);
                 web.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
                 web.UseSetting("Services:Operations:Url", address);
@@ -166,7 +163,6 @@ public sealed class NetworkHostTests(TestContext context)
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Hangfire:Enabled", "true");
-            builder.UseSetting("Temporal:EnableNetworkWorker", "false");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             { ["ConnectionStrings:Network"] = database.ConnectionString, ["ConnectionStrings:Scheduling"] = database.ConnectionString, ["Hangfire:Enabled"] = "true", ["Services:Identity:Url"] = "http://identity",
                 ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1", ["Services:Resources:Url"] = resourceAddress }));

@@ -30,7 +30,7 @@ public sealed class ServiceOpenApiTests(TestContext context)
         {
             host.UseEnvironment("Development");
             host.UseSetting("Hangfire:Enabled", "false");
-            host.UseSetting("Temporal:Enabled", "false");
+            host.UseSetting("RabbitMQ:Enabled", "false");
             host.ConfigureTestServices(services =>
             {
                 foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&

@@ -7,6 +7,6 @@ public sealed record SelfHealthReport(string ServiceName, string Environment, st
     public DependencyCheck[]? Dependencies { get; init; }
 }
 
-public enum ServiceDependency { Database, SchedulingDatabase, RabbitMQ, Garnet, Temporal, Web }
+public enum ServiceDependency { Database, SchedulingDatabase, RabbitMQ, Garnet, Web = 5 }
 
 public sealed record DependencyCheck(ServiceDependency Dependency, bool Available, int DurationMs, bool TimedOut);

@@ -4,7 +4,7 @@
 
 ## Prepare infrastructure and databases
 
-Start SQL Server, Temporal backed by PostgreSQL, RabbitMQ, and Garnet. In this single-host example, internal services listen on loopback addresses. Users and Agents connect through the Gateway.
+Start SQL Server, RabbitMQ, and Garnet. In this single-host example, internal services listen on loopback addresses. Users and Agents connect through the Gateway.
 
 | Package | Executable | Example port | SQL database | Service's `ConnectionStrings__` suffix |
 | --- | --- | --- | --- | --- |

@@ -12,7 +12,7 @@ using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations.Work;
 
-/// <summary>Persists Operations work and its Temporal delivery receipt in one transaction.</summary>
+/// <summary>Persists Operations work and its delivery receipt in one transaction.</summary>
 public sealed class OperationsWorkHandler(IConfiguration configuration, NotificationWriter notifications, OperationAuditWriter audits,
     TimelineWriter timeline, ChangeSignals? changes = null) : IServiceWorkHandler
 {

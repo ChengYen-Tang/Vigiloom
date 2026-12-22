@@ -192,12 +192,6 @@ public static class OperationAuditWork
     public const string Kind = "operation-audit.write.v1";
 }
 
-/// <summary>Default destination queue for Operations work.</summary>
-public static class OperationsWork
-{
-    public const string Queue = "vigiloom.operations";
-}
-
 /// <summary>A bounded Administrator query of non-secret operation audit events.</summary>
 public sealed record OperationAuditQuery(DateTimeOffset From, DateTimeOffset To, int Page = 1);
 

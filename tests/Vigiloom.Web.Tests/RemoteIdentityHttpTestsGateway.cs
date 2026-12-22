@@ -130,7 +130,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 builder.UseSetting("ConnectionStrings:HostMonitoring", hostDb.ConnectionString);
                 builder.UseSetting("Services:Resources:Url", resourcesAddress);
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.UseSetting("Temporal:Enabled", "false");
+                builder.UseSetting("RabbitMQ:Enabled", "false");
             });
             host.UseKestrel(0);
             host.StartServer();

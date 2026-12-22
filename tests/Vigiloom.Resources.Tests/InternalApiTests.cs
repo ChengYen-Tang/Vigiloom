@@ -321,13 +321,7 @@ public sealed class InternalApiTests
     [TestMethod]
     public async Task ReturnsEnabledTargetsAndCurrentAgentEligibility()
     {
-        string? temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
-        if (string.IsNullOrWhiteSpace(temporal)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL for the Temporal integration test.");
         string suffix = Guid.CreateVersion7().ToString("N");
-        string networkQueue = "vigiloom-test-network-" + suffix;
-        string agentQueue = "vigiloom-test-agent-" + suffix;
-        string auditQueue = "vigiloom-test-audit-" + suffix;
-        string observabilityQueue = "vigiloom-test-observation-" + suffix;
         string packagePath = Path.Combine(AppContext.BaseDirectory, "vigiloom-resource-flow-" + suffix);
         byte[] packageBytes = Encoding.UTF8.GetBytes("agent package");
         string archiveHash = Convert.ToHexStringLower(SHA256.HashData(packageBytes));
@@ -341,11 +335,6 @@ public sealed class InternalApiTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
-                builder.UseSetting("Temporal:Address", temporal);
-                builder.UseSetting("Work:NetworkQueue", networkQueue);
-                builder.UseSetting("Work:AgentQueue", agentQueue);
-                builder.UseSetting("Work:AuditQueue", auditQueue);
-                builder.UseSetting("Work:ObservabilityQueue", observabilityQueue);
                 builder.UseSetting("Vigiloom:AgentPackages:CachePath", packagePath);
                 builder.ConfigureTestServices(services =>
                 {
@@ -359,8 +348,7 @@ public sealed class InternalApiTests
                     services.AddHttpClient(nameof(IdentityCookieValidator)).ConfigurePrimaryHttpMessageHandler(() => identityHandler);
                 });
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["ConnectionStrings:Resources"] = database.ConnectionString, ["Temporal:Address"] = temporal,
-                        ["Work:NetworkQueue"] = networkQueue, ["Work:AgentQueue"] = agentQueue }));
+                    new Dictionary<string, string?> { ["ConnectionStrings:Resources"] = database.ConnectionString }));
             });
             DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;

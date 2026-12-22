@@ -35,7 +35,6 @@ public sealed class RemoteOperationsSettingsTests(TestContext context)
             using WebApplicationFactory<OperationsHost::Program> operationsHost = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = operations.ConnectionString }));
                 web.ConfigureTestServices(services =>

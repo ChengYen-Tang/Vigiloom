@@ -56,13 +56,12 @@ public sealed class ScheduleRetirementTests(TestContext context)
     private static void Configure(IWebHostBuilder web, string connectionString, string service)
     {
         web.UseSetting("Hangfire:Enabled", "true");
-        web.UseSetting("Temporal:Enabled", "false");
+        web.UseSetting("RabbitMQ:Enabled", "false");
         web.UseSetting("Services:Web:Url", "http://web");
         web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         { ["ConnectionStrings:Scheduling"] = connectionString, [$"ConnectionStrings:{service}"] = connectionString }));
         web.ConfigureTestServices(services =>
         {
-            HostWorkers.RemoveTemporal(services);
             foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
                 (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" ||
                  item.ImplementationFactory?.Method.Name.Contains("AddHangfireServerInner", StringComparison.Ordinal) == true)).ToArray())

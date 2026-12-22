@@ -7,7 +7,7 @@ Use `docker compose stop` and `docker compose start` to pause and resume service
 | Named volumes | Contents |
 | --- | --- |
 | `sql-data` | Platform accounts, settings, monitoring data, and schedules |
-| `postgres-data`, `rabbitmq-data` | Temporal workflow data and RabbitMQ state, respectively |
+| `rabbitmq-data` | RabbitMQ state |
 | `keys`, `packages` | Shared keys, Gateway certificates, and downloaded Agent packages |
 
 Before moving the deployment directory, note the project name in `docker compose ls`. A different project name can cause Compose to create empty volumes, making existing data appear to be missing.

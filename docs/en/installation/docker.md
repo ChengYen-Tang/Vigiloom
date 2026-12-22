@@ -4,7 +4,7 @@
 
 ## Download the configuration for your release
 
-Open Bash on the deployment host. Copy the Server version from [Releases](https://github.com/ChengYen-Tang/Vigiloom/releases), omitting `server-v`. Run both blocks in the same shell. The [root Compose file](../../../compose.yaml) includes SQL Server 2025 Developer, PostgreSQL, Temporal, RabbitMQ, Garnet and the Vigiloom services for evaluation in an isolated environment.
+Open Bash on the deployment host. Copy the Server version from [Releases](https://github.com/ChengYen-Tang/Vigiloom/releases), omitting `server-v`. Run both blocks in the same shell. The [root Compose file](../../../compose.yaml) includes SQL Server 2025 Developer, RabbitMQ, Garnet and the Vigiloom services for evaluation in an isolated environment.
 
 ```bash
 read -r -p "Server version (without server-v): " version &&
@@ -35,14 +35,12 @@ For a source checkout with `compose.dev.yaml`, skip the download step, set `vers
   : "${version:?Set the Server version in this shell first}"
   test -f compose.yaml && test -f packaging/server/compose-instance.sh || exit 1
   sql=$(openssl rand -hex 20)
-  temporal=$(openssl rand -hex 24)
   rabbit=$(openssl rand -hex 24)
   setup=$(openssl rand -hex 32)
   tls=$(openssl rand -hex 24)
   cat > .env <<EOF
 VIGILOOM_IMAGE_TAG=$version
 VIGILOOM_SQL_PASSWORD=Aa1!$sql
-VIGILOOM_TEMPORAL_PASSWORD=$temporal
 VIGILOOM_RABBITMQ_PASSWORD=$rabbit
 VIGILOOM_SETUP_TOKEN=$setup
 VIGILOOM_HTTP_PORT=127.0.0.1:5044

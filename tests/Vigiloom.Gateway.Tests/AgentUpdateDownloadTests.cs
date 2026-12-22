@@ -21,7 +21,7 @@ public sealed class AgentUpdateDownloadTests
         Guid agentId = Guid.CreateVersion7();
         using WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
         {
-            web.UseSetting("Temporal:Enabled", "false");
+            web.UseSetting("RabbitMQ:Enabled", "false");
             web.UseSetting("Hangfire:Enabled", "false");
             web.ConfigureServices(services => services.AddHttpClient("resources")
                 .ConfigurePrimaryHttpMessageHandler(() => new ResourceHandler(agentId)));

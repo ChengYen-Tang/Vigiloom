@@ -9,7 +9,7 @@ Set the following variables in each process's environment. Use `x-platform-env` 
 | Listening address | Give each internal service its own `ASPNETCORE_URLS` value. For Web, use `http://127.0.0.1:5043`. |
 | Databases | Use the suffixes in the [service table](databases.md). For example, `ConnectionStrings__Network` points to VigiloomNetwork. The shared `ConnectionStrings__Scheduling` points to Vigiloom. |
 | Service addresses | Set `Services__Identity__Url=http://127.0.0.1:5054`. Repeat for `Resources`, `Network`, `Observability`, `Operations`, `Security`, and `Web` using their ports. Both `Host` and `HostMonitoring` point to port 5059. |
-| Infrastructure | Set `Temporal__Address` and `ConnectionStrings__Garnet` to the respective hosts and ports. Set `RabbitMQ__HostName`, `RabbitMQ__UserName`, and `RabbitMQ__Password`. |
+| Infrastructure | Set `ConnectionStrings__Garnet` to the cache host and port. Set `RabbitMQ__HostName`, `RabbitMQ__UserName`, and `RabbitMQ__Password`. |
 | Persistent directories | Share `Vigiloom__DataProtection__KeyRingPath` across services. Web and Resources also share `Vigiloom__AgentPackages__CachePath`. Grant the relevant service accounts read and write access. |
 | Initial setup | Set the same random `Vigiloom__SetupToken` on Web and Identity. You can generate it with `openssl rand -hex 32`. |
 | Scheduling and instance identity | Set `Hangfire__Enabled=true` on Security. Give each instance a unique `Vigiloom__SelfTelemetry__InstanceId` such as `web-01` that stays the same across restarts. |
