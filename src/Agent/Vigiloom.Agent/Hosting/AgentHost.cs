@@ -18,6 +18,8 @@ public static class AgentHost
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+        // The Agent collects its own journal. Routine HTTP logs can trigger another upload.
+        builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
         builder.Services.AddWindowsService(options => options.ServiceName = "Vigiloom Agent");
         builder.Services.AddSystemd();
         builder.Services.AddSingleton(TimeProvider.System);
