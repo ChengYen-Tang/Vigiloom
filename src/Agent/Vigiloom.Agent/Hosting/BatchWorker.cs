@@ -45,7 +45,7 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
             if (!string.Equals(previous, status, StringComparison.Ordinal))
             {
                 if (outcome.Status is BatchSendResult.Delivered or BatchSendResult.NoPendingBatch)
-                    logger.LogInformation("Agent batch transport: {Status}.", status);
+                    logger.LogDebug("Agent batch transport: {Status}.", status);
                 else logger.LogWarning("Agent batch transport: {Status}.", status);
                 previous = status;
             }
