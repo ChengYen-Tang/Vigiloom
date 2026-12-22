@@ -26,19 +26,37 @@ public static class SecurityDataMigration
             {
                 "IntegrityScopes" => ["YaraRuleId", "YaraActor"],
                 "MsrcArtifacts" => ["OriginalLength"],
+                "VulnerabilityEvaluations" => ["WindowsEvidenceId", "WindowsEvidence"],
                 _ => null
             })).ToList();
         SqlTableDataMigration.ValidateConnections(source, target);
+        bool legacy;
         await using (SqlConnection connection = new(source))
         {
             await connection.OpenAsync(token);
             await using SqlCommand check = new("SELECT OBJECT_ID(N'[security].[YaraRules]', N'U')", connection);
             if (await check.ExecuteScalarAsync(token) is int) mappings.Insert(0, new("security", "YaraRules", "security", "YaraRules"));
+            check.CommandText = "SELECT COL_LENGTH('security.VulnerabilityEvaluations', 'WindowsEvidenceId')";
+            legacy = await check.ExecuteScalarAsync(token) is DBNull;
+            if (!legacy) mappings.Insert(0, new("security", "WindowsFindingEvidence", "security", "WindowsFindingEvidence"));
         }
         mappings.Add(new(dedicatedSecuritySource ? "security" : "agent", "YaraScans", "security", "YaraScans", OptionalSourceColumns: ["StartedAt", "RuleName", "Directory", "ChangedKeysJson"]));
         if (dedicatedSecuritySource) mappings.Add(new("scheduling", "Outbox", "scheduling", "Outbox"));
-        await SqlTableDataMigration.CopyAsync(source, target, mappings, token,
-            (sourceDb, targetDb, transaction, ct) => CopyReceiptsAsync(sourceDb, targetDb, transaction, dedicatedSecuritySource, ct));
+        await SqlTableDataMigration.CopyAsync(source, target, mappings, token, async (sourceDb, targetDb, transaction, ct) =>
+        {
+            if (legacy)
+            {
+                await using SqlCommand normalize = new(Migrations._20261222141612_ShareWindowsEvidence.Normalize, targetDb, transaction) { CommandTimeout = 600 };
+                await normalize.ExecuteNonQueryAsync(ct);
+                normalize.CommandText = "ALTER TABLE security.VulnerabilityEvaluations DROP COLUMN WindowsEvidence";
+                await normalize.ExecuteNonQueryAsync(ct);
+            }
+            await CopyReceiptsAsync(sourceDb, targetDb, transaction, dedicatedSecuritySource, ct);
+        }, beforeCopy: legacy ? async (targetDb, transaction, ct) =>
+        {
+            await using SqlCommand staging = new("ALTER TABLE security.VulnerabilityEvaluations ADD WindowsEvidence nvarchar(max) NULL", targetDb, transaction);
+            await staging.ExecuteNonQueryAsync(ct);
+        } : null);
     }
 
     private static async Task CopyReceiptsAsync(SqlConnection source, SqlConnection target, SqlTransaction transaction, bool dedicated, CancellationToken token)

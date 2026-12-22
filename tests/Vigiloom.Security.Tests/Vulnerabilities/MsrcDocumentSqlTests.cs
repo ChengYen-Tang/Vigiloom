@@ -246,7 +246,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(1, await db.VulnerabilityEvaluations.CountAsync(x => x.RunId == evaluation.RunId, token));
             Domain.Vulnerabilities.VulnerabilityEvaluation savedEvaluation = await db.VulnerabilityEvaluations.AsNoTracking().SingleAsync(x => x.RunId == evaluation.RunId, token);
             Assert.AreEqual((int)MatchState.Unknown, savedEvaluation.State);
-            Assert.IsNotNull(savedEvaluation.WindowsEvidence);
+            Assert.IsNotNull(savedEvaluation.WindowsEvidenceId);
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? current = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token);
             Assert.IsNotNull(current);
             Assert.AreEqual(Vigiloom.Contracts.Vulnerabilities.VulnerabilityCoverageStatus.Current, current.Status);
@@ -292,7 +292,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
                     FindingId = finding.Id, RunId = savedEvaluation.RunId, SourceId = source.Id, RevisionId = savedEvaluation.RevisionId,
                     AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = savedEvaluation.HostSnapshotId,
                     EvaluatedAt = now, MatcherVersion = savedEvaluation.MatcherVersion, Ecosystem = savedEvaluation.Ecosystem,
-                    Architecture = savedEvaluation.Architecture, State = savedEvaluation.State, WindowsEvidence = savedEvaluation.WindowsEvidence
+                    Architecture = savedEvaluation.Architecture, State = savedEvaluation.State, WindowsEvidenceId = savedEvaluation.WindowsEvidenceId
                 });
             }
             db.KevRecords.Add(new KevRecord { RevisionId = kevRevision.Id, CveId = "CVE-2025-4050", VendorProject = "test", Product = "test", VulnerabilityName = "test", Description = "test", RequiredAction = "test" });
@@ -316,6 +316,13 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? noRisk = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token, includeRisk: false);
             Assert.AreEqual("Unavailable", noRisk!.EpssStatus);
             Assert.IsTrue(noRisk.Items.All(x => x.KnownExploited is null && x.EpssProbability is null));
+            string originalEvidence = await db.VulnerabilityEvaluations.Where(x => x.RunId == savedEvaluation.RunId && x.FindingId == savedEvaluation.FindingId)
+                .Select(x => x.WindowsEvidence!.Content).SingleAsync(token);
+            await db.Database.MigrateAsync("20261222133512_CompressMsrcArtifacts", token);
+            Assert.AreEqual(53, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM security.VulnerabilityEvaluations WHERE WindowsEvidence = {originalEvidence}").SingleAsync(token));
+            await db.Database.MigrateAsync(token);
+            Assert.AreEqual(1, await db.VulnerabilityEvaluations.Where(x => x.WindowsEvidence!.Content == originalEvidence)
+                .Select(x => x.WindowsEvidenceId).Distinct().CountAsync(token));
             await db.VulnerabilityEvaluations.Where(x => added.Contains(x.FindingId)).ExecuteDeleteAsync(token);
             await db.VulnerabilityFindings.Where(x => added.Contains(x.Id)).ExecuteDeleteAsync(token);
             Contracts.Vulnerabilities.VulnerabilityHistoryPage? history = await new VulnerabilityHistory(factory).GetAsync(owner.DeviceId, currentItem.Id, now.AddDays(-1), now.AddDays(1), null, token);

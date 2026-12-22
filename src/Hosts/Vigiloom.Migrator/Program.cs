@@ -18,6 +18,18 @@ await RunAsync(args);
 
 static async Task RunAsync(string[] args)
 {
+    if (args is ["compact-host-logs" or "compact-host-timeline" or "restore-host-timeline"])
+    {
+        string connectionString = Environment.GetEnvironmentVariable("VIGILOOM_OPERATIONS_SQL_CONNECTION")
+            ?? throw new InvalidOperationException("Set VIGILOOM_OPERATIONS_SQL_CONNECTION.");
+        SqlTableDataMigration.ValidateTarget(connectionString);
+        PooledDbContextFactory<CentralLogsDbContext> logs = Factory<CentralLogsDbContext>(connectionString, "logs", "__EFMigrationsHistory_CentralLogs");
+        if (args[0] == "compact-host-logs")
+            await HostLogBackfill.CompactAsync(logs, CancellationToken.None);
+        else
+            await HostLogBackfill.ConvertTimelineAsync(logs, args[0] == "restore-host-timeline", CancellationToken.None);
+        return;
+    }
     if (args is ["fresh-install"])
     {
         foreach (string? initialService in new[] { "identity", "resources", "network", "host-observations", "observability", "operations", "security", "scheduling" })

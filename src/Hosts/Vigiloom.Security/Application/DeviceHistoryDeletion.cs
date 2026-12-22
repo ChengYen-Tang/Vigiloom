@@ -52,9 +52,12 @@ internal static class DeviceHistoryDeletion
             DELETE FROM security.IntegrityChanges WHERE DeviceId=@device;
             DELETE FROM security.IntegrityPolicyStates WHERE DeviceId=@device;
 
-            DELETE evaluation FROM security.VulnerabilityEvaluations evaluation
+            DECLARE @deletedEvidence TABLE (Id bigint NULL);
+            DELETE evaluation OUTPUT deleted.WindowsEvidenceId INTO @deletedEvidence FROM security.VulnerabilityEvaluations evaluation
             JOIN security.VulnerabilityFindings finding ON finding.Id=evaluation.FindingId AND finding.SourceId=evaluation.SourceId
             WHERE finding.DeviceId=@device;
+            DELETE FROM security.WindowsFindingEvidence WHERE RowId IN (SELECT Id FROM @deletedEvidence)
+                AND NOT EXISTS (SELECT 1 FROM security.VulnerabilityEvaluations e WHERE e.WindowsEvidenceId = WindowsFindingEvidence.RowId);
             DELETE evidence FROM security.VulnerabilityInventoryEvidence evidence
             JOIN security.VulnerabilityRuns run ON run.RunId=evidence.RunId WHERE run.DeviceId=@device;
             DELETE package FROM security.VulnerabilityUnknownPackages package

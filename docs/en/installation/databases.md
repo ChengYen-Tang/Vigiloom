@@ -45,17 +45,26 @@ Set these eight environment variables for Migrator. Each value must be a full SQ
 
 From the Migrator directory, run `./Vigiloom.Migrator fresh-install` on Linux or `.\Vigiloom.Migrator.exe fresh-install` on Windows. This release initializes all eight databases in sequence. Check that the exit code is 0 before continuing.
 
-### Switching Windows event storage formats
+### Compact existing monitoring history
 
-Before applying `WindowsEventLayouts` for the first time, stop all older Operations instances. Start the updated instances after migration. Older instances cannot read events stored as templates and values. Existing log entries keep their original text and expire under the configured retention policy.
+Stop older Operations, Host Monitoring, Observability and Security instances before migrating their databases. Start the updated services after migration. Security compresses existing Microsoft documents and eligible advisory pages and shares identical Windows finding evidence. Observability compresses incident payloads. Keep enough free space for index rebuilds, transaction logs and any rollback.
 
-To return to a version without template support, stop all Operations instances. Use the updated `CentralLogsDbContext` to migrate back to `20261220024615_CoverHostLogFacets`. Verify that the XML has been restored before starting the older binaries. Allow extra space for the expanded data and the transaction log.
+After upgrading all Operations readers, set `VIGILOOM_OPERATIONS_SQL_CONNECTION` in the Migrator environment. Run these commands once on an existing installation. Both can be run again after an interruption.
 
-### Linux logs and Microsoft security documents
+```sh
+./Vigiloom.Migrator compact-host-logs
+./Vigiloom.Migrator compact-host-timeline
+```
 
-Stop all older Operations and Security instances before migrating their databases. Start each updated service only after its migration completes. Operations stores new journal and text file entries in a compact format when it saves space. Existing logs expire normally. The Security initializer compresses existing MSRC documents individually and skips those already compressed.
+On Windows, use `Vigiloom.Migrator.exe`. The first command converts eligible Windows XML, Linux Journal and text entries in batches. The second removes links and summaries that Operations can reconstruct from the original logs. Distinct evidence remains intact.
 
-To roll back, stop the affected services and use the updated migrations to restore the original data before starting older binaries. For `CentralLogsDbContext`, target `20261222103645_WindowsEventLayouts`. For `SecurityAnalysisDbContext`, target `20261220082730_YaraRuleLibrary`. Allow extra space for the restored data and transaction logs.
+For a rollback, stop the affected services. Run `./Vigiloom.Migrator restore-host-timeline` before starting readers that require stored links. Use the updated EF migrations to roll back the affected contexts before starting older binaries.
+
+| Context | Target before the format change |
+|---|---|
+| `CentralLogsDbContext` | `20261222103645_WindowsEventLayouts` for Linux logs, or `20261220024615_CoverHostLogFacets` for Windows XML |
+| `SecurityAnalysisDbContext` | `20261222133512_CompressMsrcArtifacts` for shared evidence, or `20261220082730_YaraRuleLibrary` for MSRC documents |
+| `ServiceObservabilityDbContext` | `20261221170030_RemoveInstanceLimitsAndAdmission` for incident payloads |
 
 ---
 

@@ -45,17 +45,26 @@ ALTER DATABASE [VigiloomNetwork] SET READ_COMMITTED_SNAPSHOT ON;
 
 在 Migrator 目錄執行 `./Vigiloom.Migrator fresh-install`，Windows 使用 `.\Vigiloom.Migrator.exe fresh-install`。確認結束碼為 0。此版本的指令會依序初始化全部八個資料庫。
 
-### Windows 事件儲存格式切換
+### 精簡既有監控歷史
 
-首次套用 `WindowsEventLayouts` 時，先停止所有舊版 Operations 實例，完成移轉後再啟動新版。舊版無法讀取拆成範本與數值的新事件。既有日誌保留原文，依原保存期限清除。
+移轉前先停止舊版 Operations、Host Monitoring、Observability 與 Security 實例，移轉完成後再啟動新版。Security 會壓縮既有 Microsoft 文件與符合條件的漏洞情報頁，並讓相同的 Windows 漏洞證據共用一份內容。Observability 會壓縮異常診斷資料。請為索引重建、交易記錄及可能的降版還原預留空間。
 
-若要退回不支援範本的版本，先停止所有 Operations 實例，使用新版的 `CentralLogsDbContext` 將移轉回退至 `20261220024615_CoverHostLogFacets`，確認 XML 已還原後才啟動舊版。還原完整 XML 需要額外的資料檔與交易記錄空間。
+所有讀取日誌的 Operations 實例升級後，在 Migrator 環境設定 `VIGILOOM_OPERATIONS_SQL_CONNECTION`。已有歷史資料的環境各執行一次以下指令，中斷後可重跑。
 
-### Linux 日誌與 Microsoft 安全性文件
+```sh
+./Vigiloom.Migrator compact-host-logs
+./Vigiloom.Migrator compact-host-timeline
+```
 
-移轉前先停止所有舊版 Operations 和 Security 實例。各自的資料庫移轉完成後，再啟動對應的新版服務。Operations 會在能節省空間時精簡新收到的 Journal 與文字檔日誌，既有日誌依原保存期限清除。Security 初始化時會逐份壓縮既有 MSRC 文件，已壓縮的文件會自動跳過。
+Windows 使用 `Vigiloom.Migrator.exe`。第一個指令分批轉換符合條件的 Windows XML、Linux Journal 與文字檔日誌。第二個指令移除時間線上可從原日誌重建的連結和摘要，保留內容不同的證據。
 
-若要降版，先停止受影響的服務，用新版移轉程式還原資料後再啟動舊版。`CentralLogsDbContext` 回退至 `20261222103645_WindowsEventLayouts`，`SecurityAnalysisDbContext` 回退至 `20261220082730_YaraRuleLibrary`。請預留還原資料和交易記錄所需的額外空間。
+降版前先停止相關服務。若舊版需要已儲存的時間線連結，先執行 `./Vigiloom.Migrator restore-host-timeline`。用新版 EF 移轉程式將受影響的資料庫回退後，再啟動舊版程式。
+
+| 資料庫內容 | 格式變更前的移轉版本 |
+|---|---|
+| `CentralLogsDbContext` | Linux 日誌回退至 `20261222103645_WindowsEventLayouts`，Windows XML 回退至 `20261220024615_CoverHostLogFacets` |
+| `SecurityAnalysisDbContext` | 共用證據回退至 `20261222133512_CompressMsrcArtifacts`，MSRC 文件回退至 `20261220082730_YaraRuleLibrary` |
+| `ServiceObservabilityDbContext` | 異常診斷資料回退至 `20261221170030_RemoveInstanceLimitsAndAdmission` |
 
 ---
 

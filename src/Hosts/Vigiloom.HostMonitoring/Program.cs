@@ -64,6 +64,12 @@ builder.Services.AddHttpClient<IHostLogSink, OperationsLogSink>((services, clien
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddHttpClient("host-log-retention", (services, client) =>
+{
+    string address = services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://vigiloom-observability";
+    client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostLogIdentities, OperationsLogIdentities>((services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";

@@ -24,6 +24,7 @@ public sealed class HostInboxCleanupTests(TestContext context)
             Guid retained = Guid.CreateVersion7();
             Guid removed = Guid.CreateVersion7();
             Guid pendingId = Guid.CreateVersion7();
+            Guid recent = Guid.CreateVersion7();
             DateTimeOffset now = DateTimeOffset.UtcNow;
             await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
@@ -31,25 +32,34 @@ public sealed class HostInboxCleanupTests(TestContext context)
                 db.InboxStates.AddRange(new HostInboxState { Id = agent, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 },
                     new HostInboxState { Id = pendingAgent, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 });
                 db.HostLogMessageIds.AddRange(new HostLogMessageId { AgentId = agent, MessageId = retained, ReceivedAt = now },
+                    new HostLogMessageId { AgentId = agent, MessageId = recent, ReceivedAt = now.AddDays(1) },
                     new HostLogMessageId { AgentId = agent, MessageId = removed, ReceivedAt = now },
                     new HostLogMessageId { AgentId = pendingAgent, MessageId = pendingId, ReceivedAt = now });
+                for (int i = 0; i < 1000; i++)
+                    db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agent, MessageId = Guid.CreateVersion7(), ReceivedAt = now });
                 ReceivedBatch? receipt = new(pendingAgent, Guid.CreateVersion7(), new byte[32], now, now, 1, 1);
                 db.ReceivedBatches.Add(receipt);
                 db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
                 await db.SaveChangesAsync(token);
             }
             ExistingLogIds reader = new(retained);
-            Assert.AreEqual(1, await new HostLogIdentityCleanup(factory, reader).RunAsync(token));
+            Assert.AreEqual(1001, await new HostLogIdentityCleanup(factory, reader).RunAsync(now.AddDays(1), token));
+            Assert.AreEqual(1002, reader.Requested);
             await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == retained, token));
             Assert.IsFalse(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == removed, token));
             Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == pendingId, token));
+            Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == recent, token));
         }, context.CancellationToken);
 
     private sealed class ExistingLogIds(Guid retained) : IHostLogIdentities
     {
-        public Task<IReadOnlyCollection<Guid>> ExistingAsync(Guid agentId, IReadOnlyCollection<Guid> messageIds, CancellationToken token) =>
-            Task.FromResult<IReadOnlyCollection<Guid>>(messageIds.Contains(retained) ? [retained] : []);
+        public int Requested { get; private set; }
+        public Task<IReadOnlyCollection<Guid>> ExistingAsync(Guid agentId, IReadOnlyCollection<Guid> messageIds, CancellationToken token)
+        {
+            Requested += messageIds.Count;
+            return Task.FromResult<IReadOnlyCollection<Guid>>(messageIds.Contains(retained) ? [retained] : []);
+        }
     }
 
     [TestMethod]

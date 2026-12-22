@@ -30,6 +30,31 @@ public sealed class StabilityTests(TestContext context)
 {
     [TestMethod]
     [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task IncidentPayloadsSurviveCompressionAndDowngrade() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            await using ServiceObservabilityDbContext db = new(options);
+            const string previous = "20261221170030_RemoveInstanceLimitsAndAdmission";
+            await db.Database.MigrateAsync(previous, token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            MonitoredService service = await AddServiceAsync(db, now.AddMinutes(-5), token);
+            byte[] payload = new byte[8192];
+            await db.Database.ExecuteSqlAsync($"INSERT INTO service.IncidentEvidence (ServiceId,Minute,Signal,Payload) VALUES ({service.Id},{now},1,{payload})", token);
+            await db.Database.MigrateAsync(token);
+            db.IncidentEvidence.Add(new IncidentEvidence { ServiceId = service.Id, Minute = now, Signal = 2, Payload = payload });
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(2, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM service.IncidentEvidence WHERE DATALENGTH(Payload)<8192").SingleAsync(token));
+            foreach (IncidentEvidence row in await db.IncidentEvidence.AsNoTracking().ToArrayAsync(token))
+                Assert.AreSequenceEqual(payload, row.Payload);
+            await db.Database.MigrateAsync(previous, token);
+            Assert.AreEqual(2, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM service.IncidentEvidence WHERE Payload = {payload}").SingleAsync(token));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [TestCategory("Integration")]
     public async Task SharedBufferRecordsLatestReceptionForEachServiceAndSignal()
     {
         string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");

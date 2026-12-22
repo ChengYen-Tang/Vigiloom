@@ -104,7 +104,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-1), lastTimes[0].ReceivedAt);
             await using OperationsDbContext timeline = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(1, await timeline.Set<TimelineRecord>().CountAsync(x => x.Source == "host-log" && x.ResourceId == input.DeviceId, token));
-            Assert.Contains("login", (await timeline.Set<TimelineRecord>().SingleAsync(x => x.Source == "host-log", token)).Evidence);
+            Assert.AreEqual("", (await timeline.Set<TimelineRecord>().AsNoTracking().SingleAsync(x => x.Source == "host-log", token)).Evidence);
+            IDbContextFactory<CentralLogsDbContext> logContexts = provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
+            await HostLogBackfill.ConvertTimelineAsync(logContexts, true, token);
+            Assert.Contains("login", (await timeline.Set<TimelineRecord>().AsNoTracking().SingleAsync(x => x.Source == "host-log", token)).Evidence);
+            await HostLogBackfill.ConvertTimelineAsync(logContexts, false, token);
+            Assert.AreEqual("", (await timeline.Set<TimelineRecord>().AsNoTracking().SingleAsync(x => x.Source == "host-log", token)).Link);
             Assert.AreEqual(3, await timeline.Set<TimelineRecord>().CountAsync(x => x.Source == "service-log" && x.ResourceId == appLog.ServiceId, token));
             string from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-5).ToString("O"));
             string until = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(5).ToString("O"));
@@ -133,6 +138,9 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsEmpty(otherHistory!.Items);
             using (HttpResponseMessage invalidTrace = await client.GetAsync($"/internal/v1/application-logs/{appLog.ServiceId:D}?from={from}&to={until}&page=1&traceId=abc", token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidTrace.StatusCode);
+            EventTimelinePage? hostEvents = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&source=host-log", token);
+            Assert.Contains("login", hostEvents!.Items.Single().Evidence);
+            Assert.AreEqual($"/devices/{input.DeviceId:D}/host-logs/{input.AgentId:D}/{item.MessageId:D}", hostEvents.Items.Single().Link);
             EventTimelinePage? events = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&source=service-log", token);
             Assert.HasCount(3, events!.Items);
             Assert.IsTrue(events.Items.All(entry => entry.Summary.Contains("Application event", StringComparison.Ordinal)));
@@ -240,6 +248,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(@"C:\test\run.exe", duringUpgrade!.Items.Single().Summary);
             Assert.AreEqual("", duringUpgrade.Items.Single().Content);
             await HostLogBackfill.RunAsync(provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
+            foreach (AgentLogRecord legacy in new[] { windows, journal, multiline })
+                await logs.Database.ExecuteSqlAsync($"UPDATE logs.HostLogs SET LayoutId = NULL, EventValues = NULL, Content = {legacy.Content} WHERE MessageId = {legacy.MessageId}", token);
+            IDbContextFactory<CentralLogsDbContext> contexts = provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
+            await HostLogBackfill.CompactAsync(contexts, token);
+            await HostLogBackfill.CompactAsync(contexts, token);
+            Assert.IsTrue(await logs.HostLogs.AnyAsync(x => x.MessageId == windows.MessageId && x.LayoutId != null && x.Content == "", token));
             string historyUrl = $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&summaryOnly=true";
             HostLogPage? info = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&level=Information&eventId=1&provider=Sysmon&channel=Operational&user=account&process=run.exe", token);
             HostLogEntry process = info!.Items.Single();

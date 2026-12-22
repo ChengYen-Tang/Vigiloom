@@ -7,7 +7,10 @@ namespace Vigiloom.Contracts.Operations;
 public sealed record HostLogSubmission(Guid AgentId, Guid DeviceId, long DeviceGeneration, AgentLogBatch Batch);
 
 /// <summary>Identifies committed host events required by an internal consumer.</summary>
-public sealed record HostLogReadRequest(Guid AgentId, IReadOnlyCollection<Guid> MessageIds);
+public sealed record HostLogReadRequest(Guid AgentId, IReadOnlyCollection<Guid> MessageIds)
+{
+    public const int IdentityPageSize = 1000;
+}
 
 public enum LogReceiptStatus { Accepted, Invalid, Conflict, BatchTooLarge = 4, Busy = 5 }
 

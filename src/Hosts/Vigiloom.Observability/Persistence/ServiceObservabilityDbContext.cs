@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Domain.Health;
 using Vigiloom.Observability.Domain.Telemetry;
@@ -58,6 +59,9 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         modelBuilder.Entity<IncidentEvidence>(entity =>
         {
             entity.ToTable("IncidentEvidence");
+            // A valid OTLP protobuf cannot start with the gzip magic (wire type 7).
+            entity.Property(x => x.Payload).HasConversion(
+                bytes => GzipPayload.Encode(bytes), bytes => GzipPayload.Decode(bytes, 4 * 1024 * 1024));
             entity.HasKey(x => x.RowId).IsClustered();
             entity.HasIndex(x => new { x.ServiceId, x.Minute, x.Signal });
             entity.HasIndex(x => x.Minute);

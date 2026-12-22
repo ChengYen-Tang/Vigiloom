@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261221170026_RemoveReceiptCounters";
+        public override string LastMigrationId => "20261222142100_CompressLogIdentities";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {

@@ -22,7 +22,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
     INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     internal const string MatcherVersion = "windows-msrc-v6";
-    private sealed record Previous(VulnerabilityFinding Finding, VulnerabilityEvaluation? Evidence);
+    private sealed record Previous(VulnerabilityFinding Finding, VulnerabilityEvaluation? Evidence, string? Detail);
 
     internal async Task<WindowsWriteResult> WriteAsync(InventoryOwner owner, WindowsProductAssessment assessment, TimeSpan maximumAge, CancellationToken token)
     {
@@ -89,7 +89,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                     equals new { e.FindingId, e.RunId } into evidence
                 from e in evidence.DefaultIfEmpty()
                 where f.DeviceId == owner.DeviceId && f.SourceId == sourceId
-                select new Previous(f, e)).ToDictionaryAsync(x => Convert.ToHexString(x.Finding.IdentityHash), StringComparer.Ordinal, token);
+                select new Previous(f, e, e!.WindowsEvidence!.Content)).ToDictionaryAsync(x => Convert.ToHexString(x.Finding.IdentityHash), StringComparer.Ordinal, token);
             foreach (WindowsCveEvidence cve in batch)
             {
                 byte[] identity = FindingIdentity.Hash(product, cve.Cve);
@@ -109,7 +109,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 finding.LastEvidenceRunId = !changed && prior?.Evidence is { } saved &&
                     saved.RevisionId == revisionId && saved.AgentId == owner.AgentId && saved.DeviceGeneration == owner.DeviceGeneration &&
                     saved.HostSnapshotId == hostId && saved.MatcherVersion == MatcherVersion && saved.Architecture == architecture &&
-                    saved.WindowsEvidence == detail ? saved.RunId : null;
+                    prior.Detail == detail ? saved.RunId : null;
                 alertSummary?.Observe(finding, state);
                 finding.CurrentState = (int)state;
                 finding.LastEvaluatedAt = now;
@@ -117,10 +117,12 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 finding.LastRevisionId = revisionId;
                 finding.LastRunId = runId;
                 if (finding.LastEvidenceRunId.HasValue) continue;
+                long? reused = prior?.Detail == detail ? prior.Evidence?.WindowsEvidenceId : null;
                 db.VulnerabilityEvaluations.Add(new VulnerabilityEvaluation { RunId = runId, FindingId = finding.Id, SourceId = sourceId,
                     RevisionId = revisionId, AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = hostId,
                     EvaluatedAt = now, MatcherVersion = MatcherVersion, Ecosystem = product, Architecture = architecture,
-                    State = (int)state, Origin = (int)PackageOrigin.Unknown, Reason = 3, WindowsEvidence = detail });
+                    State = (int)state, Origin = (int)PackageOrigin.Unknown, Reason = 3, WindowsEvidenceId = reused,
+                    WindowsEvidence = reused.HasValue ? null : new WindowsFindingEvidence { Content = detail } });
                 if (changed) timelineEntries?.Add(new("vulnerability", now, owner.DeviceId, "device", $"漏洞評估：{cve.Cve}",
                     $"情報版本 {revisionId:D}；狀態 {(int)state}", $"/devices/{owner.DeviceId:D}?tab=vulnerabilities&search={Uri.EscapeDataString(cve.Cve)}"));
             }

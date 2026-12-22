@@ -244,10 +244,10 @@ app.MapPost("/internal/v1/host-logs/read", async (HostLogReadRequest input, Host
 });
 app.MapPost("/internal/v1/host-logs/identities", async (HostLogReadRequest input, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
 {
-    if (input.AgentId.Version != 7 || input.MessageIds is null || input.MessageIds.Count > Vigiloom.Contracts.Agent.AgentLogBatchCodec.MaximumItems)
+    if (input.AgentId.Version != 7 || input.MessageIds is null || input.MessageIds.Count > HostLogReadRequest.IdentityPageSize)
         return Results.BadRequest();
     await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-    return Results.Ok(await db.HostLogs.AsNoTracking().Where(x => x.AgentId == input.AgentId && input.MessageIds.Contains(x.MessageId))
+    return Results.Ok(await db.HostLogs.AsNoTracking().Where(x => x.AgentId == input.AgentId && EF.Parameter(input.MessageIds).Contains(x.MessageId))
         .Select(x => x.MessageId).ToArrayAsync(token));
 });
 app.MapGet("/internal/v1/host-logs/{deviceId:guid}", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,

@@ -53,8 +53,7 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
             AgentLogRecord item = batch.Items[i];
             entries.Add((new("host-log", receivedAt, submission.DeviceId, "device",
                 item.Gap is null ? $"主機日誌：{batch.SourceName}" : $"主機日誌採集缺口：{batch.SourceName}",
-                item.Gap is { } gap ? gap.Reason.ToString() : log.Summary ?? "",
-                $"/devices/{submission.DeviceId:D}/host-logs/{submission.AgentId:D}/{item.MessageId:D}"), log));
+                item.Gap?.Reason.ToString() ?? "", ""), log));
         }
         if (newIds.Count == 0) return new(LogReceiptStatus.Accepted);
         await HostLogStorage.PackAsync(db, entries.Select(x => x.Log), token);
