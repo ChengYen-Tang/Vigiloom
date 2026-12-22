@@ -14,12 +14,13 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     {
         if (deviceId.Version != 7 || agentId.Version != 7 || messageId.Version != 7) return null;
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-        HostLog? row = await ForDevice(db, deviceId)
+        HostLog? row = await ForDevice(db, deviceId).Include(x => x.Layout)
             .FirstOrDefaultAsync(x => x.AgentId == agentId && x.MessageId == messageId, token);
         if (row is null) return null;
         List<HostLogField> fields = [];
-        LogDescription description = LogDescription.Read(row.SourceKind, row.Content, row.Provider, row.EventId, fields);
-        return new(row.SourceName, row.ParserVersion, row.ReceivedAt, row.Content,
+        string content = row.OriginalContent;
+        LogDescription description = LogDescription.Read(row.SourceKind, content, row.Provider, row.EventId, fields);
+        return new(row.SourceName, row.ParserVersion, row.ReceivedAt, content,
             row.GapReason?.ToString() ?? description.Summary, fields);
     }
 
@@ -73,7 +74,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
             query = query.Where(x => x.User == user || x.EventUser != null && x.EventUser.Contains(user));
         if (filter?.Process is { Length: > 0 } process)
             query = query.Where(x => x.Process == process || x.EventProcess != null && x.EventProcess.Contains(process));
-        if (filter?.Search is { Length: > 0 } search) query = query.Where(x => x.Content.Contains(search) || x.Summary != null && x.Summary.Contains(search));
+        if (filter?.Search is { Length: > 0 } search) query = WindowsEventStorage.Search(query, search);
         HostLogFacets? facets = null;
         if (filter?.IncludeFacets == true)
         {
@@ -101,9 +102,11 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
         PageRow[] rows = await query.Take(size + 1).Select(x => new PageRow(x.RowId, new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
                 x.SourceName, x.ParserVersion, x.OccurredAt, x.ReceivedAt, summaryOnly && x.Summary != null ? "" : x.Content, x.Provider,
                 x.EventId, x.Level, x.User, x.Process, x.GapReason == null ? null : new AgentLogGap(x.GapReason.Value, x.GapAffectedCount),
-                x.Channel, x.EventUser, x.EventProcess, x.Summary))).ToArrayAsync(token);
+                x.Channel, x.EventUser, x.EventProcess, x.Summary),
+                summaryOnly && x.Summary != null ? null : x.Layout!.Pattern,
+                summaryOnly && x.Summary != null ? null : x.EventValues)).ToArrayAsync(token);
         string? next = rows.Length > size ? WriteCursor(rows[size - 1].Entry.ReceivedAt, rows[size - 1].Id) : null;
-        return new(rows.Take(size).Select(x => WithSummary(x.Entry, summaryOnly)).ToArray(), next, Facets: facets);
+        return new(rows.Take(size).Select(x => WithSummary(x.Restore(), summaryOnly)).ToArray(), next, Facets: facets);
     }
 
     // Old instances may still write during a rolling upgrade.
@@ -115,7 +118,11 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
             Channel = description.Channel, EventUser = description.User, EventProcess = description.Process };
     }
 
-    private sealed record PageRow(long Id, HostLogEntry Entry);
+    private sealed record PageRow(long Id, HostLogEntry Entry, string? Pattern, string? Values)
+    {
+        public HostLogEntry Restore() => Values is null ? Entry :
+            Entry with { Content = WindowsEventLayout.Expand(Pattern!, Values) };
+    }
 
     private static IQueryable<HostLog> ForDevice(CentralLogsDbContext db, Guid deviceId) =>
         db.HostLogs.FromSql($"""

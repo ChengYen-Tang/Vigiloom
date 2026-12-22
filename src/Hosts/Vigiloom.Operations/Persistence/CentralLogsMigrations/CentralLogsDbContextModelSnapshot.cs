@@ -17,7 +17,7 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220024615_CoverHostLogFacets";
+    public override string LastMigrationId => "20261222103645_WindowsEventLayouts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,32 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Vigiloom.Operations.Domain.Logs.EventLayout", b =>
+            {
+                PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("char(64)");
+
+                b.Property<string>("Pattern")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                KeyBuilder key = b.HasKey("RowId");
+
+                SqlServerKeyBuilderExtensions.IsClustered(key);
+
+                b.HasIndex("Digest")
+                    .IsUnique();
+
+                b.ToTable("EventLayouts", "logs");
+            });
 
         modelBuilder.Entity("Vigiloom.Operations.Domain.Logs.HostLog", b =>
             {
@@ -62,11 +88,19 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("nvarchar(256)");
 
+                b.Property<string>("EventValues")
+                    .IsUnicode()
+                    .HasColumnType("varchar(max)")
+                    .UseCollation("Latin1_General_100_CI_AS_SC_UTF8");
+
                 b.Property<long?>("GapAffectedCount")
                     .HasColumnType("bigint");
 
                 b.Property<int?>("GapReason")
                     .HasColumnType("int");
+
+                b.Property<long?>("LayoutId")
+                    .HasColumnType("bigint");
 
                 b.Property<string>("Level")
                     .HasMaxLength(64)
@@ -118,6 +152,9 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
 
                 SqlServerKeyBuilderExtensions.IsClustered(key);
 
+                b.HasIndex("LayoutId")
+                    .HasFilter("[LayoutId] IS NOT NULL");
+
                 b.HasIndex("AgentId", "MessageId")
                     .IsUnique();
 
@@ -135,6 +172,8 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("HostLogs", "logs", t =>
                     {
                         t.HasCheckConstraint("CK_CentralHostLogs_Gap", "([GapReason] IS NULL AND [GapAffectedCount] IS NULL) OR\n([GapReason] IS NOT NULL AND [GapReason] BETWEEN 1 AND 5 AND\n ([GapAffectedCount] IS NULL OR [GapAffectedCount] > 0) AND [Content] = N'' AND\n [Provider] IS NULL AND [EventId] IS NULL AND [Level] IS NULL AND [User] IS NULL AND [Process] IS NULL)");
+
+                        t.HasCheckConstraint("CK_HostLogs_Layout", "([LayoutId] IS NULL AND [EventValues] IS NULL) OR\n([LayoutId] IS NOT NULL AND [EventValues] IS NOT NULL AND [SourceKind] = 1 AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0)");
                     });
             });
 
@@ -255,6 +294,16 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_CentralLogRecords_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");
                     });
+            });
+
+        modelBuilder.Entity("Vigiloom.Operations.Domain.Logs.HostLog", b =>
+            {
+                b.HasOne("Vigiloom.Operations.Domain.Logs.EventLayout", "Layout")
+                    .WithMany()
+                    .HasForeignKey("LayoutId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.Navigation("Layout");
             });
 
         modelBuilder.Entity("Vigiloom.Operations.Domain.Logs.LogRecord", b =>

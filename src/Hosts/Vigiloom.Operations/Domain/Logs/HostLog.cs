@@ -30,6 +30,19 @@ public sealed class HostLog
     public DateTimeOffset? OccurredAt { get; private set; }
     public DateTimeOffset ReceivedAt { get; private set; }
     public string Content { get; private set; } = "";
+    public long? LayoutId { get; private set; }
+    public EventLayout? Layout { get; private set; }
+    public string? EventValues { get; private set; }
+
+    internal void Pack(EventLayout layout, string values)
+    {
+        Layout = layout;
+        EventValues = values;
+        Content = "";
+    }
+
+    internal string OriginalContent => EventValues is null ? Content :
+        WindowsEventLayout.Expand(Layout?.Pattern ?? throw new InvalidDataException("Missing log layout."), EventValues);
     public string? Provider { get; private set; }
     public long? EventId { get; private set; }
     public string? Level { get; private set; }
@@ -45,7 +58,7 @@ public sealed class HostLog
 
     internal void Describe()
     {
-        LogDescription description = LogDescription.Read(SourceKind, Content, Provider, EventId);
+        LogDescription description = LogDescription.Read(SourceKind, OriginalContent, Provider, EventId);
         Channel = description.Channel;
         EventUser = description.User;
         EventProcess = description.Process;
@@ -55,7 +68,7 @@ public sealed class HostLog
     public bool Matches(AgentLogBatch batch, AgentLogRecord item) => SourceId == batch.SourceId &&
         SourceKind == batch.SourceKind && string.Equals(SourceName, batch.SourceName, StringComparison.Ordinal) &&
         ParserVersion == batch.ParserVersion && OccurredAt == item.OccurredAt &&
-        string.Equals(Content, item.Content, StringComparison.Ordinal) && string.Equals(Provider, item.Provider, StringComparison.Ordinal) &&
+        string.Equals(OriginalContent, item.Content, StringComparison.Ordinal) && string.Equals(Provider, item.Provider, StringComparison.Ordinal) &&
         EventId == item.EventId && string.Equals(Level, item.Level, StringComparison.Ordinal) &&
         string.Equals(User, item.User, StringComparison.Ordinal) && string.Equals(Process, item.Process, StringComparison.Ordinal) &&
         GapReason == item.Gap?.Reason && GapAffectedCount == item.Gap?.AffectedCount;

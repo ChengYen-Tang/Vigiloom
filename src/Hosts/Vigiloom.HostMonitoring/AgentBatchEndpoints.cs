@@ -18,9 +18,10 @@ internal static class AgentBatchEndpoints
     {
         context.Response.Headers[AgentMetricBatchCodec.SupportedSchemaHeader] =
             context.RequestServices.GetService<IHostSecurityWorkWriter>() is null ? "1, 2, 3" : "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14";
-        Microsoft.Extensions.Primitives.StringValues encodings = context.Request.Headers.ContentEncoding;
-        bool gzip = encodings.Count == 1 && string.Equals(encodings[0], "gzip", StringComparison.OrdinalIgnoreCase);
-        if (!context.Request.HasJsonContentType() || encodings.Count != 0 && !gzip)
+        string[] encodings = context.Request.Headers.GetCommaSeparatedValues("Content-Encoding");
+        bool packed = encodings.Length > 0 && string.Equals(encodings[0], WindowsEventBatch.Coding, StringComparison.OrdinalIgnoreCase);
+        bool gzip = encodings.Length > 0 && string.Equals(encodings[^1], "gzip", StringComparison.OrdinalIgnoreCase);
+        if (!context.Request.HasJsonContentType() || encodings.Length != (packed ? 1 : 0) + (gzip ? 1 : 0))
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         using AgentRequestBody body = new();
         try
@@ -48,7 +49,14 @@ internal static class AgentBatchEndpoints
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
 
-        BatchReceiptStatus result = await receiver.ReceiveAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.Payload, token);
+        ReadOnlyMemory<byte> payload = body.Payload;
+        if (packed)
+        {
+            byte[]? expanded = WindowsEventBatch.Unpack(payload.Span);
+            if (expanded is null) return Results.BadRequest();
+            payload = expanded;
+        }
+        BatchReceiptStatus result = await receiver.ReceiveAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, payload, token);
         if (result == BatchReceiptStatus.Accepted)
             context.RequestServices.GetRequiredService<ChangeSignals>().Mark(ChangeArea.Host);
         return result switch

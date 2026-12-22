@@ -12,7 +12,7 @@ public static class HostLogBackfill
         while (true)
         {
             await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-            HostLog[] rows = await db.HostLogs.AsTracking().Where(x => x.RowId > after && x.Summary == null)
+            HostLog[] rows = await db.HostLogs.AsTracking().Include(x => x.Layout).Where(x => x.RowId > after && x.Summary == null)
                 .OrderBy(x => x.RowId).Take(256).ToArrayAsync(token);
             if (rows.Length == 0) return;
             foreach (HostLog row in rows) row.Describe();

@@ -261,5 +261,46 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual("job=start", raw.Fields!.Single(x => x.Name == "MESSAGE").Value);
             using HttpResponseMessage unrelated = await client.GetAsync($"/internal/v1/host-logs/{Guid.CreateVersion7():D}/{input.AgentId:D}/{journal.MessageId:D}", token);
             Assert.AreEqual(HttpStatusCode.NotFound, unrelated.StatusCode);
+
+            AgentLogRecord second = windows with { MessageId = Guid.CreateVersion7(), Content = windows.Content
+                .Replace("test-account", "稽核🚀 &amp; test", StringComparison.Ordinal) };
+            HostLogSubmission submission = input with { Batch = batch with { BatchId = Guid.CreateVersion7(),
+                SourceKind = AgentLogSourceKind.WindowsEvent, Items = [second] } };
+            for (int i = 0; i < 2; i++)
+            {
+                using HttpResponseMessage replay = await client.PostAsJsonAsync("/internal/v1/host-logs", submission, token);
+                replay.EnsureSuccessStatusCode();
+            }
+            Assert.AreEqual(1, await logs.EventLayouts.CountAsync(token));
+            Assert.AreEqual(2, await logs.HostLogs.CountAsync(x => x.LayoutId != null && x.EventValues != null && x.Content == "", token));
+            Assert.IsFalse(await logs.EventLayouts.AnyAsync(x => x.Pattern.Contains("test-account"), token));
+            HostLogEvidenceView? evidenceXml = await client.GetFromJsonAsync<HostLogEvidenceView>(
+                $"/internal/v1/host-logs/{input.DeviceId:D}/{input.AgentId:D}/{second.MessageId:D}", token);
+            Assert.AreEqual(second.Content, evidenceXml!.Content);
+            foreach (string search in new[] { "稽核", ">稽核🚀 &amp; test</Data>", "Name=\"User\"", "Sysmon/Operational" })
+            {
+                HostLogPage? found = await client.GetFromJsonAsync<HostLogPage>(
+                    $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&facets=true&search={Uri.EscapeDataString(search)}", token);
+                Assert.AreEqual(second.Content, found!.Items.Single(x => x.MessageId == second.MessageId).Content, search);
+            }
+            HostLogSubmission changed = submission with { Batch = submission.Batch with { Items = [second with { Content = windows.Content }] } };
+            using HttpResponseMessage conflict = await client.PostAsJsonAsync("/internal/v1/host-logs", changed, token);
+            Assert.AreEqual(HttpStatusCode.Conflict, conflict.StatusCode);
+
+            async Task SendNewLayoutAsync(string name)
+            {
+                AgentLogRecord log = second with { MessageId = Guid.CreateVersion7(), Content = second.Content
+                    .Replace("Name=\"User\"", "Name=\"SubjectUserName\"", StringComparison.Ordinal)
+                    .Replace("稽核", name, StringComparison.Ordinal) };
+                HostLogSubmission agent = submission with { AgentId = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7(),
+                    Batch = submission.Batch with { BatchId = Guid.CreateVersion7(), Items = [log] } };
+                using HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/host-logs", agent, token);
+                response.EnsureSuccessStatusCode();
+            }
+            await Task.WhenAll(SendNewLayoutAsync("alpha"), SendNewLayoutAsync("beta"));
+            Assert.AreEqual(2, await logs.EventLayouts.CountAsync(token));
+            Assert.AreEqual(2, await logs.HostLogs.CountAsync(x => x.Layout!.Pattern.Contains("SubjectUserName"), token));
+            await logs.Database.MigrateAsync("20261220024615_CoverHostLogFacets", token);
+            Assert.AreEqual(second.Content, await logs.HostLogs.Where(x => x.MessageId == second.MessageId).Select(x => x.Content).SingleAsync(token));
         }, context.CancellationToken);
 }

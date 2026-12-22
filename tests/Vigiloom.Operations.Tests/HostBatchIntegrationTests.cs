@@ -1012,6 +1012,29 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             Assert.AreEqual(1, await check.HostMetrics.CountAsync(token));
             Assert.AreEqual(2, sink.Calls);
 
+            const string xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Channel>Security</Channel></System><EventData><Data Name='User'>帳號</Data></EventData></Event>";
+            AgentLogBatch events = batch with { BatchId = Guid.CreateVersion7(), SourceId = Guid.CreateVersion7(),
+                SourceKind = AgentLogSourceKind.WindowsEvent, Items = Enumerable.Range(0, 8)
+                    .Select(_ => item with { MessageId = Guid.CreateVersion7(), Content = xml }).ToArray() };
+            byte[] original = AgentLogBatchCodec.Serialize(events);
+            byte[]? packed = WindowsEventBatch.Pack(events, original);
+            Assert.IsNotNull(packed);
+            using (MemoryStream stream = new())
+            {
+                using (GZipStream gzip = new(stream, CompressionMode.Compress, leaveOpen: true)) await gzip.WriteAsync(packed, token);
+                using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/agent/batches") { Content = new ByteArrayContent(stream.ToArray()) };
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                request.Content.Headers.ContentEncoding.Add(WindowsEventBatch.Coding);
+                request.Content.Headers.ContentEncoding.Add("gzip");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
+                using HttpResponseMessage response = await client.SendAsync(request, token);
+                Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode);
+            }
+            using (HttpResponseMessage retry = await SendAsync(client, original, "valid", token))
+                Assert.AreEqual(HttpStatusCode.NoContent, retry.StatusCode);
+            Assert.AreEqual(3, sink.Calls);
+            Assert.AreEqual(8, await logs.HostLogs.CountAsync(x => x.LayoutId != null, token));
+
             AdminSessionHandler? thresholdSession = new();
             using WebApplicationFactory<HostMonitoring::Program> proxiedHost = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {

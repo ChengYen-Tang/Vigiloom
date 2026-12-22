@@ -35,7 +35,8 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
             if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0) return new(LogReceiptStatus.Busy);
         }
         Guid[] ids = batch.Items.Select(item => item.MessageId).ToArray();
-        Dictionary<Guid, HostLog> existing = await db.HostLogs.AsNoTracking().Where(log => log.AgentId == submission.AgentId && ids.Contains(log.MessageId))
+        Dictionary<Guid, HostLog> existing = await db.HostLogs.AsNoTracking().Include(log => log.Layout)
+            .Where(log => log.AgentId == submission.AgentId && ids.Contains(log.MessageId))
             .ToDictionaryAsync(log => log.MessageId, token);
         foreach (AgentLogRecord? item in batch.Items)
             if (existing.TryGetValue(item.MessageId, out HostLog? previous) && !previous.Matches(batch, item))
@@ -56,6 +57,8 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
                 $"/devices/{submission.DeviceId:D}/host-logs/{submission.AgentId:D}/{item.MessageId:D}"), log));
         }
         if (newIds.Count == 0) return new(LogReceiptStatus.Accepted);
+        if (batch.SourceKind == AgentLogSourceKind.WindowsEvent)
+            await WindowsEventStorage.PackAsync(db, entries.Select(x => x.Log), token);
         await db.SaveChangesAsync(token);
         await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);

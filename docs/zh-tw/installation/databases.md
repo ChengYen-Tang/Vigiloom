@@ -45,6 +45,12 @@ ALTER DATABASE [VigiloomNetwork] SET READ_COMMITTED_SNAPSHOT ON;
 
 在 Migrator 目錄執行 `./Vigiloom.Migrator fresh-install`，Windows 使用 `.\Vigiloom.Migrator.exe fresh-install`。確認結束碼為 0。此版本的指令會依序初始化全部八個資料庫。
 
+### Windows 事件儲存格式切換
+
+首次套用 `WindowsEventLayouts` 時，先停止所有舊版 Operations 實例，完成移轉後再啟動新版。舊版無法讀取拆成範本與數值的新事件。既有日誌保留原文，依原保存期限清除。
+
+若要退回不支援範本的版本，先停止所有 Operations 實例，使用新版的 `CentralLogsDbContext` 將移轉回退至 `20261220024615_CoverHostLogFacets`，確認 XML 已還原後才啟動舊版。還原完整 XML 需要額外的資料檔與交易記錄空間。
+
 ---
 
 [設定並啟動各服務](services.md)

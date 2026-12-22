@@ -45,6 +45,12 @@ Set these eight environment variables for Migrator. Each value must be a full SQ
 
 From the Migrator directory, run `./Vigiloom.Migrator fresh-install` on Linux or `.\Vigiloom.Migrator.exe fresh-install` on Windows. This release initializes all eight databases in sequence. Check that the exit code is 0 before continuing.
 
+### Switching Windows event storage formats
+
+Before applying `WindowsEventLayouts` for the first time, stop all older Operations instances. Start the updated instances after migration. Older instances cannot read events stored as templates and values. Existing log entries keep their original text and expire under the configured retention policy.
+
+To return to a version without template support, stop all Operations instances. Use the updated `CentralLogsDbContext` to migrate back to `20261220024615_CoverHostLogFacets`. Verify that the XML has been restored before starting the older binaries. Allow extra space for the expanded data and the transaction log.
+
 ---
 
 [Configure and start the services](services.md)
