@@ -398,7 +398,8 @@ public sealed class HealthRunnerTests(TestContext context)
                     }
                 }
                 await using ServiceObservabilityDbContext verify = new(options);
-                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(token)).Kind);
+                Assert.AreSequenceEqual(new[] { HealthObservationKind.Timeout, HealthObservationKind.Healthy, HealthObservationKind.Healthy },
+                    await verify.HealthObservations.OrderBy(x => x.LeaseGeneration).Select(x => x.Kind).ToArrayAsync(token));
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(token)).State);
             }
             catch (Exception ex) { failure = ex; }
@@ -479,8 +480,13 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(2, await verify.Instances.CountAsync(token));
                 Assert.AreEqual(healthyInstance, (await verify.HealthTargets.SingleAsync(x => x.Id == healthyTarget, token)).InstanceId);
                 Assert.AreEqual(degradedInstance, (await verify.HealthTargets.SingleAsync(x => x.Id == degradedTarget, token)).InstanceId);
-                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(x => x.TargetId == healthyTarget, token)).Kind);
-                Assert.AreEqual(HealthObservationKind.Degraded, (await verify.HealthObservations.SingleAsync(x => x.TargetId == degradedTarget, token)).Kind);
+                DateTimeOffset checkEnd = await new HealthStore(factory).NowAsync(token);
+                HealthObservationReader observations = new(factory);
+                HealthObservationPage checks = await observations.HistoryAsync(serviceId, checkEnd.AddHours(-1), checkEnd, 1, token);
+                Assert.HasCount(4, checks.Items);
+                Assert.AreEqual(2, checks.Items.Count(x => x.InstanceName == "node-a" && x.Kind == HealthCheckObservationKind.Healthy));
+                Assert.AreEqual(2, checks.Items.Count(x => x.InstanceName == "node-b" && x.Kind == HealthCheckObservationKind.Degraded));
+                Assert.HasCount(2, await observations.LatestAsync(serviceId, 1, token));
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(x => x.TargetId == healthyTarget, token)).State);
                 Assert.AreEqual((byte)EvaluatedHealth.Degraded, (await verify.HealthSchedules.SingleAsync(x => x.TargetId == degradedTarget, token)).State);
                 ServiceHealthStatus? status = await new HealthStatusReader(factory).ReadAsync(serviceId, token);
@@ -541,7 +547,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, intervals[1].State);
                 Assert.AreEqual(intervals[0].EndedAt, intervals[1].StartedAt);
                 Assert.IsNull(intervals[1].EndedAt);
-                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(token)).Kind);
+                Assert.AreEqual(2, await verify.HealthObservations.CountAsync(x => x.Kind == HealthObservationKind.Healthy, token));
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(token)).State);
                 Guid serviceId = (await verify.HealthTargets.SingleAsync(token)).ServiceId;
                 PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);

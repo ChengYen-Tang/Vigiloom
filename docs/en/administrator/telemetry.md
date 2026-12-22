@@ -23,6 +23,10 @@ The example below shows **Vigiloom.Host** in the **Self** group. Check **Latest 
 
 ![Vigiloom.Host showing 2,091 requests, a 0.00% HTTP error rate, P95 latency, the latest telemetry time, and health history](../images/service-health.jpg)
 
+**Health history** opens on the last hour. Select 6, 12 or 24 hours, or 7 days, to widen the window. Each segment spans the time spent in that state. Availability is healthy time divided by time with a known state. Data coverage is known time divided by the entire window. Consecutive degraded and unhealthy intervals count as one incident. Time affected uses hours, minutes and seconds. If the entire window is unknown, availability, incident count and time affected show a dash.
+
+Expand **Recent health checks** to inspect individual results, newest first, 50 per page. Paging keeps the end time fixed. Select the range again to see new results. HTTP probes and pushed reports follow the **Health history** retention setting, which defaults to 365 days. The HTTP statistics and P95 chart above always cover the last 30 minutes.
+
 - **Telemetry arrives but health is unknown.** Confirm that the health check is enabled. If the application is behind NAT, verify the URL and allowed target networks from the Observability service's network. Sending OTLP alone does not report health.
 - **Health is good but request statistics are empty.** Check the time range, service name, environment, and namespace. Verify that the application exports HTTP request metrics. Logs and traces alone may leave request statistics empty.
 

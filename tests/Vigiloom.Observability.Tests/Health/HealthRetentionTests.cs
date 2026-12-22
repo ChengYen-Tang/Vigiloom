@@ -18,6 +18,39 @@ namespace Vigiloom.Observability.Tests.Health;
 public sealed class HealthRetentionTests(TestContext context)
 {
     [TestMethod]
+    public Task HistoryPaginatesTiedChecksAndExcludesOtherServicesAndWindowEnd() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options;
+            DateTimeOffset start = DateTimeOffset.UtcNow.AddHours(-1);
+            DateTimeOffset end = start.AddHours(1);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
+            MonitoredService other = new(new ServiceCandidate(false, "billing", "prod", "Billing", start), start);
+            HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, start);
+            HealthTarget unrelated = new(other.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, start);
+            HealthObservation Check(Guid id, int generation, DateTimeOffset at) => new(id, generation, 1,
+                new byte[8], null, new byte[8], new byte[8], HealthObservationKind.Healthy, at, at.AddSeconds(generation));
+            await using (ServiceObservabilityDbContext db = new(options))
+            {
+                db.Services.AddRange(service, other);
+                db.HealthTargets.AddRange(target, unrelated);
+                db.HealthObservations.AddRange(Enumerable.Range(1, 51).Select(n => Check(target.Id, n, start)));
+                db.HealthObservations.AddRange(Check(target.Id, 52, end), Check(unrelated.Id, 1, start.AddMinutes(1)));
+                await db.SaveChangesAsync(token);
+            }
+            HealthObservationReader reader = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
+            HealthObservationPage first = await reader.HistoryAsync(service.Id, start, end, 1, token);
+            HealthObservationPage last = await reader.HistoryAsync(service.Id, start, end, 2, token);
+            Assert.IsTrue(first.HasMore);
+            Assert.HasCount(50, first.Items);
+            Assert.IsFalse(last.HasMore);
+            Assert.HasCount(1, last.Items);
+            Assert.HasCount(51, first.Items.Concat(last.Items).Select(x => x.ReceivedAt).ToHashSet());
+            Assert.IsTrue(first.Items.Concat(last.Items).All(x => x.TargetId == target.Id && x.ObservedAt == start));
+        }, context.CancellationToken);
+
+    [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task CleanupKeepsCurrentEvidenceAndIntervalsCrossingCutoff() =>
         ReusableServiceDatabase.ExecuteAsync(async (database, token) =>

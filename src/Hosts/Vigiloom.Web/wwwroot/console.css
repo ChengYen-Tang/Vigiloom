@@ -439,11 +439,21 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: var(--f
 .page > .tabs { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
 
 
-.history-strip { display: flex; gap: 4px; margin-top: 10px; }
-.history-strip > span { flex: 1; height: 9px; border-radius: 3px; background: var(--border); }
-.history-strip > .good, .history-strip > .available { background: var(--good); }
-.history-strip > .bad { background: var(--bad); }
-.history-strip > .warn { background: var(--warn); }
+.health-history { scroll-margin-top: 12px; }
+.health-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+.health-summary dt { color: var(--muted); font-size: 14px; }
+.health-summary dd { font-size: 20px; font-weight: 600; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.history-strip { display: block; width: 100%; height: 12px; border-radius: 4px; fill: var(--border); }
+.history-strip > .good { fill: var(--good); }
+.history-strip > .bad { fill: var(--bad); }
+.history-strip > .warn { fill: var(--warn); }
+.health-axis { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.check-instance { flex: 1; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .health-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .health-axis .actions { order: 1; width: 100%; }
+    .health-history .tabs a { padding: 6px 8px; }
+}
 .workspace-dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(calc(100% - 32px), 740px); max-width: none; max-height: 90dvh; padding: 0; color: var(--text); overflow: visible; }
 .workspace-dialog:not([open]) { display: none; }
 .workspace-dialog.wide { width: min(calc(100% - 32px), 1000px); }

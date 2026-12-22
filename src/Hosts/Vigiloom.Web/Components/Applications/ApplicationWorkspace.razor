@@ -165,43 +165,47 @@
                     <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                 </section>
             }
-            <section class="card">
-                <div class="heading" id="checks">
+            <section class="card health-history" id="checks">
+                <div class="heading">
                     <h2>@T("健康歷史", "健康历史", "Health history")</h2>
-                    @if (workspace.Health is { Participants: > 0 } health)
-                    {
-                        <small>@health.Participants @T("個檢查", "个检查", "checks")</small>
-                    }
-                    <a class="button" href="@(ShowChecks ? Link("health", checks: false) + "#checks" : ChecksLink(1))" aria-expanded="@ShowChecks.ToString().ToLowerInvariant()">
+                    <nav class="tabs" aria-label="@T("健康歷史範圍", "健康历史范围", "Health history range")">
+                        @foreach (int hours in new[] { 1, 6, 12, 24, 168 })
+                        {
+                            <a href="@(Link("health", hours: hours) + "#checks")" aria-current="@(workspace.HealthHours == hours ? "true" : null)">
+                                @(hours == 168 ? T("7 天", "7 天", "7 days") : T($"{hours} 小時", $"{hours} 小时", hours == 1 ? "1 hour" : $"{hours} hours"))
+                            </a>
+                        }
+                    </nav>
+                    <a class="button" href="@(Link("health", checks: !ShowChecks) + "#checks")" aria-expanded="@ShowChecks.ToString().ToLowerInvariant()">
                         @(ShowChecks ? T("收合檢查紀錄", "收起检查记录", "Hide checks") : T("近期健康檢查", "近期健康检查", "Recent health checks"))
                     </a>
                 </div>
-                @if (workspace.History is { Intervals.Count: > 0, Coverage: > 0 } history)
-                {
-                    <div class="history-strip">
-                        @foreach (ServiceHealthInterval interval in history.Intervals)
-                        {
-                            <span class="@ApplicationStatus.Color(interval.State)" title="@($"{interval.Start:HH:mm}–{interval.End:HH:mm} UTC · {ApplicationStatus.Label(interval.State)}")"></span>
-                        }
-                    </div>
-                }
-                else { <p class="muted">@T("尚無健康歷史", "暂无健康历史", "No health history")</p> }
+                <HealthTimeline History="workspace.History" End="workspace.HealthEnd" Hours="workspace.HealthHours" />
                 @if (workspace.Probes is { } probes)
                 {
                     <ul class="list">
                         @foreach (HealthCheckObservation check in probes.Items)
                         {
                             <li class="heading">
-                                <span class="@(check.Kind == HealthCheckObservationKind.Healthy ? "good" : "warn")">@ObservationLabel(check.Kind)</span>
-                                <small>@ConsoleText.Time(check.ObservedAt) UTC</small>
+                                <span class="@(check.Kind == HealthCheckObservationKind.Healthy ? "good" : check.Kind == HealthCheckObservationKind.Degraded ? "warn" : "bad")">@ObservationLabel(check.Kind)</span>
+                                @if (check.InstanceName is { } name) { <span class="check-instance">@name</span> }
+                                <small>@($"{check.ObservedAt:MM/dd HH:mm:ss} UTC")</small>
                             </li>
                         }
                     </ul>
-                    @if (probes.Items.Count == 0) { <p class="muted">@T("尚無健康檢查資料", "暂无健康检查数据", "No health check data")</p> }
-                    <nav class="actions">
-                        @if (Number > 1) { <a class="button" href="@(ChecksLink(Number - 1))">@T("上一頁", "上一页", "Previous")</a> }
-                        @if (probes.HasMore && Number < 1000) { <a class="button" href="@(ChecksLink(Number + 1))">@T("下一頁", "下一页", "Next")</a> }
-                    </nav>
+                    @if (probes.Items.Count == 0) { <p class="muted">@T("此時段尚無逐筆檢查紀錄", "此时段暂无逐条检查记录", "No individual checks recorded in this period")</p> }
+                    @if (Number > 1 || probes.HasMore)
+                    {
+                        <nav class="actions" aria-label="@T("檢查紀錄分頁", "检查记录分页", "Check pages")">
+                            @if (Number > 1) { <a class="button" href="@(ChecksLink(Number - 1))">@T("上一頁", "上一页", "Previous")</a> }
+                            <span>@T($"第 {Number} 頁", $"第 {Number} 页", $"Page {Number}")</span>
+                            @if (probes.HasMore) { <a class="button" href="@(ChecksLink(Number + 1))">@T("下一頁", "下一页", "Next")</a> }
+                        </nav>
+                    }
+                }
+                else if (ShowChecks)
+                {
+                    <p class="warn">@T("檢查紀錄載入失敗", "检查记录加载失败", "Unable to load checks")</p>
                 }
             </section>
         }
@@ -250,6 +254,8 @@
     [SupplyParameterFromQuery] private string? Action { get; set; }
     [SupplyParameterFromQuery] private long? FromUnix { get; set; }
     [SupplyParameterFromQuery] private long? ToUnix { get; set; }
+    [SupplyParameterFromQuery] private int? HealthHours { get; set; }
+    [SupplyParameterFromQuery] private long? ChecksUntil { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private int? LogPage { get; set; }
     private int LogNumber => Math.Clamp(LogPage ?? 1, 1, 100);
@@ -259,7 +265,7 @@
     private bool loading = true;
     private bool failed;
     private TimeSeriesPoint[] points = [];
-    private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 1000);
+    private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : Active == "health" && ShowChecks ? int.MaxValue / 50 : 1000);
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
     private InventoryContext Inventory => InventoryContext.Read(HttpContext.Request.Query);
@@ -272,7 +278,7 @@
         try
         {
             Task<ApplicationWorkspaceData?> ReadAsync() =>
-                Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, token, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
+                Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, token, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber, HealthHours, ChecksUntil);
 
             data = await ReadAsync();
             // Registration can reach Resources before Observability receives the approval event.
@@ -329,10 +335,12 @@
         _ => T("HTTP 統計不完整", "HTTP 统计不完整", "Partial HTTP statistics")
     };
 
-    private string ChecksLink(int page) => Link("health", page, checks: true) + "#checks";
+    private string ChecksLink(int page) => Link("health", page, checks: true, until: data?.HealthEnd.UtcTicks) + "#checks";
 
-    private string Link(string tab, int page = 1, Guid? instance = null, bool? checks = null) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
+    private string Link(string tab, int page = 1, Guid? instance = null, bool? checks = null, int? hours = null, long? until = null) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
         new Dictionary<string, string?> { ["tab"] = tab, ["checks"] = tab == "health" && (checks ?? ShowChecks) ? "true" : null,
+            ["healthHours"] = tab == "health" ? (hours ?? HealthHours)?.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+            ["checksUntil"] = until?.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
             ["evidenceInstance"] = tab == "events" ? (instance ?? EvidenceInstance)?.ToString("D") : null,
             ["traceId"] = tab == "events" && instance is null ? TraceFilter : null,

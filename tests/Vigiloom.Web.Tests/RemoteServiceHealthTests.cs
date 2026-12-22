@@ -74,7 +74,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             };
             if (value is ServiceHealthHistory or ServiceHttpMetrics)
             {
-                Assert.AreEqual(databaseTime.AddMinutes(-30), DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString(), CultureInfo.InvariantCulture));
+                Assert.AreEqual(value is ServiceHealthHistory ? databaseTime.AddHours(-1) : databaseTime.AddMinutes(-30), DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString(), CultureInfo.InvariantCulture));
                 Assert.AreEqual(databaseTime, DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["to"].ToString(), CultureInfo.InvariantCulture));
             }
             return value is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };

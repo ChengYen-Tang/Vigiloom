@@ -10,7 +10,8 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
     ServiceQueries services, TimeProvider clock, ILogger<ApplicationWorkspaceReader> logger)
 {
     internal async Task<ApplicationWorkspaceData?> ReadAsync(Guid id, string tab, int page, long? fromUnix, long? toUnix,
-        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1, bool showChecks = false, int logPage = 1)
+        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1, bool showChecks = false, int logPage = 1,
+        int? healthHours = null, long? checksUntil = null)
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null)
@@ -46,13 +47,20 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                 return new(detail, await status) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Logs = await logs, Traces = await traces };
             default:
                 // Health history rejects windows ahead of SQL Server's clock.
-                DateTimeOffset healthEnd = detail.ServerTime;
-                DateTimeOffset healthStart = healthEnd.AddMinutes(-30);
-                Task<ServiceHttpMetrics> metrics = services.MetricsAsync(id, healthStart, healthEnd, token);
-                Task<ServiceHealthHistory?> history = services.HistoryAsync(id, healthStart, healthEnd, token);
-                Task<HealthObservationPage>? probes = showChecks ? services.ObservationsAsync(id, page, token) : null;
+                int hours = healthHours is 6 or 12 or 24 or 168 ? healthHours.Value : 1;
+                DateTimeOffset end = showChecks && checksUntil is { } ticks && ticks >= TimeSpan.FromHours(hours).Ticks && ticks <= detail.ServerTime.UtcTicks
+                    ? new DateTimeOffset(ticks, TimeSpan.Zero) : detail.ServerTime;
+                DateTimeOffset start = end.AddHours(-hours);
+                Task<ServiceHttpMetrics> metrics = services.MetricsAsync(id, detail.ServerTime.AddMinutes(-30), detail.ServerTime, token);
+                Task<ServiceHealthHistory?> history = ReadEvidenceAsync(services.HistoryAsync(id, start, end, token), id, "health history", token);
+                Task<HealthObservationPage?>? probes = showChecks
+                    ? ReadEvidenceAsync(services.ObservationsAsync(id, page, start, end, token), id, "health checks", token) : null;
                 await Task.WhenAll(health, metrics, history, probes ?? Task.CompletedTask);
-                return new(detail, await health) { Metrics = await metrics, History = await history, Probes = probes is null ? null : await probes };
+                return new(detail, await health)
+                {
+                    Metrics = await metrics, History = await history, HealthHours = hours, HealthEnd = end,
+                    Probes = probes is null ? null : await probes
+                };
         }
     }
 
@@ -77,6 +85,8 @@ public sealed record ApplicationWorkspaceData(ServiceDetailsDto Detail, ServiceH
     internal bool HasHttpMetrics => Metrics is { RequestCount: not null } or { ErrorRatio: not null } or { P95Milliseconds: not null };
     internal ServiceInstancePage? Instances { get; init; }
     internal DateTimeOffset? From { get; init; }
+    internal int HealthHours { get; init; }
+    internal DateTimeOffset HealthEnd { get; init; }
     internal HealthObservationPage? Probes { get; init; }
     internal DateTimeOffset? Until { get; init; }
     internal ServiceEvidencePage<ServiceLogEvidence>? Logs { get; init; }

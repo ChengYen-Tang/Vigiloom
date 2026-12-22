@@ -198,14 +198,8 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             schedule.LastTransitionGeneration = work.Lease.Generation;
         }
-        HealthObservation? latest = await db.HealthObservations.Where(x => x.TargetId == lease.TargetId && x.ReportId == null)
-            .OrderByDescending(x => x.ObservedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
-        if (latest is null)
-            db.HealthObservations.Add(new HealthObservation(lease.TargetId, lease.Generation, network.Generation,
-                work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
-        else
-            latest.Update(lease.Generation, network.Generation, work.ServiceVersion, work.InstanceVersion,
-                work.TargetVersion, network.Version, kind, observedAt, receivedAt);
+        db.HealthObservations.Add(new HealthObservation(lease.TargetId, lease.Generation, network.Generation,
+            work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
         await db.SaveChangesAsync(token);
         int completed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {work.IntervalSeconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", token);
         if (completed != 1) return false;
@@ -316,7 +310,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         Guid policyId, long policyGeneration, DateTimeOffset prior, CancellationToken token)
     {
         long? generation = await db.HealthObservations.AsNoTracking().Where(x => x.TargetId == targetId && x.ObservedAt == prior)
-            .Select(x => (long?)x.NetworkGeneration).SingleOrDefaultAsync(token);
+            .OrderByDescending(x => x.RowId).Select(x => (long?)x.NetworkGeneration).FirstOrDefaultAsync(token);
         DateTimeOffset? boundary = generation is null ? null : await db.HealthNetworkRevisions.AsNoTracking()
             .Where(x => x.PolicyId == policyId && x.Generation > generation && x.Generation <= policyGeneration)
             .OrderBy(x => x.Generation).Select(x => (DateTimeOffset?)x.OccurredAt).FirstOrDefaultAsync(token);
