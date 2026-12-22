@@ -135,7 +135,12 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             Assert.AreEqual("1.5", edited.QuerySelector("input[name='Input.Memory']")?.GetAttribute("value"));
             Assert.AreEqual("GB", edited.QuerySelector("select[name='Input.MemoryUnit'] option[selected]")?.GetAttribute("value"));
             Assert.AreEqual("/settings?search=CPU", edited.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
-            Assert.AreEqual(4, edited.QuerySelectorAll("dialog .tabs a[href$='?settingsSearch=CPU']").Length);
+            Assert.AreSequenceEqual(
+            [
+                "/settings/telemetry-retention?settingsSearch=CPU",
+                "/settings/stability?settingsSearch=CPU",
+                "/settings/otlp-networks?settingsSearch=CPU"
+            ], edited.QuerySelectorAll("dialog .tabs a").Select(link => link.GetAttribute("href")), SequenceOrder.InAnyOrder);
 
             fields["Input.ErrorPercent"] = "";
             fields["Input.CpuPercent"] = "";

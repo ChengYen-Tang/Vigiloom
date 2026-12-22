@@ -5,10 +5,8 @@ extern alias ResourcesHost;
 
 using Hangfire;
 using Hangfire.Common;
-using Hangfire.SqlServer;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
-using Vigiloom.Infrastructure.Scheduling;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -99,7 +97,9 @@ public sealed class McpIntegrationTests(TestContext context)
             evidence.MapPost("/internal/v1/audit/event-access", () => Results.Ok());
             await evidence.StartAsync(token);
             string source = evidence.Urls.Single();
-            _ = new SqlServerStorage(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: true));
+            // Hangfire's process-wide logger may still point to a previously disposed test host.
+            GlobalConfiguration.Configuration.UseNoOpLogProvider();
+            await HangfireSchemaInstaller.InstallAsync(database.ConnectionString, token);
             using WebApplicationFactory<Program> web = Server<Program>(builder =>
             {
                 builder.UseSetting("Hangfire:Enabled", "false");
