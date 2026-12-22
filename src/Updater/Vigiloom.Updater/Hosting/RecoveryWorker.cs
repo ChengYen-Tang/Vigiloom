@@ -13,6 +13,17 @@ namespace Vigiloom.Updater.Hosting;
 /// <summary>Owns recovery and serial update processing for one installed Agent.</summary>
 internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<RecoveryWorker> logger) : BackgroundService
 {
+    private (Guid Id, UpdatePhase Phase)? lastLoggedUpdate;
+
+    // Requests and recovery run serially and can observe the same journal entry on every poll.
+    internal void LogUpdatePhase(Guid id, UpdatePhase phase)
+    {
+        if (lastLoggedUpdate == (id, phase)) return;
+        lastLoggedUpdate = (id, phase);
+        LogLevel level = phase is UpdatePhase.Failed or UpdatePhase.RollbackFailed ? LogLevel.Warning : LogLevel.Information;
+        logger.Log(level, "Updater update {UpdateId}: {Phase}.", id, phase);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         string? root = configuration["Vigiloom:Updater:InstallationRoot"];
@@ -109,7 +120,9 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                         try
                         {
                             UpdateRequestResult result = await processor.ProcessAsync(request, token);
-                            logger.LogInformation("Updater request result: {Assignment}, {Phase}.", result.Assignment, result.State?.Phase);
+                            if (result.State is { } state) LogUpdatePhase(state.Id, state.Phase);
+                            else if (result.Assignment != CurrentAssignmentStatus.Changed)
+                                logger.LogWarning("Updater request result: {Assignment}.", result.Assignment);
                         }
                         finally
                         {
@@ -279,7 +292,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                     logger.LogWarning("Updater could not remove old package files: {ErrorType}.", error.GetType().Name);
                 }
                 if (state is null) return true;
-                logger.LogInformation("Updater recovery state: {Phase}.", state.Phase);
+                LogUpdatePhase(state.Id, state.Phase);
                 return true;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
