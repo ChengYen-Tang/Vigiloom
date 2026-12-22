@@ -1,6 +1,6 @@
 @using Vigiloom.Contracts.Services
 
-<details class="dependency-checks">
+<details class="dependency-checks" data-live-detail="dependencies-@InstanceId">
     <summary>@T("依賴項目", "依赖项", "Dependencies") · @Checks.Count(check => check.Available)/@Checks.Length</summary>
     <dl>
         @foreach (DependencyCheck check in Checks)
@@ -19,6 +19,7 @@
 </details>
 
 @code {
+    [Parameter, EditorRequired] public Guid InstanceId { get; set; }
     [Parameter, EditorRequired] public DependencyCheck[] Checks { get; set; } = [];
     [Parameter, EditorRequired] public DateTimeOffset CheckedAt { get; set; }
 

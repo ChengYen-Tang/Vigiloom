@@ -47,7 +47,7 @@
     }
     @if (!string.IsNullOrEmpty(entry.Content) && entry.Content != entry.Summary)
     {
-        <details class="event-raw">
+        <details class="event-raw" data-live-detail="raw-log-@MessageId">
             <summary>@T("檢視原文", "查看原文", "View original")</summary>
             <pre class="log-text">@entry.Content</pre>
         </details>

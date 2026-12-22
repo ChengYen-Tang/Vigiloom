@@ -69,7 +69,7 @@
                                 <span class="badge @ApplicationStatus.Color(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationStatus.Label(state))</span>
                                 @if (item is { Retired: false, CheckedAt: DateTimeOffset at, Dependencies: { Length: > 0 } checks })
                                 {
-                                    <DependencyDetails Checks="checks" CheckedAt="at" />
+                                    <DependencyDetails InstanceId="item.Id" Checks="checks" CheckedAt="at" />
                                 }
                             </td>
                             <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>

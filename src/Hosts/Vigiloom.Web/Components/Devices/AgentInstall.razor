@@ -74,7 +74,7 @@ else
                 @if (releases?.Items.Count == 0) { <p class="muted">@T("本頁沒有發布版本", "本页没有发布版本", "No releases on this page")</p> }
                 @foreach (AgentRelease release in releases?.Items ?? [])
                 {
-                    <details>
+                    <details data-live-detail="release-@release.Version">
                         <summary>@release.Version@if (release.Preview) { <small> · @T("預覽版", "预览版", "Preview")</small> }</summary>
                         <ul class="list">
                         @foreach (AgentReleaseAsset asset in release.Assets)
@@ -152,7 +152,7 @@ else
                                 <option value="compat" selected="@compatibility">@CpuEdition.Compatibility</option>
                             </select>
                         </label>
-                        <details><summary>@T("如何選擇 CPU 版本？", "如何选择 CPU 版本？", "Which CPU edition?")</summary><small>@CpuEdition.Requirements</small></details>
+                        <details data-live-detail="cpu-guide"><summary>@T("如何選擇 CPU 版本？", "如何选择 CPU 版本？", "Which CPU edition?")</summary><small>@CpuEdition.Requirements</small></details>
                         <label>@T("版本", "版本", "Version")
                             <select name="version">@foreach (string version in installable.Select(item => item.Version).Distinct())
                             { <option value="@version" selected="@(version == effectiveVersion)">@version</option> }</select>

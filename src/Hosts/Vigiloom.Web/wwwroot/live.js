@@ -7,6 +7,13 @@ let urgent = false;
 const workspace = () => document.querySelector(".console[data-areas]");
 const monitoring = /\b(Ping|Speed|Host|HostLogs|Application|Events)\b/;
 
+// Keep only disclosure state for this view. Live data can reorder or temporarily omit rows.
+const disclosures = new Map();
+document.addEventListener("toggle", ({ target }) => {
+    if (target.matches("details[data-live-detail]"))
+        disclosures.set(target.dataset.liveDetail, target.open);
+}, true);
+
 function schedule(priority) {
     if (!workspace()) return;
     pending = true;
@@ -95,7 +102,15 @@ Blazor.addEventListener("enhancednavigationend", () => {
         form.inert = false;
         delete form.dataset.refreshLock;
     }
-    if (location.href === refreshRequest) history.replaceState(history.state, "", refreshUrl);
+    if (location.href === refreshRequest) {
+        history.replaceState(history.state, "", refreshUrl);
+        for (const panel of document.querySelectorAll("details[data-live-detail]")) {
+            const open = disclosures.get(panel.dataset.liveDetail);
+            if (open !== undefined) panel.open = open;
+        }
+    } else {
+        disclosures.clear();
+    }
     if (location.href !== refreshUrl) edited = null;
     refreshUrl = refreshRequest = null;
     lastRead = Date.now();

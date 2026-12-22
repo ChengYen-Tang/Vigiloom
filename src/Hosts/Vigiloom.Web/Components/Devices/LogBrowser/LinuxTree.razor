@@ -2,7 +2,7 @@
 @foreach (IGrouping<bool, LogCategory> section in Categories.Where(x => x.Kind == AgentLogSourceKind.Journal && x.Channel is not null)
     .OrderBy(x => x.Channel).GroupBy(x => x.Channel!.EndsWith(".service", StringComparison.Ordinal)).OrderBy(x => x.Key))
 {
-    <details open>
+    <details open data-live-detail="journal-@section.Key">
         <summary>@(section.Key ? T("服務", "服务", "Services") : T("系統與其他識別碼", "系统与其他标识符", "System and other identifiers"))</summary>
         @foreach (LogCategory item in section) { @Item(item) }
     </details>

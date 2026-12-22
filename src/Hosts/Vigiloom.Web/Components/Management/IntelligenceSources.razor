@@ -41,7 +41,7 @@
                     <label>@T("更新間隔（秒）", "更新间隔（秒）", "Update interval (s)")<InputNumber @bind-Value="Input.Interval" min="300" max="604800" required /></label>
                     <label>@T("資料過期（秒）", "数据过期（秒）", "Stale after (s)")<InputNumber @bind-Value="Input.Stale" min="3600" max="2592000" required /></label>
                 </div>
-                <details open="@(error is not null)">
+                <details open="@(error is not null)" data-live-detail="import-limits-@current.Key">
                     <summary>@T("匯入上限", "导入上限", "Import limits") · @(Input.Bytes >= 1048576 ? $"{Input.Bytes / 1048576m:0.##} MiB" : $"{Input.Bytes:N0} B") · @Input.Records.ToString("N0") @T("筆", "条", "records")</summary>
                     <div class="form-grid dialog-settings-form">
                         <label>@T("檔案上限（bytes）", "文件上限（bytes）", "File limit (bytes)")<InputNumber @bind-Value="Input.Bytes" min="1024" max="@IntelligencePolicyLimits.ByteLimit(current.Key)" required /></label>
@@ -52,7 +52,7 @@
             </EditForm>
             @if (revisions?.Items.Count > 0)
             {
-                <details>
+                <details data-live-detail="revisions-@current.Key">
                     <summary>@T("版本紀錄", "版本记录", "Revision history")</summary>
                     <ul class="list">
                         @foreach (IntelligenceRevisionView revision in revisions?.Items ?? [])

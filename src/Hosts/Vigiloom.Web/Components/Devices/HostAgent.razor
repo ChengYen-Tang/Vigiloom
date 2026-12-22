@@ -64,7 +64,7 @@
                         <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {
-                            <details><summary>@T("查看原因", "查看原因", "View reason")</summary><small>@FailureLabel(failure)</small></details>
+                            <details data-live-detail="update-@item.UpdateId"><summary>@T("查看原因", "查看原因", "View reason")</summary><small>@FailureLabel(failure)</small></details>
                         }</td></tr>
                 }
             </tbody>

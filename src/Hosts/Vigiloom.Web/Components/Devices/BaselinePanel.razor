@@ -23,7 +23,7 @@
         <ul class="list">
             @foreach (BaselineCheckView check in view.Checks)
             {
-                <li><details><summary>@CheckTitle(check) · @Outcome(check)</summary>
+                <li><details data-live-detail="baseline-@check.SourceKey"><summary>@CheckTitle(check) · @Outcome(check)</summary>
                     @if (check.Definition is { } definition)
                     {
                         <small>@T("適用範圍", "适用范围", "Applies to") · @string.Join(", ", definition.Versions.Select(Platform))</small>

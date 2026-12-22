@@ -29,6 +29,7 @@ using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Infrastructure.Clients.Resources;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Testing.SqlServer;
 
@@ -135,8 +136,16 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(tree).ToBeHiddenAsync();
         await host.Locator("#log-tree-switch").PressAsync("Space");
         await Assertions.Expect(tree).ToBeVisibleAsync();
+        ILocator windows = tree.Locator("details").Filter(new() { HasText = "Windows 記錄" });
+        await Assertions.Expect(windows).ToHaveJSPropertyAsync("open", true);
+        await windows.Locator("summary").ClickAsync();
         await host.Locator("label[for=log-tree-switch]").ClickAsync();
         await Assertions.Expect(tree).ToBeHiddenAsync();
+        data.LatestLog = "new log";
+        factory.Services.GetRequiredService<ChangeSignals>().Mark(ChangeArea.Resources);
+        await Assertions.Expect(host.GetByText("new log", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 10000 });
+        await Assertions.Expect(windows).ToHaveJSPropertyAsync("open", false);
+        data.LatestLog = "latest log";
         (DateTimeOffset start, DateTimeOffset end) = data.LogRange;
         Assert.AreEqual(TimeSpan.FromHours(24), end - start);
         ILocator pages = host.Locator(".log-pages");
@@ -332,11 +341,12 @@ public sealed class HostDetailsSnapshotBrowserTests
                 new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/removed", 0) { AgentId = agent }
             ]);
         public Task LogGate { get; set; } = Task.CompletedTask;
+        public string LatestLog { get; set; } = "latest log";
         public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
         {
             await LogGate.WaitAsync(token);
             LogRange = (from, until);
-            string text = filter?.Page == 3 ? "oldest log" : cursor is null ? "latest log" : "older log";
+            string text = filter?.Page == 3 ? "oldest log" : cursor is null ? LatestLog : "older log";
             return filter is { EventId: 1, Process: "agent.exe" }
                 ? new([new(agent, message, Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent, "System", 1, now, now, "",
                     "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)

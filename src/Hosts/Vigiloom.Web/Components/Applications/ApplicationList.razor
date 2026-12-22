@@ -35,7 +35,7 @@
     @{ bool allPartial = canRead && rows.Length > 0 && rows.All(row => row.Summary?.MetricsIncomplete == true); }
     @if (canRead && rows.Length > 1 && rows.Any(row => row.Summary?.ErrorRatio is not null || row.Summary?.P95Milliseconds is not null))
     {
-        <details class="card comparison-panel">
+        <details class="card comparison-panel" data-live-detail="service-comparison">
             <summary>@T("服務效能比較", "服务性能比较", "Service performance comparison") <small>@T("本頁前 4 筆 · 依錯誤率、P95 排序", "本页前 4 条 · 按错误率、P95 排序", "Top 4 on this page by error rate, then P95")</small></summary>
             @if (allPartial) { <small class="warn">@PartialHttp</small> }
             <div class="comparison" tabindex="0" role="region" aria-label="@T("服務效能比較", "服务性能比较", "Service performance comparison")">
