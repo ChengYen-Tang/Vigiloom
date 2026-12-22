@@ -31,7 +31,7 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try { await current.StopAsync(timeout.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-        catch (InvalidOperationException) { }
+        catch (Exception error) when (error is InvalidOperationException or TimeoutException) { }
     }
 
     public async Task<AgentSettingsSnapshot?> ReadSettingsAsync(Uri address, string credential, CancellationToken token)
@@ -44,7 +44,7 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try { return await current.InvokeAsync<AgentSettingsSnapshot?>("ReadSettings", credential, timeout.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
-        catch (Exception error) when (error is InvalidOperationException or IOException or Microsoft.AspNetCore.SignalR.HubException) { return null; }
+        catch (Exception error) when (IsConnectionFailure(error)) { return null; }
     }
 
     public async Task<HttpStatusCode?> SendAsync(Uri address, string credential, AgentHeartbeatReport? report, CancellationToken token)
@@ -69,6 +69,10 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
             return (HttpStatusCode)await current.InvokeAsync<int>("Heartbeat", credential, report, timeout.Token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
-        catch (Exception error) when (error is InvalidOperationException or IOException or Microsoft.AspNetCore.SignalR.HubException) { return null; }
+        catch (Exception error) when (IsConnectionFailure(error)) { return null; }
     }
+
+    // SignalR can fault a pending call with TimeoutException independently of our cancellation deadline.
+    private static bool IsConnectionFailure(Exception error) =>
+        error is TimeoutException or InvalidOperationException or IOException or Microsoft.AspNetCore.SignalR.HubException;
 }
