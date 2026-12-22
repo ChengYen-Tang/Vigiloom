@@ -53,7 +53,7 @@ internal sealed class PackageTools(IAgentAssignments assignments,
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Upgrade or roll back an Agent to a cached package. Confirm the target version and device with the user first. Pass null packageId to clear the assignment. Poll get_agent_version for progress.")]
+     Description("Upgrade or roll back an Agent to a cached package. Confirm the target version and device with the user first. Pass null packageId to clear the assignment. Poll query_devices.get_agent_version for progress.")]
     public async Task<AssignmentChange> AssignAgentVersion(Guid agentId, Guid? packageId, string revision, CancellationToken token)
     {
         VersionAssignmentResult result = await assignments.SetAsync(agentId, packageId, revision, http.ActorId(), token);

@@ -69,7 +69,7 @@ internal sealed class RuleTools(SigmaRuleAccess sigma,
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Stage a custom baseline. Use activate_intelligence_revision for publication.")]
+     Description("Stage a custom baseline. Use manage_intelligence.activate_intelligence_revision for publication.")]
     public Task<CustomBaselineStageResult> SaveBaselineDraft(CancellationToken token, BaselineCheck input, Guid? sourceId = null, string? expectedVersion = null) =>
         baseline.SaveAsync(sourceId, expectedVersion, input, http.ActorId(), token);
 }

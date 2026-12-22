@@ -155,12 +155,12 @@ public sealed class McpIntegrationTests(TestContext context)
                 Assert.AreNotEqual(true, response.IsError, name + " " + response.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
                 return response.StructuredContent!.Value;
             }
-            JsonElement created = await Call(writer, "create_group", new() { ["input"] = new GroupInput("QA", "isolated") });
+            JsonElement created = await Call(writer, "add_monitoring_target", new() { ["create_group"] = new { input = new GroupInput("QA", "isolated") } });
             JsonElement group = created.GetProperty("group");
             Guid id = group.GetProperty("id").GetGuid();
             JsonElement found = await Call(viewer, "list_groups", new() { ["search"] = "QA", ["page"] = 1 });
             Assert.AreEqual(id, found.GetProperty("items")[0].GetProperty("id").GetGuid());
-            JsonElement job = await Call(viewer, "get_yara_scan", new() { ["deviceId"] = deviceId, ["scanId"] = scanId });
+            JsonElement job = await Call(viewer, "query_yara_scans", new() { ["get_yara_scan"] = new { deviceId, scanId } });
             Assert.AreEqual(scanId, job.GetProperty("id").GetGuid());
             Assert.AreEqual(now, job.GetProperty("startedAt").GetDateTimeOffset());
             await Call(writer, "delete_group", new() { ["id"] = id, ["version"] = group.GetProperty("version").GetString() });
@@ -172,14 +172,14 @@ public sealed class McpIntegrationTests(TestContext context)
             const string trigger = "vigiloom-mcp-test";
             schedules.AddOrUpdate(trigger, Job.FromExpression<INetworkAutomaticSpeedJob>(job => job.RunAsync(CancellationToken.None), "isolated"),
                 Cron.Never(), new RecurringJobOptions());
-            JsonElement scheduleList = await Call(writer, "list_schedules", new());
+            JsonElement scheduleList = await Call(writer, "read_schedules", new() { ["list_schedules"] = new { } });
             Assert.AreEqual(trigger, scheduleList.GetProperty("items")[0].GetProperty("id").GetString());
-            JsonElement scheduled = await Call(writer, "trigger_schedule", new() { ["scheduleId"] = trigger });
+            JsonElement scheduled = await Call(writer, "run_schedule", new() { ["trigger_schedule"] = new { scheduleId = trigger } });
             string runId = scheduled.GetProperty("jobId").GetString()!;
-            JsonElement run = await Call(writer, "get_scheduled_run", new() { ["jobId"] = runId });
+            JsonElement run = await Call(writer, "read_schedules", new() { ["get_scheduled_run"] = new { jobId = runId } });
             Assert.AreEqual("Enqueued", run.GetProperty("state").GetString());
-            foreach (string action in new[] { "delete_scheduled_run", "requeue_scheduled_run" })
-                Assert.IsTrue((await Call(writer, action, new() { ["jobId"] = runId })).GetProperty("accepted").GetBoolean());
+            Assert.IsTrue((await Call(writer, "delete_scheduled_run", new() { ["jobId"] = runId })).GetProperty("accepted").GetBoolean());
+            Assert.IsTrue((await Call(writer, "run_schedule", new() { ["requeue_scheduled_run"] = new { jobId = runId } })).GetProperty("accepted").GetBoolean());
             await Call(writer, "remove_schedule", new() { ["scheduleId"] = trigger });
             Assert.AreEqual(4, await resourcesDb.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS [Value] FROM scheduling.DashboardAudit WHERE ActorId = {admin.McpActorId!.Value} AND Result = 'accepted'

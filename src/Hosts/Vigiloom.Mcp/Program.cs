@@ -89,6 +89,7 @@ builder.Services.AddMcpServer()
     .WithTools<FileTools>()
     .WithTools<ScheduleTools>()
     .WithTools<GroupTools>();
+builder.Services.PostConfigure<ModelContextProtocol.Server.McpServerOptions>(ToolCatalog.GroupTools);
 
 WebApplication app = builder.Build();
 app.UseAuthentication();

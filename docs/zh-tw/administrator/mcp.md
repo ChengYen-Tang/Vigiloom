@@ -7,7 +7,18 @@
 3. 選擇 **Streamable HTTP**，填入以 `/mcp` 結尾的 HTTPS Gateway 網址。設定用戶端每次請求帶上 `Authorization: Bearer <PAT>`。請勿將 Token 貼到對話、網址或工具參數。
 4. 列出工具，先以 `{"page":1}` 呼叫 `list_groups`。從結果選一個群組 ID，作為 `get_workspace` 的 `groupId`。完整對照見[工具清單](../../mcp-coverage.md)。
 
-唯讀可查詢監控資料與匯出。管理員另可修改設定和執行管理操作。兩種角色皆無法管理帳號、權限或憑證。請在 AI 用戶端設定永久刪除、公開資料、升級及回滾前須確認。編輯前先查目前版本。指派 Agent 版本後，以相同 Agent ID 呼叫 `get_agent_version` 查看進度。掃描則以設備和掃描 ID 呼叫 `get_yara_scan`。
+唯讀可查詢監控資料與匯出。管理員另可修改設定和執行管理操作。兩種角色皆無法管理帳號、權限或憑證。請在 AI 用戶端設定永久刪除、公開資料、升級及回滾前須確認。編輯前先查目前版本。
+
+## 使用整合工具
+
+更新後請重新載入用戶端的工具清單。每次只選一個操作，把參數放在操作名稱底下。沒有參數時傳入 `{}`。原本直接呼叫的工具若已整合，請依[工具對照表](../../mcp-coverage.md#role-and-api-map)更新呼叫方式。
+
+| 目的 | 工具 | 參數 |
+| --- | --- | --- |
+| 查看群組詳情 | `query_groups` | `{"get_group":{"id":"<群組 ID>"}}` |
+| 查看 Agent 版本指派進度 | `query_devices` | `{"get_agent_version":{"agentId":"<Agent ID>"}}` |
+| 查看 YARA 掃描結果 | `query_yara_scans` | `{"get_yara_scan":{"deviceId":"<設備 ID>","scanId":"<掃描 ID>"}}` |
+| 列出排程（管理員） | `read_schedules` | `{"list_schedules":{}}` |
 
 ## 下載資料
 

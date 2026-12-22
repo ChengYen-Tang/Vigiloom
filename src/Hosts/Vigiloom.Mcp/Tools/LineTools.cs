@@ -30,7 +30,7 @@ internal sealed class LineTools(LineManagement line,
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Send an actual test message to an approved LINE group. Confirm with the user first. Poll get_line_delivery for status.")]
+     Description("Send an actual test message to an approved LINE group. Confirm with the user first. Poll read_line.get_line_delivery for status.")]
     public async Task<TestDelivery> SendLineTest(Guid groupId, CancellationToken token) =>
         new(await line.EnqueueTestAsync(groupId, token) ?? throw new McpException("LINE test was not accepted."));
 

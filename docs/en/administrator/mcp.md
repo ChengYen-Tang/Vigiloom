@@ -7,7 +7,18 @@
 3. Select **Streamable HTTP** and the displayed Gateway URL ending in `/mcp`. Configure the client to send `Authorization: Bearer <PAT>` with each request. Use HTTPS. Keep the token out of chat, URLs and tool arguments.
 4. List tools and call `list_groups` with `{"page":1}`. Use a returned ID as `groupId` in `get_workspace`. See the [tool inventory](../../mcp-coverage.md).
 
-Read only permits monitoring queries and exports. Administrator also permits configuration changes and operations. Both roles exclude account, permission and credential management. Require confirmation in the AI client before permanent deletion, disclosure, upgrades or rollbacks. Read the current resource version before editing. For an Agent assignment, poll `get_agent_version` with the same Agent ID. For scans, poll `get_yara_scan` with the device and scan IDs.
+Read only permits monitoring queries and exports. Administrator also permits configuration changes and operations. Both roles exclude account, permission and credential management. Require confirmation in the AI client before permanent deletion, disclosure, upgrades or rollbacks. Read the current resource version before editing.
+
+## Use grouped tools
+
+Refresh the client's tool list after upgrading. Choose one operation per call and put its arguments under the operation name. Use `{}` for an operation without arguments. Check the [tool map](../../mcp-coverage.md#role-and-api-map) to update existing calls.
+
+| Task | Tool | Arguments |
+| --- | --- | --- |
+| Inspect a group | `query_groups` | `{"get_group":{"id":"<group-id>"}}` |
+| Check an Agent version assignment | `query_devices` | `{"get_agent_version":{"agentId":"<agent-id>"}}` |
+| Check a YARA scan | `query_yara_scans` | `{"get_yara_scan":{"deviceId":"<device-id>","scanId":"<scan-id>"}}` |
+| List schedules (Administrator) | `read_schedules` | `{"list_schedules":{}}` |
 
 ## Download data
 

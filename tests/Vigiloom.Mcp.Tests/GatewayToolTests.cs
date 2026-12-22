@@ -2,6 +2,7 @@ extern alias GatewayHost;
 
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol.Server;
 using System.Net.Http.Headers;
@@ -100,39 +101,49 @@ public sealed class GatewayToolTests(TestContext context)
         await using McpClient reader = await Connect(readerKey);
         IList<McpClientTool> visible = await reader.ListToolsAsync(cancellationToken: token);
         Assert.Contains(tool => tool.Name == "list_groups", visible);
-        Assert.DoesNotContain(tool => tool.Name == "create_group", visible);
+        Assert.DoesNotContain(tool => tool.Name == "add_monitoring_target", visible);
         CallToolResult found = await reader.CallToolAsync("list_groups",
             new Dictionary<string, object?> { ["search"] = "A & B", ["page"] = 2 }, cancellationToken: token);
         Assert.AreEqual(2, found.StructuredContent!.Value.GetProperty("page").GetInt32());
-        Dictionary<string, object?> input = new() { ["input"] = new GroupInput("QA", "Test") };
+        Dictionary<string, object?> input = new() { ["create_group"] = new { input = new GroupInput("QA", "Test") } };
         McpProtocolException forbidden = await Assert.ThrowsExactlyAsync<McpProtocolException>(
-            () => reader.CallToolAsync("create_group", input, cancellationToken: token).AsTask());
+            () => reader.CallToolAsync("add_monitoring_target", input, cancellationToken: token).AsTask());
         Assert.Contains("Access forbidden", forbidden.Message);
         Assert.IsEmpty(writes);
         await using McpClient administrator = await Connect(adminKey);
         IList<McpClientTool> all = await administrator.ListToolsAsync(cancellationToken: token);
-        Assert.Contains(tool => tool.Name == "create_group", all);
+        Assert.Contains(tool => tool.Name == "add_monitoring_target", all);
         MethodInfo[] tools = typeof(Program).Assembly.GetTypes().SelectMany(type => type.GetMethods())
             .Where(method => method.IsDefined(typeof(McpServerToolAttribute))).ToArray();
         await using AsyncServiceScope scope = mcp.Services.CreateAsyncScope();
         foreach (Type type in tools.Select(method => method.DeclaringType!).Distinct())
             _ = ActivatorUtilities.CreateInstance(scope.ServiceProvider, type);
         string ToolName(MethodInfo method) => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(method.Name);
-        Assert.AreSequenceEqual(tools.Select(ToolName).Order(StringComparer.Ordinal), all.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        static IEnumerable<string> Operations(McpClientTool tool) =>
+            tool.JsonSchema.TryGetProperty("maxProperties", out JsonElement max) && max.GetInt32() == 1
+                ? tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name)
+                : [tool.Name];
+        Assert.IsLessThan(tools.Length / 2, all.Count);
+        Assert.AreSequenceEqual(tools.Select(ToolName).Order(StringComparer.Ordinal), all.SelectMany(Operations).Order(StringComparer.Ordinal));
         Assert.AreSequenceEqual(tools.Where(method => !method.IsDefined(typeof(AuthorizeAttribute))).Select(ToolName).Order(StringComparer.Ordinal),
-            visible.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+            visible.SelectMany(Operations).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true, visible);
         Assert.Contains(tool => tool.Name == "delete_device" && tool.ProtocolTool.Annotations?.DestructiveHint == true, all);
         foreach (string excluded in new[] { "account", "credential", "token", "role", "user" })
-            Assert.DoesNotContain(tool => tool.Name.Contains(excluded, StringComparison.Ordinal), all);
+            Assert.DoesNotContain(name => name.Contains(excluded, StringComparison.Ordinal), all.SelectMany(Operations));
         await Assert.ThrowsExactlyAsync<McpProtocolException>(
             () => administrator.CallToolAsync("create_api_credential", cancellationToken: token).AsTask());
+        CallToolResult wrongGroup = await reader.CallToolAsync("query_groups", input, cancellationToken: token);
+        Assert.IsTrue(wrongGroup.IsError);
+        Dictionary<string, object?> ambiguous = new(input) { ["create_device"] = new { } };
+        CallToolResult rejected = await administrator.CallToolAsync("add_monitoring_target", ambiguous, cancellationToken: token);
+        Assert.IsTrue(rejected.IsError);
         Assert.IsEmpty(writes);
-        CallToolResult created = await administrator.CallToolAsync("create_group", input, cancellationToken: token);
+        CallToolResult created = await administrator.CallToolAsync("add_monitoring_target", input, cancellationToken: token);
         Assert.AreNotEqual(true, created.IsError);
         Assert.AreEqual(adminId, Assert.ContainsSingle(writes).ActorId);
-        CallToolResult installer = await administrator.CallToolAsync("get_agent_installer",
-            new Dictionary<string, object?> { ["version"] = "1.2.3", ["runtimeIdentifier"] = "win-x64" }, cancellationToken: token);
+        CallToolResult installer = await administrator.CallToolAsync("read_agent_releases",
+            new Dictionary<string, object?> { ["get_agent_installer"] = new { version = "1.2.3", runtimeIdentifier = "win-x64" } }, cancellationToken: token);
         string bundle = installer.StructuredContent!.Value.GetProperty("path").GetString()!;
         CallToolResult upload = await administrator.CallToolAsync("prepare_kev_import",
             new Dictionary<string, object?> { ["sourceId"] = sourceId }, cancellationToken: token);

@@ -17,7 +17,7 @@ internal sealed class FileTools(IHttpClientFactory clients)
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = false, UseStructuredContent = true)]
-    [Description("Cache an installer from the Agent release catalog. Use get_agent_installer for the download path.")]
+    [Description("Cache an installer from the Agent release catalog. Use read_agent_releases.get_agent_installer for the download path.")]
     public async Task<PackageDownload> CacheAgentInstaller(string version, string runtimeIdentifier, CancellationToken token)
     {
         using HttpClient client = clients.CreateClient("installers");

@@ -32,7 +32,7 @@ internal sealed class ScheduleTools(IHttpClientFactory clients, IHttpContextAcce
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true)]
-    [Description("Run a recurring platform job now, including its normal due checks. Confirm with the user. Poll get_scheduled_run using the returned jobId.")]
+    [Description("Run a recurring platform job now, including its normal due checks. Confirm with the user. Poll read_schedules.get_scheduled_run using the returned jobId.")]
     public Task<ScheduleResult> TriggerSchedule(string scheduleId, CancellationToken token) => SendAsync(ScheduleAction.Trigger, scheduleId, token);
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]

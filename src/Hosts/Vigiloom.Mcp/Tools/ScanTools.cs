@@ -39,19 +39,19 @@ internal sealed class ScanTools(YaraScanAccess scans,
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = false, UseStructuredContent = true),
-     Description("Request a defensive scan on a monitored host. Poll get_yara_scan with the returned ID.")]
+     Description("Request a defensive scan on a monitored host. Poll query_yara_scans.get_yara_scan with the returned ID.")]
     public async Task<ScanSummary> StartYaraScan(Guid deviceId, YaraScanRequest request, CancellationToken token) =>
         ScanSummary.From(await scans.CreateAsync(deviceId, request, http.ActorId(), token) ?? throw new McpException("Device or Agent unavailable."));
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = false, UseStructuredContent = true),
-     Description("Scan a monitored file or directory with an existing rule. Poll get_yara_scan.")]
+     Description("Scan a monitored file or directory with an existing rule. Poll query_yara_scans.get_yara_scan.")]
     public async Task<ScanSummary> StartSavedYaraScan(CancellationToken token, Guid deviceId, Guid ruleId, string path, bool directory = false) =>
         ScanSummary.From(await scans.QuickAsync(deviceId, ruleId, path, directory, http.ActorId(), token) ?? throw new McpException("Device, Agent or rule unavailable."));
 
     [Authorize(Roles = WorkspaceAccess.Administrator)]
     [McpServerTool(Destructive = true, UseStructuredContent = true),
-     Description("Request cancellation of a scan. Check get_yara_scan for its final state.")]
+     Description("Request cancellation of a scan. Check query_yara_scans.get_yara_scan for its final state.")]
     public async Task<CancellationResult> CancelYaraScan(Guid deviceId, Guid scanId, CancellationToken token) =>
         new(await scans.CancelAsync(deviceId, scanId, token));
 
