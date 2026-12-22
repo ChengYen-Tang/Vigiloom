@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Intelligence;
+using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
@@ -44,7 +45,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             select new { document.DocumentId, document.Digest }).Distinct().OrderBy(x => x.DocumentId)
             .Take(MaximumDocuments + 1)
             .Select(x => new DocumentReference(x.DocumentId, x.Digest, db.MsrcArtifacts
-                .Where(a => a.Digest == x.Digest).Select(a => (int?)a.Content.Length).FirstOrDefault()))
+                .Where(a => a.Digest == x.Digest).Select(a => a.OriginalLength ?? (int?)a.Content.Length).FirstOrDefault()))
             .ToArrayAsync(token);
         if (documents.Any(x => x.Length is null)) return new(MsrcCandidateStatus.Unavailable, []);
         if (documents.Length > MaximumDocuments || documents.Sum(x => (long)x.Length!.Value) > maximumBytes)
@@ -96,19 +97,23 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
         try
         {
             await using SqlCommand command = new("""
-                SELECT [Content] FROM [security].[MsrcArtifacts]
-                WHERE [Digest] = @digest AND DATALENGTH([Content]) = @length
+                SELECT [OriginalLength], [Content] FROM [security].[MsrcArtifacts]
+                WHERE [Digest] = @digest AND COALESCE([OriginalLength], DATALENGTH([Content])) = @length
                 """, (SqlConnection)db.Database.GetDbConnection());
             command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
             command.Parameters.Add("@digest", SqlDbType.Binary, 32).Value = entry.Digest;
             command.Parameters.Add("@length", SqlDbType.Int).Value = length;
             await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess | CommandBehavior.SingleRow, token);
             if (!await reader.ReadAsync(token)) return null;
+            bool compressed = !reader.IsDBNull(0);
+            await using Stream stream = reader.GetStream(1);
+            if (compressed) return await MsrcArtifact.ExpandAsync(stream, length, token);
             byte[] content = new byte[length];
-            await using Stream stream = reader.GetStream(0);
             await stream.ReadExactlyAsync(content, token);
             return content;
         }
+        catch (InvalidDataException) { return null; }
+        catch (EndOfStreamException) { return null; }
         finally { await db.Database.CloseConnectionAsync(); }
     }
 

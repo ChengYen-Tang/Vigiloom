@@ -22,7 +22,12 @@ public static class SecurityDataMigration
     public static async Task CopyAsync(string source, string target, bool dedicatedSecuritySource, CancellationToken token = default)
     {
         List<SqlTableDataMigration.TableMapping> mappings = Tables.Select(name => new SqlTableDataMigration.TableMapping("security", name, "security", name,
-            OptionalSourceColumns: name == "IntegrityScopes" ? ["YaraRuleId", "YaraActor"] : null)).ToList();
+            OptionalSourceColumns: name switch
+            {
+                "IntegrityScopes" => ["YaraRuleId", "YaraActor"],
+                "MsrcArtifacts" => ["OriginalLength"],
+                _ => null
+            })).ToList();
         SqlTableDataMigration.ValidateConnections(source, target);
         await using (SqlConnection connection = new(source))
         {

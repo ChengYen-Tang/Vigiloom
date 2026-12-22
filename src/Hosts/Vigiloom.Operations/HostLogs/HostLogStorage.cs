@@ -6,7 +6,7 @@ using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.HostLogs;
 
-internal static class WindowsEventStorage
+internal static class HostLogStorage
 {
     // Resolve once per distinct structure, within the caller's ingestion transaction.
     internal static async Task PackAsync(CentralLogsDbContext db, IEnumerable<HostLog> logs, CancellationToken token)
@@ -14,6 +14,11 @@ internal static class WindowsEventStorage
         Dictionary<string, List<(HostLog Log, string Values)>> groups = new(StringComparer.Ordinal);
         foreach (HostLog log in logs)
         {
+            if (log.SourceKind is AgentLogSourceKind.Journal or AgentLogSourceKind.TextFile)
+            {
+                log.PackLinux();
+                continue;
+            }
             if (log.Channel is null || !WindowsEventLayout.TrySplit(log.Content, out WindowsEventLayout split)) continue;
             if (!groups.TryGetValue(split.Pattern, out List<(HostLog, string)>? rows))
                 groups.Add(split.Pattern, rows = []);
@@ -47,13 +52,13 @@ internal static class WindowsEventStorage
 
     internal static IQueryable<HostLog> Search(IQueryable<HostLog> query, string search)
     {
-        // A match spanning a slot boundary must include an XML quote or angle bracket.
-        if (search.AsSpan().ContainsAny("<>\"'\u001f"))
-            return query.Where(x => (x.LayoutId == null ? x.Content :
-                CentralLogsDbContext.ExpandWindowsEvent(x.Layout!.Pattern, x.EventValues!)).Contains(search)
-                || x.Summary != null && x.Summary.Contains(search));
-
-        return query.Where(x => x.Content.Contains(search) || x.Summary != null && x.Summary.Contains(search) ||
-            x.LayoutId != null && (x.Layout!.Pattern.Contains(search) || Convert.ToString((object)x.EventValues!)!.Contains(search)));
+        bool expandXml = search.AsSpan().ContainsAny("<>\"'\u001f");
+        return query.Where(x => x.Summary != null && x.Summary.Contains(search) ||
+            (x.EventValues == null ? x.Content.Contains(search) :
+             x.SourceKind == AgentLogSourceKind.Journal ? Convert.ToString((object)x.EventValues)!.Replace("\u001f", HostLog.Utf8Field)
+                .Replace("\u001e", HostLog.BinaryField).Contains(search) :
+             x.SourceKind == AgentLogSourceKind.TextFile ? Convert.ToString((object)x.EventValues)!.Contains(search) :
+             expandXml ? CentralLogsDbContext.ExpandWindowsEvent(x.Layout!.Pattern, x.EventValues).Contains(search) :
+             x.Layout!.Pattern.Contains(search) || Convert.ToString((object)x.EventValues)!.Contains(search)));
     }
 }

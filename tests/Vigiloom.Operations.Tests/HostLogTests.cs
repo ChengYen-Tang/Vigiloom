@@ -210,7 +210,7 @@ public sealed class HostLogTests(TestContext context)
             using HttpResponseMessage shared = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", sharedResource, token);
             Assert.AreEqual(HttpStatusCode.OK, shared.StatusCode);
             Assert.AreEqual(72, await logs.LogRecords.CountAsync(token));
-            AgentLogRecord multiline = item with { MessageId = Guid.CreateVersion7(), Content = "start\n  continuation\n" };
+            AgentLogRecord multiline = item with { MessageId = Guid.CreateVersion7(), Content = "start\n  continuation 狀態🚀\n" };
             AgentLogRecord gap = item with { MessageId = Guid.CreateVersion7(), Content = "", Gap = new AgentLogGap(AgentLogGapReason.InvalidEncoding, 1) };
             using (HttpResponseMessage structured = await client.PostAsJsonAsync("/internal/v1/host-logs",
                 input with { Batch = batch with { BatchId = Guid.CreateVersion7(), Items = [multiline, gap] } }, token))
@@ -227,7 +227,7 @@ public sealed class HostLogTests(TestContext context)
                 <EventData><Data Name="Image">C:\test\run.exe</Data><Data Name="User">test-account</Data></EventData></Event>
                 """, "Sysmon", 1, "4", "S-1-5-18", "42");
             AgentLogRecord journal = new(Guid.CreateVersion7(), item.OccurredAt, """
-                [{"Encoding":"utf8","Value":"MESSAGE=job=start"},{"Encoding":"base64","Value":"8A=="},{"Encoding":"utf8","Value":"_SYSTEMD_UNIT=example.service"},{"Encoding":"utf8","Value":"_COMM=example"}]
+                [{"Encoding":"utf8","Value":"MESSAGE=job=start"},{"Encoding":"base64","Value":"8A=="},{"Encoding":"utf8","Value":"_SYSTEMD_UNIT=example.service"},{"Encoding":"utf8","Value":"_COMM=example"},{"Encoding":"utf8","Value":"TAG=狀態🚀"},{"Encoding":"utf8","Value":"TAG=two\u001F"}]
                 """, "test-daemon", null, "4", "1000", "69");
             foreach ((AgentLogSourceKind kind, AgentLogRecord native) in new[] { (AgentLogSourceKind.WindowsEvent, windows), (AgentLogSourceKind.Journal, journal) })
             {
@@ -258,6 +258,17 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual("example", warning.Items.Single().EventProcess);
             HostLogEvidenceView? raw = await client.GetFromJsonAsync<HostLogEvidenceView>($"/internal/v1/host-logs/{input.DeviceId:D}/{input.AgentId:D}/{journal.MessageId:D}", token);
             Assert.AreEqual(journal.Content, raw!.Content);
+            string compact = await logs.HostLogs.Where(x => x.MessageId == journal.MessageId).Select(x => x.EventValues!).SingleAsync(token);
+            Assert.DoesNotContain("Encoding", compact);
+            Assert.Contains("8A==", compact);
+            Assert.IsTrue(await logs.HostLogs.AnyAsync(x => x.MessageId == multiline.MessageId && x.EventValues == multiline.Content && x.Content == "", token));
+            foreach (string term in new[] { "狀態🚀", "base64\",\"Value\":\"8A==", "TAG=two\\u001F" })
+            {
+                HostLogPage? matches = await client.GetFromJsonAsync<HostLogPage>(
+                    $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&search={Uri.EscapeDataString(term)}", token);
+                Assert.AreEqual(journal.Content, matches!.Items.Single(x => x.MessageId == journal.MessageId).Content, term);
+                if (term == "狀態🚀") Assert.AreEqual(multiline.Content, matches.Items.Single(x => x.MessageId == multiline.MessageId).Content);
+            }
             Assert.AreEqual("job=start", raw.Fields!.Single(x => x.Name == "MESSAGE").Value);
             using HttpResponseMessage unrelated = await client.GetAsync($"/internal/v1/host-logs/{Guid.CreateVersion7():D}/{input.AgentId:D}/{journal.MessageId:D}", token);
             Assert.AreEqual(HttpStatusCode.NotFound, unrelated.StatusCode);
@@ -301,6 +312,8 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(2, await logs.EventLayouts.CountAsync(token));
             Assert.AreEqual(2, await logs.HostLogs.CountAsync(x => x.Layout!.Pattern.Contains("SubjectUserName"), token));
             await logs.Database.MigrateAsync("20261220024615_CoverHostLogFacets", token);
+            Assert.AreEqual(journal.Content, await logs.HostLogs.Where(x => x.MessageId == journal.MessageId).Select(x => x.Content).SingleAsync(token));
+            Assert.AreEqual(multiline.Content, await logs.HostLogs.Where(x => x.MessageId == multiline.MessageId).Select(x => x.Content).SingleAsync(token));
             Assert.AreEqual(second.Content, await logs.HostLogs.Where(x => x.MessageId == second.MessageId).Select(x => x.Content).SingleAsync(token));
         }, context.CancellationToken);
 }

@@ -13,7 +13,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261220082730_YaraRuleLibrary";
+        public override string LastMigrationId => "20261222133512_CompressMsrcArtifacts";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1656,6 +1656,9 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(-1);
 
+                    b.Property<int?>("OriginalLength")
+                        .HasColumnType("int");
+
                     b.Property<bool>("ProductIndexComplete")
                         .HasColumnType("bit");
 
@@ -1670,6 +1673,8 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.ToTable("MsrcArtifacts", "security", t =>
                         {
                             t.HasCheckConstraint("CK_MsrcArtifacts_Content", "DATALENGTH([Content]) BETWEEN 1 AND 67108864");
+
+                            t.HasCheckConstraint("CK_MsrcArtifacts_OriginalLength", "[OriginalLength] IS NULL OR [OriginalLength] BETWEEN 1 AND 67108864");
                         });
                 });
 

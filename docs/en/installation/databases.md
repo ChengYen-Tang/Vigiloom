@@ -51,6 +51,12 @@ Before applying `WindowsEventLayouts` for the first time, stop all older Operati
 
 To return to a version without template support, stop all Operations instances. Use the updated `CentralLogsDbContext` to migrate back to `20261220024615_CoverHostLogFacets`. Verify that the XML has been restored before starting the older binaries. Allow extra space for the expanded data and the transaction log.
 
+### Linux logs and Microsoft security documents
+
+Stop all older Operations and Security instances before migrating their databases. Start each updated service only after its migration completes. Operations stores new journal and text file entries in a compact format when it saves space. Existing logs expire normally. The Security initializer compresses existing MSRC documents individually and skips those already compressed.
+
+To roll back, stop the affected services and use the updated migrations to restore the original data before starting older binaries. For `CentralLogsDbContext`, target `20261222103645_WindowsEventLayouts`. For `SecurityAnalysisDbContext`, target `20261220082730_YaraRuleLibrary`. Allow extra space for the restored data and transaction logs.
+
 ---
 
 [Configure and start the services](services.md)

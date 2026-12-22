@@ -51,6 +51,12 @@ ALTER DATABASE [VigiloomNetwork] SET READ_COMMITTED_SNAPSHOT ON;
 
 若要退回不支援範本的版本，先停止所有 Operations 實例，使用新版的 `CentralLogsDbContext` 將移轉回退至 `20261220024615_CoverHostLogFacets`，確認 XML 已還原後才啟動舊版。還原完整 XML 需要額外的資料檔與交易記錄空間。
 
+### Linux 日誌與 Microsoft 安全性文件
+
+移轉前先停止所有舊版 Operations 和 Security 實例。各自的資料庫移轉完成後，再啟動對應的新版服務。Operations 會在能節省空間時精簡新收到的 Journal 與文字檔日誌，既有日誌依原保存期限清除。Security 初始化時會逐份壓縮既有 MSRC 文件，已壓縮的文件會自動跳過。
+
+若要降版，先停止受影響的服務，用新版移轉程式還原資料後再啟動舊版。`CentralLogsDbContext` 回退至 `20261222103645_WindowsEventLayouts`，`SecurityAnalysisDbContext` 回退至 `20261220082730_YaraRuleLibrary`。請預留還原資料和交易記錄所需的額外空間。
+
 ---
 
 [設定並啟動各服務](services.md)

@@ -42,7 +42,8 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.HasIndex(x => x.LayoutId).HasFilter("[LayoutId] IS NOT NULL");
         host.ToTable(table => table.HasCheckConstraint("CK_HostLogs_Layout", """
             ([LayoutId] IS NULL AND [EventValues] IS NULL) OR
-            ([LayoutId] IS NOT NULL AND [EventValues] IS NOT NULL AND [SourceKind] = 1 AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0)
+            ([EventValues] IS NOT NULL AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0 AND
+            (([SourceKind] = 1 AND [LayoutId] IS NOT NULL) OR ([SourceKind] IN (2, 3) AND [LayoutId] IS NULL)))
             """.Replace("\r\n", "\n", StringComparison.Ordinal)));
         host.Property(x => x.Provider).HasMaxLength(256);
         host.Property(x => x.Channel).HasMaxLength(512);

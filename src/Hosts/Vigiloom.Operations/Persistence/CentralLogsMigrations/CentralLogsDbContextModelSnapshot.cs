@@ -17,7 +17,7 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222103645_WindowsEventLayouts";
+    public override string LastMigrationId => "20261222133506_CompactLinuxLogs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -173,7 +173,7 @@ partial class CentralLogsDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_CentralHostLogs_Gap", "([GapReason] IS NULL AND [GapAffectedCount] IS NULL) OR\n([GapReason] IS NOT NULL AND [GapReason] BETWEEN 1 AND 5 AND\n ([GapAffectedCount] IS NULL OR [GapAffectedCount] > 0) AND [Content] = N'' AND\n [Provider] IS NULL AND [EventId] IS NULL AND [Level] IS NULL AND [User] IS NULL AND [Process] IS NULL)");
 
-                        t.HasCheckConstraint("CK_HostLogs_Layout", "([LayoutId] IS NULL AND [EventValues] IS NULL) OR\n([LayoutId] IS NOT NULL AND [EventValues] IS NOT NULL AND [SourceKind] = 1 AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0)");
+                        t.HasCheckConstraint("CK_HostLogs_Layout", "([LayoutId] IS NULL AND [EventValues] IS NULL) OR\n([EventValues] IS NOT NULL AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0 AND\n(([SourceKind] = 1 AND [LayoutId] IS NOT NULL) OR ([SourceKind] IN (2, 3) AND [LayoutId] IS NULL)))");
                     });
             });
 

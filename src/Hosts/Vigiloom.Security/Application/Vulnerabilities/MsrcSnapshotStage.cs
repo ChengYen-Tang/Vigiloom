@@ -83,11 +83,11 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
                 if (!await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
                 string[]? indexedCves = document.Advisories.Select(x => x.Cve).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
                 MsrcArtifact? retained = await db.MsrcArtifacts.SingleOrDefaultAsync(x => x.Digest == hash, token);
-                if (retained is not null && !SHA256.HashData(retained.Content).AsSpan().SequenceEqual(hash))
+                if (retained is not null && !SHA256.HashData(await retained.ReadAsync(token)).AsSpan().SequenceEqual(hash))
                     throw new InvalidDataException("Retained MSRC document does not match its digest.");
                 if (retained is null)
                 {
-                    retained = new MsrcArtifact { Digest = hash, Content = artifact, IndexedCveCount = indexedCves.Length };
+                    retained = MsrcArtifact.Create(hash, artifact, indexedCves.Length);
                     db.MsrcArtifacts.Add(retained);
                     db.MsrcCveIndexes.AddRange(indexedCves.Select(cve => new MsrcCveIndex { Digest = hash, Cve = cve }));
                 }

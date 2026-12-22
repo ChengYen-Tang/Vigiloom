@@ -57,8 +57,7 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
                 $"/devices/{submission.DeviceId:D}/host-logs/{submission.AgentId:D}/{item.MessageId:D}"), log));
         }
         if (newIds.Count == 0) return new(LogReceiptStatus.Accepted);
-        if (batch.SourceKind == AgentLogSourceKind.WindowsEvent)
-            await WindowsEventStorage.PackAsync(db, entries.Select(x => x.Log), token);
+        await HostLogStorage.PackAsync(db, entries.Select(x => x.Log), token);
         await db.SaveChangesAsync(token);
         await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);

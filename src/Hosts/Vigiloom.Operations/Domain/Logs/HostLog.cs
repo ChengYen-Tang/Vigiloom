@@ -41,8 +41,35 @@ public sealed class HostLog
         Content = "";
     }
 
-    internal string OriginalContent => EventValues is null ? Content :
-        WindowsEventLayout.Expand(Layout?.Pattern ?? throw new InvalidDataException("Missing log layout."), EventValues);
+    // A serialized journal escapes control characters even inside binary field values.
+    internal const string Utf8Field = "{\"Encoding\":\"utf8\",\"Value\":\"";
+    internal const string BinaryField = "{\"Encoding\":\"base64\",\"Value\":\"";
+
+    internal void PackLinux()
+    {
+        if (GapReason.HasValue || Content.Length == 0) return;
+        string compact = Content;
+        if (SourceKind == AgentLogSourceKind.Journal)
+        {
+            if (compact.AsSpan().ContainsAny('\u001e', '\u001f')) return;
+            compact = compact.Replace(Utf8Field, "\u001f", StringComparison.Ordinal)
+                .Replace(BinaryField, "\u001e", StringComparison.Ordinal);
+        }
+        if (System.Text.Encoding.UTF8.GetByteCount(compact) >= Content.Length * 2) return;
+        EventValues = compact;
+        Content = "";
+    }
+
+    internal string OriginalContent => Restore(SourceKind, Content, Layout?.Pattern, EventValues);
+
+    internal static string Restore(AgentLogSourceKind kind, string content, string? pattern, string? values) =>
+        values is null ? content : kind switch
+        {
+            AgentLogSourceKind.Journal => values.Replace("\u001f", Utf8Field, StringComparison.Ordinal)
+                .Replace("\u001e", BinaryField, StringComparison.Ordinal),
+            AgentLogSourceKind.TextFile => values,
+            _ => WindowsEventLayout.Expand(pattern ?? throw new InvalidDataException("Missing log layout."), values)
+        };
     public string? Provider { get; private set; }
     public long? EventId { get; private set; }
     public string? Level { get; private set; }

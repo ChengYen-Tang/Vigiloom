@@ -74,7 +74,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
             query = query.Where(x => x.User == user || x.EventUser != null && x.EventUser.Contains(user));
         if (filter?.Process is { Length: > 0 } process)
             query = query.Where(x => x.Process == process || x.EventProcess != null && x.EventProcess.Contains(process));
-        if (filter?.Search is { Length: > 0 } search) query = WindowsEventStorage.Search(query, search);
+        if (filter?.Search is { Length: > 0 } search) query = HostLogStorage.Search(query, search);
         HostLogFacets? facets = null;
         if (filter?.IncludeFacets == true)
         {
@@ -121,7 +121,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     private sealed record PageRow(long Id, HostLogEntry Entry, string? Pattern, string? Values)
     {
         public HostLogEntry Restore() => Values is null ? Entry :
-            Entry with { Content = WindowsEventLayout.Expand(Pattern!, Values) };
+            Entry with { Content = HostLog.Restore(Entry.SourceKind, Entry.Content, Pattern, Values) };
     }
 
     private static IQueryable<HostLog> ForDevice(CentralLogsDbContext db, Guid deviceId) =>

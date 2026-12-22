@@ -110,6 +110,7 @@ switch (service)
     case "security":
         await MigrateAsync<SecurityAnalysisDbContext>(target, "security");
         if (source is not null) await SecurityDataMigration.CopyAsync(source, target, dedicated);
+        await MsrcArtifactBackfill.RunAsync(Factory<SecurityAnalysisDbContext>(target, "security"), CancellationToken.None);
         break;
     case "scheduling":
         SqlServerStorage? storage = new(target, SchedulingRegistration.StorageOptions(prepareSchema: true));
