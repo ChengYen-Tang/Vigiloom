@@ -99,6 +99,7 @@ public sealed class GatewayToolTests(TestContext context)
             AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + key }
         }), cancellationToken: token);
         await using McpClient reader = await Connect(readerKey);
+        string guidance = await ReadGuidesAsync(reader, token);
         IList<McpClientTool> visible = await reader.ListToolsAsync(cancellationToken: token);
         Assert.Contains(tool => tool.Name == "list_groups", visible);
         Assert.DoesNotContain(tool => tool.Name == "add_monitoring_target", visible);
@@ -125,6 +126,12 @@ public sealed class GatewayToolTests(TestContext context)
                 : [tool.Name];
         Assert.IsLessThan(tools.Length / 2, all.Count);
         Assert.AreSequenceEqual(tools.Select(ToolName).Order(StringComparer.Ordinal), all.SelectMany(Operations).Order(StringComparer.Ordinal));
+        foreach (McpClientTool tool in all)
+        foreach (string operation in Operations(tool))
+        {
+            string name = tool.Name == operation ? operation : $"{tool.Name}.{operation}";
+            Assert.IsTrue(guidance.Contains($"`{name}`", StringComparison.Ordinal), $"Missing guidance for {name}");
+        }
         Assert.AreSequenceEqual(tools.Where(method => !method.IsDefined(typeof(AuthorizeAttribute))).Select(ToolName).Order(StringComparer.Ordinal),
             visible.SelectMany(Operations).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true, visible);
@@ -162,5 +169,38 @@ public sealed class GatewayToolTests(TestContext context)
         }
         revoked = true;
         await AssertRejected(adminKey);
+        using HttpRequestMessage read = new(HttpMethod.Post, endpoint)
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new
+            {
+                jsonrpc = "2.0", id = 1, method = "resources/read", @params = new { uri = "vigiloom://guides/host" }
+            })
+        };
+        read.Headers.Authorization = new AuthenticationHeaderValue("Bearer", adminKey);
+        using HttpResponseMessage denied = await http.SendAsync(read, token);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
+
+    private static async Task<string> ReadGuidesAsync(McpClient client, CancellationToken token)
+    {
+        Assert.IsNotNull(client.ServerInstructions);
+        IList<McpClientResource> resources = await client.ListResourcesAsync(cancellationToken: token);
+        Assert.IsNotEmpty(resources);
+        List<string> guides = [];
+        foreach (McpClientResource resource in resources)
+        {
+            Assert.AreEqual($"vigiloom://guides/{resource.Name}", resource.Uri);
+            Assert.AreEqual("text/markdown", resource.MimeType);
+            Assert.Contains(resource.Uri, client.ServerInstructions);
+            ReadResourceResult result = await client.ReadResourceAsync(resource.Uri, cancellationToken: token);
+            TextResourceContents content = Assert.IsInstanceOfType<TextResourceContents>(Assert.ContainsSingle(result.Contents));
+            Assert.AreEqual(resource.Uri, content.Uri);
+            Assert.AreEqual(resource.MimeType, content.MimeType);
+            Assert.StartsWith("# ", content.Text);
+            guides.Add(content.Text);
+        }
+        await Assert.ThrowsExactlyAsync<McpProtocolException>(() =>
+            client.ReadResourceAsync("vigiloom://guides/unknown", cancellationToken: token).AsTask());
+        return string.Join("\n", guides);
     }
 }

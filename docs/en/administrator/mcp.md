@@ -9,6 +9,12 @@
 
 Read only permits monitoring queries and exports. Administrator also permits configuration changes and operations. Both roles exclude account, permission and credential management. Require confirmation in the AI client before permanent deletion, disclosure, upgrades or rollbacks. Read the current resource version before editing.
 
+## Read the built-in guides
+
+Vigiloom supplies brief instructions and a guide index during MCP initialization. No separate Skill installation is required. In a client that supports MCP resources, list the guides with `resources/list` and read one with `resources/read`. For example, ask the agent to read `vigiloom://guides/host` and check why a computer stopped sending logs. The URI belongs to the MCP connection.
+
+The ten English guides cover monitoring, investigation, network, host, Agent, observability, security, reporting, management and operations. Both roles can read them. Administrator actions still require the corresponding PAT permission. Some clients do not automatically read resources or pass instructions to the model. Reconnect after a server upgrade to refresh the instructions and tools. The [guide files](../../../src/Hosts/Vigiloom.Mcp/Guides/) are also available in the repository.
+
 ## Use grouped tools
 
 Refresh the client's tool list after upgrading. Choose one operation per call and put its arguments under the operation name. Use `{}` for an operation without arguments. Check the [tool map](../../mcp-coverage.md#role-and-api-map) to update existing calls.

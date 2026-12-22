@@ -56,9 +56,10 @@ builder.Services.AddHttpClient(TokenAuthentication.SchemeName, (provider, client
 builder.Services.AddAuthentication(TokenAuthentication.SchemeName)
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TokenAuthentication>(TokenAuthentication.SchemeName, _ => { });
 builder.Services.AddAuthorization();
-builder.Services.AddMcpServer()
+builder.Services.AddMcpServer(options => options.ServerInstructions = GuideCatalog.Instructions)
     .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
     .AddAuthorizationFilters()
+    .WithResources(GuideCatalog.Resources)
     .WithTools<DeviceTools>()
     .WithTools<NetworkTools>()
     .WithTools<PingSettingsTools>()
