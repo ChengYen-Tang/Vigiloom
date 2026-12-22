@@ -349,7 +349,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             if (BeforeOpenReturns is not null) await BeforeOpenReturns();
             return LastStream;
         }
-        public Task SaveAsync(string version, AgentReleaseAsset asset, string manifestHash, byte[] data, GitHubAgentReleases github, CancellationToken token) => Task.CompletedTask;
+        public Task SaveAsync(string version, AgentReleaseAsset asset, string manifestHash, byte[] data, GitHubAgentReleases github, CancellationToken token, Func<bool, int, Task>? progress = null) => Task.CompletedTask;
         public Task RemoveCachedAsync(string archiveHash, string manifestHash, IReadOnlyList<string> others, CancellationToken token) => Task.CompletedTask;
     }
 

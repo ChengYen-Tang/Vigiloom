@@ -10,6 +10,13 @@ internal static class AgentPackageUiEndpoints
 {
     public static void MapAgentPackageUiEndpoints(this WebApplication app)
     {
+        app.MapPost("/api/v1/agent-management/fleet", (FleetQuery query, RemoteAgentPackageLibrary library, CancellationToken token) =>
+            library.ReadAsync(query, token)).RequireAuthorization(AccessPolicies.Administrator);
+        app.MapPost("/api/v1/agent-management/fleet/assign", (FleetChange[] changes, HttpContext context,
+            RemoteAgentPackageLibrary library, CancellationToken token) => ApiMutation.ExecuteAsync(context,
+                async actor => Results.Ok(await library.AssignAsync(new(actor, changes), token)), allowApiCredential: false))
+            .RequireAuthorization(AccessPolicies.Administrator);
+
         app.MapGet("/settings/agent-tools/grant-sysmon-read", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
@@ -22,6 +29,8 @@ internal static class AgentPackageUiEndpoints
             await ApiMutation.ExecuteAsync(context, async _ =>
             {
                 AgentPackageNavigation location = AgentPackageNavigation.Read(context.Request.Query);
+                if (context.Request.Headers.Accept == "application/x-ndjson" && library is RemoteAgentPackageLibrary remote)
+                    return Results.Stream(output => remote.CopyDownloadAsync(version, runtimeIdentifier, output, token), "application/x-ndjson");
                 location = location with { Releases = location.Releases ?? 1 };
                 try
                 {

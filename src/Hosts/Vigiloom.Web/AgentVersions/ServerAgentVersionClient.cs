@@ -9,8 +9,17 @@ using Vigiloom.Web.Authentication;
 namespace Vigiloom.Web.AgentVersions;
 
 internal sealed class ServerAgentVersionClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
-    IAgentAssignments assignments, IAgentPackageQuery packages) : IAgentVersionClient
+    IAgentAssignments assignments, IAgentPackageQuery packages, RemoteAgentPackageLibrary library) : IAgentVersionClient, IAgentFleetClient
 {
+    public async Task<FleetPage> ReadAsync(FleetQuery query, CancellationToken token)
+    {
+        await ActorAsync(true, token);
+        return await library.ReadAsync(query, token);
+    }
+
+    public async Task<FleetOutcome[]> AssignAsync(FleetChange[] changes, CancellationToken token) =>
+        await library.AssignAsync(new(await ActorAsync(true, token), changes), token);
+
     public async Task<AgentVersionAssignmentView?> GetAsync(Guid agentId, CancellationToken token)
     { await ActorAsync(false, token); return await assignments.GetAsync(agentId, token); }
 

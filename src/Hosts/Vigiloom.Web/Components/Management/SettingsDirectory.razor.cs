@@ -43,6 +43,10 @@ public partial class SettingsDirectory
     {
         switch (path)
         {
+            case "/settings/agent-packages":
+                yield return (T("Agent 套件與更新", "Agent 软件包与更新", "Agent packages & updates"), path,
+                    "GitHub " + T("下載 安裝 批量 升級 套件庫 主機", "下载 安装 批量 升级 软件包库 主机", "download install bulk upgrade library hosts"));
+                break;
             case "/settings/agents":
                 foreach ((string key, string label) in AgentSettingsPage.Sections)
                 {
@@ -80,7 +84,7 @@ public partial class SettingsDirectory
     private string PanelLink(string path) => path switch
     {
         "/security" => path,
-        "/devices/archived" => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "settingsSearch", Search ?? ""),
+        "/settings/agent-packages" or "/devices/archived" => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "settingsSearch", Search ?? ""),
         _ => SettingsDialog.Link(path, Search)
     };
 
@@ -92,7 +96,8 @@ public partial class SettingsDirectory
             (ScheduleDialog.PingTitle, "/settings/ping"),
             (ScheduleDialog.SpeedTitle, "/settings/speed"),
             (ObservabilityDialog.Title, "/settings/telemetry-retention"),
-            (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents")]),
+            (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents"),
+            (T("Agent 套件與更新", "Agent 软件包与更新", "Agent packages & updates"), "/settings/agent-packages")]),
         new("/security", T("事件與安全", "事件与安全", "Events and security"), [
             (T("告警與 LINE 通知", "告警与 LINE 通知", "Alerts and LINE notifications"), "/settings/line"),
             (T("安全監控", "安全监控", "Security monitoring"), "/security"),

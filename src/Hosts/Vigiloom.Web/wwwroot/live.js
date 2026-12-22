@@ -26,6 +26,7 @@ function schedule(priority) {
 function refresh() {
     timer = null;
     if (!pending || busy || document.hidden || !workspace()) return;
+    if (document.querySelector(".agent-fleet, [data-download][aria-busy=true]")) return;
     if (edited?.isConnected) {
         if (urgent) {
             const root = document.querySelector("dialog[data-workspace-dialog][open]") ?? workspace();

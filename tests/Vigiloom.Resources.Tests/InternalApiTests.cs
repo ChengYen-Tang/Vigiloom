@@ -412,6 +412,12 @@ public sealed class InternalApiTests
             string credential = AgentCredentials.Encode("vla", agentId, machineSecret);
             using HttpResponseMessage authenticated = await client.PostAsJsonAsync("/internal/v1/agents/authenticate", new AgentCredentialCommand(credential), token);
             Assert.AreEqual(agentId, (await authenticated.Content.ReadFromJsonAsync<RegisteredAgentIdentity>(cancellationToken: token))?.AgentId);
+            using HttpResponseMessage streamed = await client.PostAsJsonAsync("/internal/v1/agent-packages/download-progress",
+                new { Version = "1.2.3", RuntimeIdentifier = "win-x64" }, token);
+            streamed.EnsureSuccessStatusCode();
+            string progress = await streamed.Content.ReadAsStringAsync(token);
+            Assert.Contains("\"phase\":\"package\",\"percent\":100", progress);
+            Assert.Contains("\"phase\":\"packageOnly\"", progress);
             using HttpResponseMessage downloaded = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64" }, token);
             Assert.AreEqual(HttpStatusCode.NoContent, downloaded.StatusCode);
             using HttpResponseMessage compatible = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64-compat" }, token);
@@ -521,6 +527,10 @@ public sealed class InternalApiTests
 
     private sealed class LegacyCpuHost : IHostAgentVersion
     {
+        public Task<FleetObservations> ReadFleetAsync(FleetLookup lookup, CancellationToken token) =>
+            Task.FromResult(new FleetObservations(lookup.Agents.Select(id =>
+                new FleetRuntime(id, "1.0.0", "win-x64", AgentCpuFeatures.Standard, DateTimeOffset.UtcNow, 30, 0)).ToArray(), []));
+
         public Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token) =>
             Task.FromResult<AgentVersionObservation?>(new("1.0.0", "win-x64-compat", DateTimeOffset.UtcNow, null)
                 { CpuFeatures = AgentCpuFeatures.Standard & ~AgentCpuFeatures.Popcnt });

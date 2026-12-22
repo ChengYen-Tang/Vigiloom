@@ -8,7 +8,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.Tests.Fixtures;
@@ -25,31 +27,7 @@ public sealed class AgentPackageUiTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            string hash = new('a', 64);
-            AgentPackageView package = new(Guid.CreateVersion7(), "1.0.0", "win-x64", 10, hash) { Cached = true };
-            AgentPackageView compatible = new(Guid.CreateVersion7(), "1.0.0", "win-x64-compat", 11, new string('b', 64))
-                { Cached = true, InstallerCached = true };
-            AgentPackageView removed = new(Guid.CreateVersion7(), "0.9.0", "win-x64", 8, hash) { Cached = false };
-            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("Services:Identity:Url", identity.Address);
-                builder.UseSetting("Services:Resources:Url", "http://resources");
-                builder.UseSetting("Services:Network:Url", "http://network");
-                builder.UseSetting("Services:HostMonitoring:Url", "http://host-monitoring");
-                builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services =>
-                {
-                    services.AddHttpClient<RemoteAgentPackageQuery>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
-                        Json(request.Method == HttpMethod.Post ? (object)new[] { package }
-                            : request.RequestUri!.Query == "?page=2" ? new AgentPackagePage([], 2, false)
-                            : new AgentPackagePage([compatible, package, removed], 1, true))));
-                    services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
-                        [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
-                    services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
-                    services.AddHttpClient<Vigiloom.Infrastructure.Clients.Resources.RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(
-                        () => new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
-                });
-            });
+            using WebApplicationFactory<Program> web = Site(identity, new DownloadHandler(), out AgentPackageView removed);
             using HttpClient client = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(client, "admin", token);
             using HttpResponseMessage management = await client.GetAsync("/settings/agent-packages", token);
@@ -83,7 +61,9 @@ public sealed class AgentPackageUiTests(TestContext context)
             {
                 english.EnsureSuccessStatusCode();
                 string text = (await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("Agent package library", text);
+                Assert.Contains("Agent packages & updates", text);
+                Assert.Contains("Hosts & updates", text);
+                Assert.Contains("Update history", text);
                 Assert.Contains("Sync releases", text);
                 Assert.DoesNotContain("Remove cached package", text);
                 Assert.Contains("win-x64", text);
@@ -102,7 +82,7 @@ public sealed class AgentPackageUiTests(TestContext context)
             using (HttpResponseMessage simplified = await client.GetAsync("/settings/agent-packages?releases=1", token))
             {
                 string text = (await new HtmlParser().ParseDocumentAsync(await simplified.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("Agent 软件包库", text);
+                Assert.Contains("Agent 软件包与更新", text);
             }
             client.DefaultRequestHeaders.AcceptLanguage.Clear();
             using HttpResponseMessage response = await client.GetAsync("/settings/agent-packages?releases=1", token);
@@ -116,8 +96,16 @@ public sealed class AgentPackageUiTests(TestContext context)
             IElement? form = html.QuerySelectorAll("form[action='/settings/agent-packages/download?releases=1']")
                 .SingleOrDefault(item => item.QuerySelector("input[name='runtimeIdentifier']")?.GetAttribute("value") == "linux-x64");
             Assert.IsNotNull(form);
+            Assert.IsNotNull(form.QuerySelector("progress[hidden]"));
+            Assert.IsNotNull(form.QuerySelector("output[aria-live]"));
             Assert.AreEqual("linux-x64", form.QuerySelector("input[name='runtimeIdentifier']")!.GetAttribute("value"));
             Dictionary<string, string> fields = form.QuerySelectorAll("input[name]").ToDictionary(input => input.GetAttribute("name")!, input => input.GetAttribute("value") ?? "");
+            using HttpRequestMessage stream = new(HttpMethod.Post, form.GetAttribute("action")) { Content = new FormUrlEncodedContent(fields) };
+            stream.Headers.Accept.ParseAdd("application/x-ndjson");
+            using HttpResponseMessage streamed = await client.SendAsync(stream, token);
+            streamed.EnsureSuccessStatusCode();
+            Assert.AreEqual("application/x-ndjson", streamed.Content.Headers.ContentType?.MediaType);
+            Assert.Contains("\"percent\":42", await streamed.Content.ReadAsStringAsync(token));
             using FormUrlEncodedContent content = new(fields);
             using HttpResponseMessage download = await client.PostAsync(form.GetAttribute("action"), content, token);
             Assert.AreEqual(HttpStatusCode.Redirect, download.StatusCode);
@@ -150,6 +138,111 @@ public sealed class AgentPackageUiTests(TestContext context)
             Assert.IsNotNull(untrusted.QuerySelector($"dialog[data-workspace-dialog] a[href='/devices/{device:D}/agent-version']"));
         }, context.CancellationToken);
 
+    private static WebApplicationFactory<Program> Site(IdentityTestService identity, HttpMessageHandler handler, out AgentPackageView uncached)
+    {
+        string hash = new('a', 64);
+        AgentPackageView package = new(Guid.CreateVersion7(), "1.0.0", "win-x64", 10, hash) { Cached = true };
+        AgentPackageView compatible = new(Guid.CreateVersion7(), "1.0.0", "win-x64-compat", 11, new string('b', 64))
+            { Cached = true, InstallerCached = true };
+        AgentPackageView removed = new(Guid.CreateVersion7(), "0.9.0", "win-x64", 8, hash) { Cached = false };
+        uncached = removed;
+        return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:Network:Url", "http://network");
+            builder.UseSetting("Services:HostMonitoring:Url", "http://host-monitoring");
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddHttpClient<RemoteAgentPackageQuery>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
+                    Json(request.Method == HttpMethod.Post ? (object)new[] { package }
+                        : request.RequestUri!.Query == "?page=2" ? new AgentPackagePage([], 2, false)
+                        : new AgentPackagePage([compatible, package, removed], 1, true))));
+                services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
+                    [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
+                services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => handler);
+                services.AddHttpClient<Vigiloom.Infrastructure.Clients.Resources.RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(
+                    () => new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+            });
+        });
+    }
+
+    [TestMethod, TestCategory("Browser"), DoNotParallelize]
+    public Task DownloadRetryAndCrossPageAssignment() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using FleetHandler handler = new();
+            using WebApplicationFactory<Program> web = Site(identity, handler, out _);
+            web.UseKestrel(0);
+            web.StartServer();
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
+            page.SetDefaultTimeout(10000);
+            await page.GotoAsync(new Uri(web.ClientOptions.BaseAddress, "/account/login?ReturnUrl=%2Fsettings").ToString());
+            await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+            await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+            await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+            await page.GetByText("Agent 套件與更新", new() { Exact = true }).ClickAsync();
+            ILocator dialog = page.Locator("dialog[open]");
+            await dialog.GetByText("同步 GitHub 發布版本").ClickAsync();
+            await dialog.Locator("summary").ClickAsync();
+            ILocator form = dialog.Locator("form[data-download]");
+            await form.Locator("button").ClickAsync();
+            await Assertions.Expect(form.Locator("progress")).ToBeVisibleAsync();
+            await Assertions.Expect(form.Locator("button")).ToBeDisabledAsync();
+            handler.Release.TrySetResult();
+            await form.GetByText("重試").ClickAsync();
+            await Assertions.Expect(form.Locator("output")).ToHaveTextAsync("已下載");
+            await dialog.GetByText("主機與更新").ClickAsync();
+            await dialog.GetByText("全選符合條件的主機").ClickAsync();
+            await Assertions.Expect(dialog.GetByText("已選 3 台")).ToBeVisibleAsync();
+            await dialog.GetByLabel("目標版本").SelectOptionAsync("1.0.0");
+            await dialog.GetByText("檢查更新").ClickAsync();
+            await Assertions.Expect(dialog.GetByText("無相容套件")).ToBeVisibleAsync();
+            await dialog.GetByText("確認更新 2 台").ClickAsync();
+            await Assertions.Expect(dialog.GetByText("已指派 2 台，未指派 0 台")).ToBeVisibleAsync();
+            Assert.HasCount(2, handler.Assigned);
+            Assert.AreSequenceEqual(handler.Expected.Order(), handler.Assigned.Order());
+        }, context.CancellationToken);
+
+    private sealed class FleetHandler : HttpMessageHandler
+    {
+        private readonly Guid package = Guid.CreateVersion7();
+        private readonly Guid[] ids = [Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7()];
+        public Guid[] Expected => [ids[0], ids[2]];
+        public Guid[] Assigned { get; private set; } = [];
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int transfers;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/internal/v1/agent-packages/download-progress":
+                    await Release.Task.WaitAsync(token);
+                    string phase = ++transfers == 1 ? "failed" : "done";
+                    return new(HttpStatusCode.OK) { Content = new StringContent($"{{\"phase\":\"{phase}\"}}\n") };
+                case "/internal/v1/agent-packages/fleet":
+                    FleetQuery query = (await request.Content!.ReadFromJsonAsync<FleetQuery>(token))!;
+                    FleetRow Row(int i) => new(ids[i], ids[i], $"Host {i}", $"host-{i}", "",
+                        new(ids[i], "0.9.0", i == 1 ? "linux-x64" : "win-x64", null, DateTimeOffset.UtcNow, 30, 0),
+                        AgentConnectionState.Online, null, null, true, null);
+                    return Json(new FleetPage(query.Offset == 0 ? [Row(0), Row(1)] : [Row(2)],
+                        query.Offset == 0 ? 2 : null, [], [new(package, "1.0.0", "win-x64")]));
+                case "/internal/v1/agent-packages/assign":
+                    FleetCommand command = (await request.Content!.ReadFromJsonAsync<FleetCommand>(token))!;
+                    Assert.AreNotEqual(Guid.Empty, command.ActorId);
+                    Assert.IsTrue(command.Changes.All(x => x.PackageId == package));
+                    Assigned = command.Changes.Select(x => x.AgentId).ToArray();
+                    return Json(Assigned.Select(id => new FleetOutcome(id, VersionAssignmentResult.Saved)).ToArray());
+                default: throw new InvalidOperationException(request.RequestUri.AbsolutePath);
+            }
+        }
+    }
+
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
     {
@@ -160,6 +253,8 @@ public sealed class AgentPackageUiTests(TestContext context)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.AreEqual(HttpMethod.Post, request.Method);
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-packages/download-progress")
+                return new(HttpStatusCode.OK) { Content = new StringContent("{\"phase\":\"package\",\"percent\":42}\n") };
             Assert.AreEqual("/internal/v1/agent-packages/download", request.RequestUri!.AbsolutePath);
             System.Text.Json.JsonElement body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: token);
             Assert.AreEqual("1.0.0", body.GetProperty("version").GetString());

@@ -68,6 +68,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddSingleton<IAgentOverviewReader>(reader);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new OverviewPing());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId, suppliesBinding));
+                services.AddHttpClient<Vigiloom.Infrastructure.Clients.Packages.RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => groups);
@@ -140,6 +141,12 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-packages/fleet")
+            {
+                FleetRuntime runtime = new(id, "0.1.0-preview.10", "win-x64", null, DateTimeOffset.UtcNow, 30, 1);
+                FleetRow row = new(id, id, "Recent heartbeat host", "host.example", "", runtime, AgentConnectionState.Online, null, null, true, null);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new FleetPage([row], null, [], [])) };
+            }
             if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-connections/recent")
             {
                 AgentConnectionStatus status = new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)

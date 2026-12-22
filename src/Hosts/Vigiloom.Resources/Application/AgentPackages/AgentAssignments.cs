@@ -9,7 +9,7 @@ using Vigiloom.Resources.Application;
 namespace Vigiloom.Resources.Application.AgentPackages;
 
 /// <summary>Owns desired Agent versions and publishes changes for delivery to the Agent.</summary>
-public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> contexts, IPackageLibraryTransport files,
+public sealed partial class AgentAssignments(IDbContextFactory<ResourcesDbContext> contexts, IPackageLibraryTransport files,
     ResourceWork outbox, TimeProvider clock, IHostAgentVersion? host = null)
 {
     private sealed record Assignment(Guid? UpdateId, Guid? PackageId, DateTimeOffset AssignedAt, byte[] Version, AgentPackage? Package);
@@ -70,13 +70,17 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
     }
 
     public async Task<VersionAssignmentResult> SetAsync(Guid agentId, AgentVersionAssignmentCommand request, CancellationToken token)
+        => await SetCoreAsync(agentId, request, null, null, token);
+
+    private async Task<VersionAssignmentResult> SetCoreAsync(Guid agentId, AgentVersionAssignmentCommand request,
+        FleetRuntime? runtime, HashSet<Guid>? retries, CancellationToken token)
     {
         if (agentId == Guid.Empty || request.ActorId == Guid.Empty || request.PackageId == Guid.Empty) return VersionAssignmentResult.NotFound;
         byte[] expected;
         try { expected = Convert.FromBase64String(request.Revision); }
         catch (Exception error) when (error is FormatException or ArgumentNullException) { return VersionAssignmentResult.Conflict; }
         if (expected.Length is not (0 or 8)) return VersionAssignmentResult.Conflict;
-        AgentVersionObservation? observed = request.PackageId.HasValue && host is not null ? await host.GetAsync(agentId, token) : null;
+        AgentVersionObservation? observed = runtime is null && request.PackageId.HasValue && host is not null ? await host.GetAsync(agentId, token) : null;
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         RegisteredAgent? agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId && a.RevokedAt == null, token);
@@ -96,7 +100,9 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
             AgentPackage? package = await db.AgentPackages.FromSql($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
                 .SingleOrDefaultAsync(token);
             if (package is null || !files.IsCached(package.Sha256, package.ManifestSha256) ||
-                !AgentPlatform.CanAssign(observed?.ReportedRuntimeIdentifier, observed?.CpuFeatures, package.RuntimeIdentifier))
+                !AgentPlatform.CanAssign(runtime?.Platform ?? observed?.ReportedRuntimeIdentifier, runtime?.Cpu ?? observed?.CpuFeatures, package.RuntimeIdentifier) ||
+                runtime is not null && (runtime.Version == package.Version || previousPackageId == package.Id &&
+                    !(assignment?.UpdateId is Guid id && retries?.Contains(id) == true)))
                 return VersionAssignmentResult.Conflict;
             if (assignment is null) db.AgentVersionAssignments.Add(assignment = new AgentVersionAssignment { AgentId = agentId });
             assignment.PackageId = package.Id;

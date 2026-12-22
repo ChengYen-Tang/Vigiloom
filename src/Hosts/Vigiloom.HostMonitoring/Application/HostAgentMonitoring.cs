@@ -161,10 +161,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
     {
         int timeout = Math.Max(AgentMonitoring.OfflineAfterSeconds, (status?.HeartbeatSafetyIntervalSeconds ?? 30) * 3);
         DateTimeOffset? last = status?.LastHeartbeatAt;
-        DateTimeOffset basis = last ?? registration.CreatedAt;
-        AgentConnectionState state = basis > now ? AgentConnectionState.ClockUncertain
-            : now - basis >= TimeSpan.FromSeconds(timeout) ? AgentConnectionState.Offline
-            : last is null ? AgentConnectionState.AwaitingFirstHeartbeat : AgentConnectionState.Online;
+        AgentConnectionState state = AgentConnectionStatus.Evaluate(registration.CreatedAt, last, timeout, now);
         return new AgentConnectionStatus(deviceId, state, last, timeout)
         {
             RuntimeVersion = status?.RuntimeVersion,

@@ -14,6 +14,14 @@ public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState S
     AgentReplayIssueObservation? LastReplayIssue = null, AgentMetricLossMonitoring? MetricLoss = null,
     AgentProcessMetrics? Process = null)
 {
+    public static AgentConnectionState Evaluate(DateTimeOffset registered, DateTimeOffset? last, int timeout, DateTimeOffset now)
+    {
+        DateTimeOffset basis = last ?? registered;
+        return basis > now ? AgentConnectionState.ClockUncertain
+            : now - basis >= TimeSpan.FromSeconds(timeout) ? AgentConnectionState.Offline
+            : last is null ? AgentConnectionState.AwaitingFirstHeartbeat : AgentConnectionState.Online;
+    }
+
     public string? RuntimeVersion { get; init; }
     public int? FailedModuleCount { get; init; }
 }

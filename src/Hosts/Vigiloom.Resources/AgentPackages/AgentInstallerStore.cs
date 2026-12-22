@@ -31,7 +31,7 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
         File.Delete(path + ".json");
     }
 
-    public async Task<bool> CacheAsync(string version, string rid, CancellationToken token)
+    public async Task<bool> CacheAsync(string version, string rid, CancellationToken token, Func<bool, int, Task>? progress = null)
     {
         string path = PathFor(version, rid);
         AgentReleaseAsset? asset = await releases.GetInstallerAssetAsync(version, rid, token);
@@ -40,7 +40,7 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
         string temporary = path + "." + Guid.CreateVersion7().ToString("N") + ".download";
         try
         {
-            await releases.DownloadInstallerAsync(version, asset, temporary, token);
+            await releases.DownloadInstallerAsync(version, asset, temporary, token, progress);
             File.Move(temporary, path, overwrite: true);
             await File.WriteAllTextAsync(path + ".json", JsonSerializer.Serialize(asset), token);
             return true;

@@ -7,6 +7,16 @@ namespace Vigiloom.Resources.AgentPackages;
 
 internal sealed class HostAgentVersion(HttpClient client, IConfiguration configuration, ILogger<HostAgentVersion> logger) : IHostAgentVersion
 {
+    public async Task<FleetObservations> ReadFleetAsync(FleetLookup lookup, CancellationToken token)
+    {
+        string baseUrl = configuration["Services:Host:Url"] ?? throw new InvalidOperationException("Host monitoring is unavailable.");
+        Uri endpoint = new(new Uri(baseUrl.TrimEnd('/') + "/"), "internal/v1/agents/fleet");
+        using HttpResponseMessage response = await client.PostAsJsonAsync(endpoint, lookup, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<FleetObservations>(cancellationToken: token)
+            ?? throw new InvalidDataException();
+    }
+
     public async Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token)
     {
         string? baseUrl = configuration["Services:Host:Url"];

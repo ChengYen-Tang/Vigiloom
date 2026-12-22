@@ -7,6 +7,7 @@ namespace Vigiloom.Web.AgentPackages;
 internal sealed record AgentPackageNavigation(Guid? Device, Guid? Group, string? List, int? Page = null, int? Releases = null)
 {
     public InventoryContext Inventory { get; init; }
+    public string? SettingsSearch { get; init; }
     public bool Rollback { get; init; }
     public bool FromHost { get; init; }
 
@@ -17,6 +18,7 @@ internal sealed record AgentPackageNavigation(Guid? Device, Guid? Group, string?
         ReadPage(query["page"]),
         ReadPage(query["releases"]))
     {
+        SettingsSearch = query.ContainsKey("settingsSearch") ? query["settingsSearch"].ToString() : null,
         Inventory = InventoryContext.Read(query),
         Rollback = bool.TryParse(query["rollback"], out bool rollback) && rollback,
         FromHost = query["from"] == "host"
@@ -25,6 +27,7 @@ internal sealed record AgentPackageNavigation(Guid? Device, Guid? Group, string?
     public string Url(string path = "/settings/agent-packages", string? download = null, string? remove = null) =>
         Inventory.Detail(QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         {
+            ["settingsSearch"] = SettingsSearch,
             ["page"] = Page?.ToString(CultureInfo.InvariantCulture),
             ["releases"] = Releases?.ToString(CultureInfo.InvariantCulture),
             ["device"] = Device?.ToString("D"),

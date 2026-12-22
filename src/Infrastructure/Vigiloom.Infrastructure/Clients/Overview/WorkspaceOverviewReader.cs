@@ -11,7 +11,6 @@ using Vigiloom.Infrastructure.Clients.Resources;
 
 namespace Vigiloom.Infrastructure.Clients.Overview;
 
-public sealed record RecentAgent(Guid Id, string Name, AgentConnectionStatus Status);
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,

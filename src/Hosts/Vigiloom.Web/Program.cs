@@ -142,6 +142,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.ReportKeyManagement>((servi
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentVersionClient, Vigiloom.Web.AgentVersions.ServerAgentVersionClient>();
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentFleetClient, Vigiloom.Web.AgentVersions.ServerAgentVersionClient>();
 builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingHistoryClient, Vigiloom.Web.Network.ServerPingHistoryClient>();
 builder.Services.AddScoped<ISpeedHistoryClient, ServerSpeedHistoryClient>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.ServerHostMonitoringClient>();
