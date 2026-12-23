@@ -65,9 +65,20 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
-        ILocator diskCard = host.Locator(".stat").Filter(new() { HasText = "磁碟使用" });
-        await Assertions.Expect(diskCard.Locator("meter")).ToHaveAttributeAsync("value", "60");
-        await Assertions.Expect(diskCard).ToContainTextAsync("/data");
+        ILocator disks = host.GetByRole(AriaRole.Table, new() { Name = "磁碟空間" }).Locator("tbody tr");
+        await Assertions.Expect(disks.Locator("th")).ToHaveTextAsync(new[] { "/", "/boot", "/data", "/mnt/long-volume-name-without-a-matching-sample" });
+        await Assertions.Expect(disks.First.Locator("meter")).ToHaveAttributeAsync("value", "20");
+        await Assertions.Expect(disks.First.Locator("strong")).ToHaveTextAsync("80.0 GiB");
+        await Assertions.Expect(disks.Nth(1).Locator("strong")).ToHaveTextAsync("0.0 MiB");
+        await Assertions.Expect(disks.Nth(1).Locator("td").Last).ToHaveTextAsync("96.0 MiB");
+        await Assertions.Expect(disks.Nth(2).Locator("meter")).ToHaveAttributeAsync("value", "60");
+        await Assertions.Expect(disks.Nth(2).Locator("strong")).ToHaveTextAsync("40.0 GiB");
+        await Assertions.Expect(disks.Last.Locator("meter")).ToHaveCountAsync(0);
+        await Assertions.Expect(disks.Last.Locator("strong")).ToHaveTextAsync("—");
+        await Assertions.Expect(disks.Last.Locator("td").Last).ToHaveTextAsync("100.0 GiB");
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await host.Locator(".host-disks").EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        await page.SetViewportSizeAsync(1280, 844);
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
             .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
@@ -335,10 +346,14 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null :
             [
                 new(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent },
-                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/", 100) { AgentId = agent },
-                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/", 80) { AgentId = agent },
-                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/data", 100) { AgentId = agent },
-                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/data", 40) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/data", 100L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/data", 40L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/", 100L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/", 80L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/boot", 96L << 20) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/boot", 0) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/mnt/long-volume-name-without-a-matching-sample", 100L << 30) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/mnt/long-volume-name-without-a-matching-sample", 0) { AgentId = agent },
                 new(now.AddMinutes(-1), now, AgentMetricKind.VolumeTotalBytes, "volume", "/removed", 100) { AgentId = agent },
                 new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/removed", 0) { AgentId = agent }
             ]);

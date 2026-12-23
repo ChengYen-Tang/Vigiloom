@@ -726,22 +726,49 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
 .host-workspace h1 { font-size: clamp(1.65rem, 3vw, 2.125rem); }
 .host-workspace .tabs a { padding: 6px 12px; font-size: 14px; font-weight: 600; }
 .host-workspace .card { gap: 9px; }
-.host-workspace .host-performance { gap: 16px; }
-.host-readings { display: grid; grid-template-columns: 1fr 1.35fr 1fr; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
-.host-readings .stat { background: none; box-shadow: none; border: 0; border-radius: 0; padding: 0 16px; gap: 6px; }
+.host-workspace .host-performance { gap: 16px; container-type: inline-size; }
+.host-readings { display: grid; grid-template-columns: 1fr 1.35fr 3.5fr; border-bottom: 1px solid var(--border); padding-bottom: 16px; align-items: start; }
+.host-readings .stat { background: none; box-shadow: none; border: 0; border-radius: 0; padding: 0 16px; gap: 8px; }
 .host-readings .stat:first-child { padding-inline-start: 0; }
-.host-readings .stat:last-child { padding-inline-end: 0; }
-.host-readings .stat + .stat { border-inline-start: 1px solid var(--border); }
+.host-readings .stat + .stat, .host-disks { border-inline-start: 1px solid var(--border); }
 .host-readings .value:not(.warn) { color: var(--text); font-weight: 500; }
-.host-readings meter { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.host-readings .stat meter { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.host-disks { min-width: 0; padding-inline-start: 20px; }
+.host-disks table { table-layout: fixed; font-size: .9rem; }
+.host-disks :is(th, td) { padding: 4px; border: none; background: none; vertical-align: middle; text-align: end; }
+.host-disks th:first-child { width: 22%; padding-inline-start: 0; text-align: start; overflow-wrap: anywhere; }
+.host-disks th:nth-child(2) { width: 38%; text-align: start; }
+.host-disks :is(th, td):last-child { padding-inline-end: 0; }
+.host-disks thead th { font-size: .82rem; font-weight: 400; padding-top: 0; }
+.host-disks tbody th, .host-disks strong { color: var(--text); font-weight: 600; }
+.host-disks td:last-child { color: var(--muted); }
+.host-disks td small { display: none; }
+.disk-usage { display: flex; align-items: center; justify-content: end; gap: 12px; }
+.disk-usage span { min-width: 6ch; white-space: nowrap; }
+.disk-usage meter { flex: 1; width: 0; height: 12px; }
+.disk-usage meter::-webkit-meter-bar { background: var(--border); border: none; }
+.disk-usage meter::-webkit-meter-optimum-value { background: var(--accent); }
+.disk-usage meter::-moz-meter-bar { background: var(--accent); }
 .heartbeat-reading { border-top: 1px solid var(--border); padding-top: 12px; font-size: .9rem; }
-.heartbeat-reading span { display: block; font-variant-numeric: tabular-nums; }
-@media (max-width: 700px) {
-    .host-readings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .host-readings .stat { grid-template-columns: minmax(0, 1fr) auto; padding: 0; gap: 2px 8px; align-items: center; }
-    .host-readings .stat + .stat { border-inline-start: 0; }
-    .host-readings .stat > small { grid-column: 1 / -1; }
+.heartbeat-reading small { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+@container (max-width: 920px) {
+    .host-readings { grid-template-columns: 1fr 1.35fr; row-gap: 16px; }
+    .host-disks { grid-column: 1 / -1; padding: 12px 0 0; border: none; border-top: 1px solid var(--border); }
+    .host-readings .stat + .stat { padding-inline-end: 0; }
+}
+@container (max-width: 520px) {
     .host-readings .value { font-size: 1.2rem; }
+    .host-disks :is(table, tbody) { display: block; }
+    .host-disks tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; align-items: center; }
+    .host-disks :is(th, td) { padding: 0; }
+    .host-disks th:first-child, .host-disks th:nth-child(2) { width: auto; }
+    .host-disks thead { display: none; }
+    .host-disks td:first-of-type { grid-column: 1 / -1; grid-row: 2; }
+    .host-disks td small { display: inline; margin-inline-end: 4px; }
+    .host-disks tr + tr { margin-top: 12px; }
+    .host-disks td:last-child::before { content: "/ "; }
+    .disk-usage { gap: 4px; }
+    .disk-usage small { margin-inline-end: auto; }
 }
 .host-workspace .button { font-size: 13px; font-weight: 600; min-height: 32px; }
 .host-workspace .badge { align-items: center; gap: 5px; font-size: 12px; }
