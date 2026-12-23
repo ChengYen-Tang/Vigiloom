@@ -1,5 +1,5 @@
 # Requires Windows PowerShell 5.1 started as Administrator.
-param([string]$Server)
+param([string]$Server, [switch]$VerifyCertificate)
 $ErrorActionPreference = 'Stop'
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -52,8 +52,18 @@ $parsedServer = $null
 if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$parsedServer) -or $parsedServer.Scheme -notin @('http', 'https') -or
     $parsedServer.UserInfo -or $parsedServer.Query -or $parsedServer.Fragment) { throw 'Enter an HTTP or HTTPS URL without credentials, query or fragment.' }
 $serverText = $parsedServer.AbsoluteUri.TrimEnd('/') + '/'
-$registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
-if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+if ($parsedServer.Scheme -eq 'https' -and -not $VerifyCertificate) {
+    [Console]::Error.WriteLine('Warning: Agent and Updater will not verify the Gateway certificate. Use -VerifyCertificate to require a trusted certificate.')
+}
+if ($VerifyCertificate -and $parsedServer.Scheme -ne 'https') { throw '-VerifyCertificate requires an HTTPS Gateway URL.' }
+$previousCheck = $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE
+try {
+    $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $VerifyCertificate.IsPresent.ToString()
+    $registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
+    if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+} finally {
+    $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $previousCheck
+}
 $parts = "$registration".Trim() -split ' ', 2
 if ($parts.Count -ne 2) { throw 'The platform returned invalid registration information.' }
 $device, $enrollment = $parts
@@ -122,9 +132,11 @@ try {
     $agentRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$agentName"
     $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
     New-ItemProperty -LiteralPath $agentRegistry -Name Environment -PropertyType MultiString -Value @(
+        "VIGILOOM_AGENT_VERIFY_CERTIFICATE=$($VerifyCertificate.IsPresent)",
         "Vigiloom__Agent__Server=$serverText", "Vigiloom__Agent__StateDirectory=$agentState",
         "Vigiloom__Agent__ToolsDirectory=$toolsRoot", 'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
     New-ItemProperty -LiteralPath $updaterRegistry -Name Environment -PropertyType MultiString -Value @(
+        "VIGILOOM_AGENT_VERIFY_CERTIFICATE=$($VerifyCertificate.IsPresent)",
         "Vigiloom__Updater__Server=$serverText", "Vigiloom__Updater__DeviceId=$device",
         "Vigiloom__Updater__InstallationRoot=$(Join-Path $programRoot 'Agent')", "Vigiloom__Updater__StateDirectory=$updaterState",
         "Vigiloom__Updater__AgentSid=$($agentSid.Value)") | Out-Null

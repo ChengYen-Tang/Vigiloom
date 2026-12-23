@@ -28,6 +28,12 @@ sudo bash ./install.sh
 
 依提示輸入 **目標主機可連線的 Gateway 網址** 和 Vigiloom 管理員帳密。例如平台在另一台主機時，請填該主機的網址，`localhost` 會指向正在安裝 Agent 的電腦。
 
+### Gateway 憑證檢查
+
+Agent 和 Updater 預設略過 Gateway 的 HTTPS 憑證檢查，首次註冊、資料回報、長連線與下載更新都適用。HTTPS 仍會加密，但無法確認對方身分，冒充平台者可能取得管理員帳密或干預更新。
+
+若要驗證平台身分，請使用 HTTPS 與主機信任且名稱相符的憑證。在 Windows 安裝指令末尾加上 `-VerifyCertificate`，Linux 則加上 `--verify-certificate`。已安裝的主機可在兩個服務各自的環境設定中加入 `VIGILOOM_AGENT_VERIFY_CERTIFICATE=true`，再重新啟動兩個服務。
+
 ## 檢查回報
 
 切到 **主機與更新**，用主機名稱或 IP 搜尋，核對連線狀態、心跳時間及目前版本。點選主機名稱可查看該主機的 **Agent** 頁籤。回到 **設備與主機** 找到主機，從 **編輯** 加入群組，再按 **查看** 檢查效能與日誌。

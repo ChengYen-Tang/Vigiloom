@@ -30,6 +30,12 @@ sudo bash ./install.sh
 
 When prompted, enter **a Gateway URL reachable from the target host** and your Vigiloom administrator credentials. If Vigiloom runs on another computer, use that computer's URL. On the target host, `localhost` refers to the computer where you are installing the Agent.
 
+### Gateway certificate verification
+
+By default, Agent and Updater skip Gateway certificate verification during registration, reporting, persistent connections and update downloads. HTTPS still encrypts traffic, but an impersonator could obtain administrator credentials or interfere with updates.
+
+To verify the Gateway, use HTTPS with a trusted certificate matching the host name. Append `-VerifyCertificate` on Windows or `--verify-certificate` on Linux to the installation command. On an existing HTTPS installation, set `VIGILOOM_AGENT_VERIFY_CERTIFICATE=true` in each service's environment and restart both services.
+
 ## Verify that the Agent is reporting
 
 Open **Hosts & updates** and search by host name or IP. Check the connection state, heartbeat time and current version. Select the host name to open its **Agent** tab. Find the host in **Devices & hosts**, select **Edit** to add it to a group, then **View** to check performance and logs.

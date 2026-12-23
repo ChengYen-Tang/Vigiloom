@@ -6,20 +6,13 @@ namespace Vigiloom.BuildingBlocks.Networking;
 /// <summary>Connection policy for the administrator-configured central platform.</summary>
 public static class ServerConnection
 {
+    // Only the Agent and Updater use this callback for their configured Gateway.
+    private static readonly bool VerifyCertificate =
+        bool.TryParse(Environment.GetEnvironmentVariable("VIGILOOM_AGENT_VERIFY_CERTIFICATE"), out bool verify) && verify;
+
     public static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
 
-    public static bool AcceptCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
-    {
-        if (errors == SslPolicyErrors.None) return true;
-        if (certificate is null) return false;
-        using X509Certificate2 leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
-        if (!leaf.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData)) return false;
-        using X509Chain validation = new();
-        validation.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        validation.ChainPolicy.CustomTrustStore.Add(leaf);
-        validation.ChainPolicy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1"));
-        validation.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        validation.ChainPolicy.DisableCertificateDownloads = true;
-        return validation.Build(leaf);
-    }
+    public static bool AcceptCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors) =>
+        certificate is not null && (errors & SslPolicyErrors.RemoteCertificateNotAvailable) == 0 &&
+        (!VerifyCertificate || errors == SslPolicyErrors.None);
 }
