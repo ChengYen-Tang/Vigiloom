@@ -1,10 +1,18 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Xml;
 using NetPace.Core;
-using NetPace.Core.Clients.Ookla;
 
 namespace Vigiloom.Network.Application.SpeedTests;
+
+// NetPace exposes server identity and URL, but the history also needs the provider's location metadata.
+internal sealed class SpeedServer : Server
+{
+    public string? Country { get; init; }
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+}
 
 internal static class SpeedServerDiscovery
 {
@@ -13,8 +21,8 @@ internal static class SpeedServerDiscovery
     {
         using CancellationTokenSource screeningDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         screeningDeadline.CancelAfter(TimeSpan.FromSeconds(5));
-        OoklaServer[] tested = candidates.OfType<OoklaServer>().DistinctBy(server => server.Id).Take(10).ToArray();
-        (OoklaServer Server, double? Latency)[] results = await Task.WhenAll(tested.Select(async server =>
+        IServer[] tested = candidates.Where(server => server.Id is > 0).DistinctBy(server => server.Id).Take(10).ToArray();
+        (IServer Server, double? Latency)[] results = await Task.WhenAll(tested.Select(async server =>
         {
             int successes = 0;
             try
@@ -34,7 +42,7 @@ internal static class SpeedServerDiscovery
             }
         }));
         token.ThrowIfCancellationRequested();
-        return results.Where(result => result.Latency.HasValue).OrderBy(result => result.Latency).Select(result => (IServer)result.Server).ToArray();
+        return results.Where(result => result.Latency.HasValue).OrderBy(result => result.Latency).Select(result => result.Server).ToArray();
     }
 
     // This endpoint is not documented as a stable public API. Never use its clientAuth
@@ -58,13 +66,7 @@ internal static class SpeedServerDiscovery
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
                 string? Value(string name) => item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-                if (!int.TryParse(Value("id"), NumberStyles.None, CultureInfo.InvariantCulture, out int id) || id <= 0 ||
-                    !double.TryParse(Value("lat"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lat) ||
-                    !double.TryParse(Value("lon"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lon)) continue;
-                OoklaServer server = new()
-                { Id = id, Url = Value("url") ?? "", Location = Value("name") ?? "",
-                    Sponsor = Value("sponsor") ?? "", Country = Value("country") ?? "", Latitude = lat, Longitude = lon };
-                if (IsValidCandidate(server)) candidates.Add(server);
+                if (ParseServer(Value) is SpeedServer server) candidates.Add(server);
                 if (candidates.Count == 20) break;
             }
             return [.. candidates];
@@ -73,10 +75,40 @@ internal static class SpeedServerDiscovery
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException) { return []; }
     }
 
+    internal static async Task<IServer[]> GetDirectoryAsync(HttpClient transport, CancellationToken token)
+    {
+        using HttpResponseMessage response = await transport.GetAsync("https://c.speedtest.net/speedtest-servers-static.php", token);
+        response.EnsureSuccessStatusCode();
+        using Stream content = await response.Content.ReadAsStreamAsync(token);
+        using XmlReader reader = XmlReader.Create(content, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        Func<string, string?> attribute = reader.GetAttribute;
+        List<IServer> servers = [];
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (reader.NodeType == XmlNodeType.Element && reader.Name == "server" && ParseServer(attribute) is SpeedServer server)
+                servers.Add(server);
+        }
+        return [.. servers];
+    }
+
+    private static SpeedServer? ParseServer(Func<string, string?> value)
+    {
+        if (!int.TryParse(value("id"), NumberStyles.None, CultureInfo.InvariantCulture, out int id) || id <= 0 ||
+            !double.TryParse(value("lat"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lat) ||
+            !double.TryParse(value("lon"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lon)) return null;
+        SpeedServer server = new()
+        {
+            Id = id, Url = value("url") ?? "", Location = value("name") ?? "",
+            Sponsor = value("sponsor") ?? "", Country = value("country"), Latitude = lat, Longitude = lon
+        };
+        return IsValidCandidate(server) ? server : null;
+    }
+
     internal static bool IsValidCandidate(IServer server) => Uri.TryCreate(server.Url, UriKind.Absolute, out Uri? uri)
         && uri.Scheme is "http" or "https" && uri.Port is 80 or 443 or 8080 && string.IsNullOrEmpty(uri.UserInfo)
         && !IPAddress.TryParse(uri.Host, out _) && uri.AbsolutePath.StartsWith("/speedtest/", StringComparison.OrdinalIgnoreCase)
-        && server.Location.Length <= 100 && server.Sponsor.Length <= 100 && (server is not OoklaServer ookla || ookla.Country is null || ookla.Country.Length <= 100);
+        && server.Location.Length <= 100 && server.Sponsor.Length <= 100 && server is not SpeedServer { Country.Length: > 100 };
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {

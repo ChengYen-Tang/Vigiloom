@@ -1,5 +1,4 @@
 using NetPace.Core;
-using NetPace.Core.Clients.Ookla;
 using NetPace.Core.Clients.Testing;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Network.Application.SpeedTests;
@@ -10,14 +9,14 @@ namespace Vigiloom.Network.Tests;
 public sealed class SpeedProbeSelectionTests
 {
     public TestContext TestContext { get; set; } = null!;
-    private static OoklaServer Server(int id) => new() { Id = id, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
+    private static SpeedServer Server(int id) => new() { Id = id, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
     private static SpeedTestResult Sample(long bytes, long duration, int success = 1, int failed = 0) => new()
         { BytesProcessed = bytes, ElapsedMilliseconds = duration, RequestsSucceeded = success, RequestsFailed = failed, Latency = null };
 
     [TestMethod]
     public async Task RequestedServer_SearchesEntireDirectory()
     {
-        OoklaServer requested = Server(17204);
+        SpeedServer requested = Server(17204);
         IServer[] candidates = Enumerable.Range(1, 25).Select(Server).Cast<IServer>().Append(requested).ToArray();
         IServer[]? considered = null;
         SpeedTestMock service = new()
@@ -53,7 +52,7 @@ public sealed class SpeedProbeSelectionTests
     [TestMethod]
     public async Task FailedBatch_MakesResultPartial()
     {
-        OoklaServer server = Server(1);
+        SpeedServer server = Server(1);
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -69,7 +68,7 @@ public sealed class SpeedProbeSelectionTests
     [TestMethod]
     public async Task CompletedBatchWithFailedRequests_IsNotReportedAsCleanCompletion()
     {
-        OoklaServer server = Server(1);
+        SpeedServer server = Server(1);
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
