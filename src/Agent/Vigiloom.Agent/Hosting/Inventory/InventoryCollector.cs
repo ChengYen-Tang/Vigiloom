@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using System.ComponentModel;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Agent.Core.Processes;
 using Vigiloom.Agent.Core.Updates;
 using Vigiloom.BuildingBlocks.Windows;
 using Vigiloom.Contracts.Agent.Inventory;
@@ -12,62 +13,27 @@ namespace Vigiloom.Agent.Hosting.Inventory;
 /// <summary>Maps source-native observations to the common bounded inventory contract.</summary>
 internal sealed class InventoryCollector(TimeProvider clock)
 {
+    internal static InventoryReadResult<ProcessObservation> ReadProcesses(CancellationToken token, bool includeExecutablePath = false) =>
+        OperatingSystem.IsWindows() ? Platforms.Windows.Processes.WindowsProcessReader.Read(token, includeExecutablePath)
+            : OperatingSystem.IsLinux() ? ProcessReader.ReadLinux(token, includeExecutablePath)
+            : new(InventoryReadStatus.Unsupported, []);
+
     internal async Task<InventoryReadResult<InventoryEntry>> ReadAsync(InventorySource source, CancellationToken token, bool collectCommandLine = false)
     {
         token.ThrowIfCancellationRequested();
         if (source == InventorySource.HostProcesses)
         {
-            InventoryReadResult<Core.Processes.ProcessObservation> processes = Vigiloom.Agent.Core.Processes.ProcessReader.Read(token, collectCommandLine);
-            if (processes.Status is not (InventoryReadStatus.Complete or InventoryReadStatus.Partial))
-                return new(processes.Status, []);
-            bool partial = processes.Status == InventoryReadStatus.Partial;
-            InventoryPartialReason reasons = processes.PartialReason ?? 0;
-            Dictionary<int, Platforms.Windows.Processes.ProcessParent>? parents = new();
-            if (OperatingSystem.IsWindows())
-            {
-                InventoryReadResult<Platforms.Windows.Processes.ProcessParent> sourceParents = Vigiloom.Agent.Platforms.Windows.Processes.ParentProcessReader.Read(token);
-                if (sourceParents.Status != InventoryReadStatus.Complete)
-                {
-                    partial = true;
-                    reasons |= sourceParents.Status == InventoryReadStatus.PermissionDenied ? InventoryPartialReason.AccessDenied : InventoryPartialReason.Other;
-                }
-                foreach (Platforms.Windows.Processes.ProcessParent? parent in sourceParents.Items)
-                    if (!parents.TryAdd(parent.ProcessId, parent)) partial = true;
-            }
+            InventoryReadResult<ProcessObservation> processes = ReadProcesses(token, collectCommandLine);
             List<InventoryEntry> entries = new(processes.Items.Count);
-            foreach (Core.Processes.ProcessObservation? process in processes.Items)
+            foreach (ProcessObservation process in processes.Items)
             {
                 token.ThrowIfCancellationRequested();
-                string? account = process.RunAs;
-                int? parentId = process.ParentProcessId;
-                string? path = process.ExecutablePath;
-                if (OperatingSystem.IsWindows())
-                {
-                    try
-                    {
-                        Platforms.Windows.Processes.ProcessIdentityReader.Details details = Vigiloom.Agent.Platforms.Windows.Processes.ProcessIdentityReader.Read(process, collectCommandLine);
-                        account = details.Account;
-                        path = details.ExecutablePath;
-                        reasons |= details.PartialReason ?? 0;
-                    }
-                    catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or Win32Exception or ArgumentException)
-                    {
-                        if (ex is UnauthorizedAccessException or System.Security.SecurityException || ex is Win32Exception { NativeErrorCode: 5 }) reasons |= InventoryPartialReason.AccessDenied;
-                        account = null;
-                    }
-                    if (account is null) partial = true;
-                    if (collectCommandLine && path is null) partial = true;
-                    if (parents.TryGetValue(process.ProcessId, out Platforms.Windows.Processes.ProcessParent? parent) && parent.CreationMicroseconds == process.StartedAt.UtcTicks / 10)
-                        parentId = parent.ParentProcessId;
-                    else partial = true;
-                }
                 entries.Add(new InventoryEntry(process.StableKey, process.Name,
                     NumericId: checked((uint)process.ProcessId), ProcessStartedAt: process.StartedAt,
-                    ParentProcessId: parentId, RunAs: account, ExecutablePath: path,
-                    CommandLine: path is null ? null : path + InventoryChunkCodec.MaskedArgumentsSuffix));
+                    ParentProcessId: process.ParentProcessId, RunAs: process.RunAs, ExecutablePath: process.ExecutablePath,
+                    CommandLine: process.ExecutablePath is null ? null : process.ExecutablePath + InventoryChunkCodec.MaskedArgumentsSuffix));
             }
-            return new(partial ? InventoryReadStatus.Partial : processes.Status, entries,
-                partial ? reasons == 0 ? InventoryPartialReason.Other : reasons : null);
+            return new(processes.Status, entries, processes.PartialReason);
         }
         if (source == InventorySource.HostServices)
         {

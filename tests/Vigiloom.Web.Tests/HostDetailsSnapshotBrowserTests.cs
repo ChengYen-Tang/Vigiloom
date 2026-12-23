@@ -91,6 +91,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         data.MetricsUnavailable = false;
         await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("部分資料未取得", new() { Exact = false })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
@@ -295,7 +296,8 @@ public sealed class HostDetailsSnapshotBrowserTests
                 _ => throw new InvalidOperationException()
             };
             bool empty = query.ContainsKey("port") && query["port"] != "9000";
-            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow);
+            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow)
+                { IsPartial = query["source"] == "HostProcesses" };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
         }
     }

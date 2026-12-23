@@ -12,15 +12,13 @@ public static partial class ProcessIdentityReader
 {
     public sealed record Details(string? Account, string? ExecutablePath, InventoryPartialReason? PartialReason = null);
 
-    /// <summary>Reads an account SID only after verifying that the PID still denotes the observed process.</summary>
-    public static string? ReadAccount(ProcessObservation observation) => Read(observation, false).Account;
-
     public static unsafe Details Read(ProcessObservation observation, bool includeExecutablePath)
     {
         using SafeProcessHandle process = OpenProcess(0x1000, false, (uint)observation.ProcessId); // PROCESS_QUERY_LIMITED_INFORMATION
         if (process.IsInvalid) return new(null, null, NativeReason());
         if (!GetProcessTimes(process, out long creation, out _, out _, out _)) return new(null, null, NativeReason());
-        if (creation != observation.StartedAt.UtcDateTime.ToFileTimeUtc()) return new(null, null, InventoryPartialReason.Other);
+        // WMI reports microseconds, while GetProcessTimes returns 100 ns ticks.
+        if (creation / 10 != observation.StartedAt.UtcDateTime.ToFileTimeUtc() / 10) return new(null, null, InventoryPartialReason.Other);
         string? account = null;
         InventoryPartialReason? reason = null;
         bool tokenOpened = OpenProcessToken(process, 0x0008, out SafeAccessTokenHandle? token); // TOKEN_QUERY
@@ -47,6 +45,7 @@ public static partial class ProcessIdentityReader
             }
             if (path?.Any(char.IsControl) == true) path = null;
         }
+        if (account is null || includeExecutablePath && path is null) reason ??= InventoryPartialReason.Other;
         return new(account, path, reason);
     }
 

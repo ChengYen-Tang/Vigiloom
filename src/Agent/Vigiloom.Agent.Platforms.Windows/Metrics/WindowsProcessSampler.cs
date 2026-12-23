@@ -34,7 +34,7 @@ public static class WindowsProcessSampler
                 if (clock.GetElapsedTime(start) >= budget) { exhausted = true; break; }
                 if (counters.Count == ProcessSampler.MaximumProcesses) { truncated = true; break; }
                 if (row["ProcessId"] is not uint id || id is 0 or > int.MaxValue) continue;
-                if (row["CreationDate"] is not string raw || !ParentProcessReader.TryParseCreation(raw, out long created) ||
+                if (row["CreationDate"] is not string raw || !WindowsProcessReader.TryParseCreation(raw, out long created) ||
                     row["KernelModeTime"] is not ulong kernel || row["UserModeTime"] is not ulong user ||
                     kernel > long.MaxValue || user > long.MaxValue - kernel ||
                     row["WorkingSetSize"] is not ulong bytes || bytes > long.MaxValue)

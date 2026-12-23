@@ -329,8 +329,19 @@ public sealed class InventoryPublicationTests
                 db.ChangeTracker.Clear();
             }
 
+            RuntimeQuery runtime = new(new TestFactory(options));
+            Task<RuntimePage> Processes(int page = 1) => runtime.ReadAsync(owner.DeviceId, owner.AgentId,
+                InventorySource.HostProcesses, null, null, null, null, page, token);
             await Publish(1, InventoryOutcome.Complete, [item]);
-            await Publish(2, InventoryOutcome.Partial, [item]);
+            InventoryEntry[] observed = Enumerable.Range(1, RuntimePage.PageSize + 1)
+                .Select(pid => new InventoryEntry($"linux:boot:{pid}:1", "worker", NumericId: (uint)pid, ProcessStartedAt: start)).ToArray();
+            await Publish(2, InventoryOutcome.Partial, observed);
+            RuntimePage first = await Processes();
+            Assert.IsTrue(first.IsPartial);
+            Assert.AreEqual(observed.Length, first.Total);
+            RuntimePage second = await Processes(2);
+            Assert.IsTrue(second.IsPartial);
+            Assert.AreEqual(observed[^1].NumericId, Assert.ContainsSingle(second.Items).Pid);
             await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(previous, token));
             InventoryQuery query = new(new TestFactory(options));
             DeviceInventoryView view = await query.GetAsync(owner.DeviceId, owner.AgentId, token);
@@ -340,11 +351,13 @@ public sealed class InventoryPublicationTests
             Assert.AreEqual(InventoryPartialReason.AccessDenied, source.PartialReason);
             Assert.AreNotEqual(source.CurrentSnapshotId, source.PartialSnapshotId);
             Assert.IsNotNull(await query.GetChunkAsync(owner.DeviceId, owner.AgentId, InventorySource.HostProcesses, source.PartialSnapshotId.Value, 0, token));
-            Assert.AreEqual(0, await db.InventoryChanges.CountAsync(token));
+            Assert.AreEqual(observed.Length, await db.InventoryChanges.CountAsync(change => change.Kind == (int)InventoryChangeKind.NewlyObserved, token));
+            Assert.IsFalse(await db.InventoryChanges.AnyAsync(change => change.Kind == (int)InventoryChangeKind.Removed, token));
 
             await Publish(3, InventoryOutcome.Complete, []);
+            Assert.IsFalse((await Processes()).IsPartial);
             Assert.IsNull(await query.GetChunkAsync(owner.DeviceId, owner.AgentId, InventorySource.HostProcesses, source.PartialSnapshotId.Value, 0, token));
-            Assert.AreEqual(1, await db.InventoryChanges.CountAsync(token));
+            Assert.AreEqual(1, await db.InventoryChanges.CountAsync(change => change.Kind == (int)InventoryChangeKind.Removed, token));
             Assert.IsFalse(await db.InventoryChunks.AnyAsync(x => x.Generation == 2, token));
         }, TestContext.CancellationToken);
 
