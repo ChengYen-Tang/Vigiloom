@@ -78,13 +78,15 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         }
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        Guid[] serviceIds = submissions.Select(x => x.ServiceId).Distinct().ToArray();
+        HashSet<Guid> removedServices = (await ApplicationHistoryDeletion.FindDeletedAsync(db, serviceIds, token)).ToHashSet();
         Guid[] instanceIds = submissions.Where(s => s.InstanceId.HasValue).Select(s => s.InstanceId!.Value).Distinct().ToArray();
         HashSet<Guid> deleted = (await InstanceHistoryDeletion.FindDeletedAsync(db, instanceIds, token)).ToHashSet();
         DateTimeOffset received = DateTimeOffset.UtcNow;
         List<LogRecord> logs = new(count);
         foreach (ApplicationLogSubmission submission in submissions)
         {
-            if (submission.InstanceId is Guid instanceId && deleted.Contains(instanceId)) continue;
+            if (removedServices.Contains(submission.ServiceId) || submission.InstanceId is Guid instanceId && deleted.Contains(instanceId)) continue;
             LogContext context = new()
             {
                 ServiceId = submission.ServiceId, ResourcePayload = submission.ResourcePayload, ScopePayload = submission.ScopePayload,

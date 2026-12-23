@@ -9,18 +9,24 @@ using System.Net.Http.Json;
 using Vigiloom.Contracts.Services;
 using System.Security.Cryptography;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Observability;
 
 /// <summary>Applies resource-service changes to the transitional observation database.</summary>
 public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabilityDbContext> contexts,
-    IHttpClientFactory clients, ApplicationStateProjection projection) : IServiceWorkHandler
+    IHttpClientFactory clients, ApplicationStateProjection projection, EventOutbox events) : IServiceWorkHandler
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
         using HttpClient resources = clients.CreateClient("resources");
         switch (work.Kind)
         {
+            case nameof(ApplicationDeleted):
+                ApplicationDeleted deleted = JsonSerializer.Deserialize<ApplicationDeleted>(work.Payload)
+                    ?? throw new InvalidOperationException("Missing application deletion.");
+                await ApplicationDeletion.ApplyAsync(contexts, events, deleted.ServiceId, cancellationToken);
+                break;
             case nameof(ApplicationApproved):
                 await Handle(JsonSerializer.Deserialize<ApplicationApproved>(work.Payload) ?? throw new InvalidOperationException("Missing application work."), contexts, resources, projection, cancellationToken);
                 break;
@@ -48,6 +54,8 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
             .SingleOrDefaultAsync(token);
         if (existing is null)
         {
+            // An approval may arrive after a permanent deletion. Check ownership under the same local lock.
+            if (await LoadAsync(resources, message.ServiceId, token) is null) return;
             MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.IsSelf, message.ServiceKey,
                 message.Environment, message.DisplayName, message.ApprovedAt, message.ServiceNamespace);
             // A delayed approval must not reopen collection before current resource state is checked.

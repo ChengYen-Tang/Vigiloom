@@ -52,7 +52,8 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
         if (service is null) return;
         // Read the authoritative state after taking the local lock so an older request cannot
         // restore a snapshot after a newer request has already applied a stop or archive.
-        ManagedServiceSummary current = await loadCurrent(id, token) ?? throw new InvalidOperationException("Application not found in the resource service.");
+        ManagedServiceSummary? current = await loadCurrent(id, token);
+        if (current is null) return; // Permanent deletion has its own cleanup event.
         bool archived = current.ArchivedAt is not null;
         bool stopped = current.StoppedAt is not null;
         bool stateChanged = (service.ArchivedAt is not null) != archived || (service.RevokedAt is not null) != stopped;

@@ -28,6 +28,12 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
                     ?? throw new InvalidOperationException("Missing device deletion.");
                 await DeviceHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
             }
+            else if (item.Kind == nameof(ApplicationHistoryDeleted))
+            {
+                ApplicationHistoryDeleted deleted = JsonSerializer.Deserialize<ApplicationHistoryDeleted>(item.Payload)
+                    ?? throw new InvalidOperationException("Missing application deletion.");
+                await ApplicationHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
+            }
             else if (item.Kind == nameof(ServiceInstanceDeleted))
             {
                 ServiceInstanceDeleted deleted = JsonSerializer.Deserialize<ServiceInstanceDeleted>(item.Payload)

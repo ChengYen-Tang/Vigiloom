@@ -439,6 +439,10 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: var(--f
 .page > .tabs { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
 
 
+.workspace-dialog.application-actions { width: min(440px, calc(100% - 32px)); }
+.application-actions .form-grid { margin-top: 16px; }
+.application-actions .button.bad { color: var(--bad); border: 1px solid currentColor; }
+.service-more { min-width: 40px; font-weight: 700; }
 .health-history { scroll-margin-top: 12px; }
 .health-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
 .health-summary dt { color: var(--muted); font-size: 14px; }

@@ -15,7 +15,7 @@ public sealed class ResourceWork(EventOutbox writer)
         {
             NetworkDeviceChanged or DeviceDeleted => true,
             AgentDeviceChanged or AgentAssignmentChanged or AgentRegistrationChanged => true,
-            ApplicationApproved or ApplicationStateChanged or ApplicationPublicationChanged => true,
+            ApplicationApproved or ApplicationDeleted or ApplicationStateChanged or ApplicationPublicationChanged => true,
             GroupAuditRecorded or AgentRegistrationAudit or AgentVersionAssignmentAudit or PublicTemplateAuditRecorded or
                 PublicationSettingAudit or ApplicationApprovalAudit or ApplicationStateAudit => true,
             _ => throw new ArgumentException("Unsupported resource work type.", nameof(message))

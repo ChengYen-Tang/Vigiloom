@@ -33,6 +33,8 @@ public sealed class NotificationWriter : INotificationWriter
         if (subjects.Length > 0)
         {
             HashSet<Guid> deleted = (await DeviceHistoryDeletion.FindDeletedAsync(db, subjects, token)).ToHashSet();
+            if (requests.Any(x => x.Source == "service-health"))
+                deleted.UnionWith(await ApplicationHistoryDeletion.FindDeletedAsync(db, subjects, token));
             foreach (NotificationRequest request in requests)
                 if (request.ResourceId is Guid id && deleted.Contains(id)) unique.Remove(request.MessageId);
             if (unique.Count == 0) return;

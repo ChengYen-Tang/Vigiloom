@@ -64,12 +64,54 @@ public sealed class HealthTargetPageTests(TestContext context)
         Assert.AreEqual(serviceId, state.Target?.ServiceId);
     }, context.CancellationToken);
 
+    [TestMethod]
+    public Task OnlyAdministratorsCanConfirmApplicationDeletion() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid serviceId = Guid.CreateVersion7();
+        Applications applications = new(serviceId);
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services => services.AddSingleton<IApplicationManagement>(applications));
+        });
+        using HttpClient reader = PingTestSite.Client(web);
+        using HttpClient admin = PingTestSite.Client(web);
+        await PingTestSite.LoginAsync(reader, "reader", token);
+        await PingTestSite.LoginAsync(admin, "admin", token);
+        string url = $"/services?manage={serviceId:D}&delete=true";
+        Assert.DoesNotContain("application-actions", await reader.GetStringAsync(url, token));
+        using AngleSharp.Html.Dom.IHtmlDocument page = await new AngleSharp.Html.Parser.HtmlParser()
+            .ParseDocumentAsync(await admin.GetStringAsync(url, token), token);
+        AngleSharp.Dom.IElement form = page.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name=confirm]") is not null);
+        Dictionary<string, string> fields = form.QuerySelectorAll("input[type=hidden][name]")
+            .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+        fields["operation"] = "delete";
+        using HttpResponseMessage unconfirmed = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token);
+        Assert.AreEqual(HttpStatusCode.OK, unconfirmed.StatusCode);
+        Assert.IsNull(applications.Deleted);
+        fields["confirm"] = "yes";
+        using HttpResponseMessage confirmed = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token);
+        Assert.AreEqual(HttpStatusCode.Redirect, confirmed.StatusCode);
+        Assert.AreEqual(serviceId, applications.Deleted);
+    }, context.CancellationToken);
+
     private sealed class Applications(Guid id) : IApplicationManagement
     {
         private ManagedServiceSummary Item => new(id, "Orders", "prod", null, "v1");
         public Task<IReadOnlyList<ManagedServiceSummary>> ListServicesAsync(int page, CancellationToken token) => Task.FromResult<IReadOnlyList<ManagedServiceSummary>>([Item]);
         public Task<ManagedServiceSummary?> GetServiceAsync(Guid requested, CancellationToken token) => Task.FromResult<ManagedServiceSummary?>(requested == id ? Item : null);
         public Task<ApplicationStateChangeStatus> SetStoppedAsync(Guid id, string version, bool stopped, Guid actor, CancellationToken token) => throw new NotSupportedException();
+        public Guid? Deleted { get; private set; }
+        public Task<ApplicationStateChangeStatus> DeleteAsync(Guid id, string version, Guid actor, CancellationToken token)
+        {
+            Assert.AreEqual(Item.Version, version);
+            Assert.AreNotEqual(Guid.Empty, actor);
+            Deleted = id;
+            return Task.FromResult(ApplicationStateChangeStatus.Updated);
+        }
         public Task<ApplicationStateChangeStatus> SetArchivedAsync(Guid id, string version, bool archived, Guid actor, CancellationToken token) => throw new NotSupportedException();
     }
 

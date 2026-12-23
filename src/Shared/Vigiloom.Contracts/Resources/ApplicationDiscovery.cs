@@ -14,4 +14,6 @@ public sealed record RegisterApplicationResult(Guid ServiceId, bool Created);
 public sealed record ApplicationStateChange(string Version, string Action, Guid ActorId);
 public enum ApplicationStateChangeStatus { Updated, NotFound, Conflict }
 public sealed record ApplicationStateChanged(Guid ServiceId, DateTimeOffset? StoppedAt, DateTimeOffset? ArchivedAt, byte[] Version);
+public sealed record ApplicationDeleted(Guid ServiceId);
+public sealed record ApplicationHistoryDeleted(Guid ServiceId, Guid[] InstanceIds, Guid[] HealthTargetIds);
 public sealed record ApplicationStateAudit(Guid ActorId, Guid ServiceId, string Action, DateTimeOffset OccurredAt);

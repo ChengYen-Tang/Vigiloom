@@ -43,6 +43,7 @@ internal static class ResourceAudit
             "resume" => ServiceCollectionAction.Resumed,
             "archive" => ServiceCollectionAction.Archived,
             "restore" => ServiceCollectionAction.Restored,
+            "delete" => ServiceCollectionAction.Deleted,
             "relink" => ServiceCollectionAction.SourceRelinked,
             _ => throw new ArgumentException("Unsupported application action.")
         }));

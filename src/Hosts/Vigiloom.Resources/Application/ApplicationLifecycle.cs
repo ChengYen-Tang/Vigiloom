@@ -9,7 +9,7 @@ public sealed class ApplicationLifecycle(IDbContextFactory<ResourcesDbContext> c
 {
     public async Task<ApplicationStateChangeStatus> ChangeAsync(Guid id, ApplicationStateChange change, CancellationToken token)
     {
-        if (id.Version != 7 || change.ActorId == Guid.Empty || change.Action is not ("stop" or "resume" or "archive" or "restore"))
+        if (id.Version != 7 || change.ActorId == Guid.Empty || change.Action is not ("stop" or "resume" or "archive" or "restore" or "delete"))
             return ApplicationStateChangeStatus.Conflict;
         byte[] expected;
         try { expected = Convert.FromBase64String(change.Version ?? ""); }
@@ -17,6 +17,7 @@ public sealed class ApplicationLifecycle(IDbContextFactory<ResourcesDbContext> c
         if (expected.Length != 8) return ApplicationStateChangeStatus.Conflict;
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        if (change.Action == "delete") await ApplicationDiscovery.LockAsync(db, tx, token);
         Domain.ApplicationService? service = await db.ApplicationServices.FromSql($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
             .SingleOrDefaultAsync(token);
         if (service is null) return ApplicationStateChangeStatus.NotFound;
@@ -28,6 +29,12 @@ public sealed class ApplicationLifecycle(IDbContextFactory<ResourcesDbContext> c
         DateTimeOffset now = await ApplicationDiscovery.DatabaseTimeAsync(db, token);
         switch (change.Action)
         {
+            case "delete":
+                await db.ServiceGroups.Where(x => x.ServiceId == id).ExecuteDeleteAsync(token);
+                db.ApplicationServices.Remove(service);
+                if (service.CandidateId is Guid candidate)
+                    await db.ApplicationCandidates.Where(x => x.Id == candidate).ExecuteDeleteAsync(token);
+                break;
             case "stop": service.Stop(now); break;
             case "resume": service.Resume(now); break;
             case "archive": service.Archive(now); break;
@@ -35,7 +42,10 @@ public sealed class ApplicationLifecycle(IDbContextFactory<ResourcesDbContext> c
         }
         await db.SaveChangesAsync(token);
 
-        await outbox.PublishAsync(db, new ApplicationStateChanged(id, service.RevokedAt, service.ArchivedAt, service.Version), token);
+        if (change.Action == "delete")
+            await outbox.PublishAsync(db, new ApplicationDeleted(id), token);
+        else
+            await outbox.PublishAsync(db, new ApplicationStateChanged(id, service.RevokedAt, service.ArchivedAt, service.Version), token);
         await outbox.PublishAsync(db, new ApplicationStateAudit(change.ActorId, id, change.Action, now), token);
         await db.Database.CurrentTransaction!.CommitAsync(token);
         return ApplicationStateChangeStatus.Updated;

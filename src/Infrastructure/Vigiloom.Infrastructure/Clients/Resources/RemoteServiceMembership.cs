@@ -11,11 +11,11 @@ public sealed class RemoteServiceMembership(HttpClient client) : IServiceMembers
     public Task<ServiceGroupLinkPage> ListGroupsAsync(Guid serviceId, int page, CancellationToken token) =>
         GetAsync<ServiceGroupLinkPage>($"{Root}/service/{serviceId:D}?page={page}", token);
 
-    public Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token, bool excludeSelf = false) =>
+    public Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token, bool excludeSelf = false, bool archived = false) =>
         GetAsync<GroupServicePage>(QueryHelpers.AddQueryString($"{Root}/services", new Dictionary<string, string?>
         {
             ["groupId"] = groupId?.ToString("D"), ["ungrouped"] = ungrouped.ToString(), ["member"] = member?.ToString(),
-            ["search"] = search, ["page"] = page.ToString(), ["excludeSelf"] = excludeSelf.ToString()
+            ["search"] = search, ["page"] = page.ToString(), ["excludeSelf"] = excludeSelf.ToString(), ["archived"] = archived ? "true" : null
         }), token);
 
     public Task<GroupServiceOverviewPage> ListForOverviewAsync(Guid? groupId, int page, CancellationToken token) =>

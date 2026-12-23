@@ -35,6 +35,8 @@ public sealed class TimelineWriter
         await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
         if (delivery.TraceId is not null) await LockTraceWritesAsync(db, token);
+        if (delivery.Entry.ResourceKind == "service" &&
+            (await ApplicationHistoryDeletion.FindDeletedAsync(db, [delivery.Entry.ResourceId], token)).Length != 0) return;
         await AppendCoreAsync(db, delivery, token);
     }
 
@@ -44,9 +46,12 @@ public sealed class TimelineWriter
         await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
         if (Array.Exists(deliveries, static delivery => delivery?.TraceId is not null)) await LockTraceWritesAsync(db, token);
+        foreach (EventTimelineDelivery delivery in deliveries) ValidateDelivery(delivery);
+        Guid[] services = deliveries.Where(x => x.Entry.ResourceKind == "service").Select(x => x.Entry.ResourceId).Distinct().ToArray();
+        HashSet<Guid> deleted = services.Length == 0 ? [] : (await ApplicationHistoryDeletion.FindDeletedAsync(db, services, token)).ToHashSet();
         foreach (EventTimelineDelivery delivery in deliveries)
         {
-            ValidateDelivery(delivery);
+            if (deleted.Contains(delivery.Entry.ResourceId)) continue;
             await AppendCoreAsync(db, delivery, token);
             db.ChangeTracker.Clear();
         }

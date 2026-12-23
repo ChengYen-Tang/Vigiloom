@@ -28,6 +28,14 @@ Selecting **Add** authorizes collection. Data sent before registration is discar
 
 As an administrator, open `/api/v1/service-health/networks` on the Gateway in your signed-in browser to review permitted HTTP destinations. Alternatively, call [MCP](mcp.md) tool `read_health_checks` with `{"get_health_networks":{}}`. To change the list, read the current version and networks first. Use `update_health_networks` under `configure_health_checks` to add the target IP or CIDR while preserving required entries. Gateway OTLP source filtering is independent of this policy.
 
+## Stop collection, archive, or delete
+
+As an administrator, open **Applications** and select **⋯** in the application's row.
+
+- **Stop collection** keeps the application in the list and preserves its history. Select **Resume collection** to start monitoring again.
+- **Archive** stops collection and public access while preserving history. Filter by **Archived**, select **Search**, then choose **Restore** from **⋯**. Restored applications stay private with collection stopped.
+- **Permanently delete** is available directly and after archiving. Check the application name and environment, tick the confirmation box, and select **Permanently delete**. This removes the application, all its instances, and their monitoring history. The platform retains audit records. Deletion cannot be undone. Running Self services register again automatically.
+
 ---
 
 [Send OTLP and verify telemetry](telemetry.md) · [Configure application health reports](push-health.md)
