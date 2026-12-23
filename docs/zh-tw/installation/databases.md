@@ -66,6 +66,10 @@ Windows 使用 `Vigiloom.Migrator.exe`。第一個指令分批轉換符合條件
 | `SecurityAnalysisDbContext` | 共用證據回退至 `20261222133512_CompressMsrcArtifacts`，MSRC 文件回退至 `20261220082730_YaraRuleLibrary` |
 | `ServiceObservabilityDbContext` | 異常診斷資料回退至 `20261221170030_RemoveInstanceLimitsAndAdmission` |
 
+### 永久刪除後的降版限制
+
+永久刪除應用後，Operations 會保留已刪除的服務識別碼，防止延遲到達的日誌、事件或告警重新寫入。當 `operations.DeletedApplications` 有紀錄時，EF Core 會拒絕回退移轉 `20261222171204_FenceDeletedApplications`。請勿清空此表來強制降版。
+
 ---
 
 [設定並啟動各服務](services.md)

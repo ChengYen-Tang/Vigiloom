@@ -44,6 +44,11 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 
 Manage the [Gateway OTLP source list](en/administrator/telemetry.md) in the web console. The health network tools control outbound HTTP probes. Account setup, sign-in, roles, credential administration, application reporting keys, channel secrets, enrollment secrets and error pages have no tools. The client supplies authentication outside of model arguments. Administrative settings that use a secret preserve it.
 
+Two actions on these pages have a narrower scope in MCP.
+
+- Use the [web console for bulk Agent updates](en/administrator/agent-updates.md). `assign_agent_version` takes one Agent ID and revision per call.
+- Use the [application list](en/administrator/application.md#manage) to permanently delete an entire application. `delete_application_instance` removes one instance. To archive or restore the application through MCP, use `manage_application` with `set_application_archived`.
+
 ## Role and API map
 
 Both roles can use the middle column. Administrators also have the right column. A standalone name is called directly. A bold tool name groups the operations following it. Send exactly one operation per call.

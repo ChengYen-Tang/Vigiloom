@@ -17,7 +17,7 @@ A group can contain devices, hosts, and applications. Choose a starting point ba
 | Question | Where to start | What to verify |
 | --- | --- | --- |
 | Can I reach a switch or router? | [Add a Ping device](ping.md) | The measurement time advances. |
-| How can I see CPU, memory, logs, and software on a host? | [Install an Agent](agent.md) | The computer appears under recently reporting hosts. |
+| How can I see CPU, memory, logs, and software on a host? | [Install an Agent](agent.md) | Find the host in **Hosts & updates** and check its heartbeat time. |
 | Why are logs missing when the Agent is online? | [Inspect host logs](hosts.md) | The source is enabled and the time range includes new events. |
 | Is a host missing security updates? | [Check vulnerabilities and fixes](security.md) | Inventory and vulnerability assessment have both completed. |
 | Is an application healthy? Are requests slowing down? | [Add an application](application.md) | Health checks and telemetry each show results. |

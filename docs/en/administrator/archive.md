@@ -12,4 +12,6 @@ Archive a device if you might need its history later. **Permanently deleting a d
 
 Check the device name in the dialog title, select **Confirm action**, and click the button for the chosen action.
 
+For applications, use [**⋯** in the application list](application.md#manage). To find an archived application, filter that list by **Archived**.
+
 To remove only the software on the computer, [uninstall the Agent](agent.md#uninstall). This leaves the device and its history on the platform.

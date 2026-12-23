@@ -7,7 +7,7 @@
 | 部署情境 | 選擇 | 需要準備 |
 | --- | --- | --- |
 | 用一台主機試用整套平台 | [從 Docker Hub 啟動](docker.md) | Linux x64 容器環境、Docker Compose、Bash、curl 和 OpenSSL |
-| 由 IT 分別管理服務程序與資料庫 | [從 GitHub Releases 安裝](packages.md) | Windows 或 Linux x64 主機，以及可用的資料庫、訊息佇列、工作排程和快取 |
+| 由 IT 分別管理服務程序與資料庫 | [從 GitHub Releases 安裝](packages.md) | Windows 或 Linux x64 主機、SQL Server、RabbitMQ 和 Garnet |
 
 ## Docker Compose
 

@@ -17,15 +17,30 @@ The SDK appends `/v1/metrics`, `/v1/logs` or `/v1/traces`. No Vigiloom token is 
 
 If you use a [Collector](../../../deploy/collector/README.md), point the SDK at its receiver and set `VIGILOOM_OTLP_ENDPOINT` on the Collector to the Gateway URL above. The example requires a separate ingress token between the SDK and the Collector only. Root Compose does not start an external Collector.
 
-Send a few normal requests to the Orders API and wait for one export interval. Under **Health & telemetry**, verify that **Latest telemetry** advances. Then open **Health & stability** to check the request count, HTTP error rate, and latency.
+Send a few normal requests to the Orders API and wait for one export interval. Under **Health & telemetry**, verify that **Latest telemetry** advances. Then open **Health & stability** to check request count, HTTP error rate and latency. Expand **View data as a table** below the P95 chart to inspect individual values.
 
-The example below shows **Vigiloom.Host** in the **Self** group. Check **Latest telemetry** first, then compare **P95 latency** with **Health history** for the same period. Expand **View data as a table** to inspect individual values.
+<a id="health-history"></a>
 
-![Vigiloom.Host showing 2,091 requests, a 0.00% HTTP error rate, P95 latency, the latest telemetry time, and health history](../images/service-health.jpg)
+## Review health history and individual checks
 
-**Health history** opens on the last hour. Select 6, 12 or 24 hours, or 7 days, to widen the window. Each segment spans the time spent in that state. Availability is healthy time divided by time with a known state. Data coverage is known time divided by the entire window. Consecutive degraded and unhealthy intervals count as one incident. Time affected uses hours, minutes and seconds. If the entire window is unknown, availability, incident count and time affected show a dash.
+In **Applications**, select the application and open **Health & stability**. Under **Health history**, choose the last 1, 6, 12 or 24 hours, or 7 days. The default is 1 hour. The HTTP statistics and P95 chart above always cover the last 30 minutes.
 
-Expand **Recent health checks** to inspect individual results, newest first, 50 per page. Paging keeps the end time fixed. Select the range again to see new results. HTTP probes and pushed reports follow the **Health history** retention setting, which defaults to 365 days. The HTTP statistics and P95 chart above always cover the last 30 minutes.
+![Seven days with 84 healthy hours, 42 degraded or unhealthy hours, and 42 hours of unknown status](../images/service-health.jpg)
+
+The example covers 168 hours. Check **Data coverage** before interpreting **Availability**.
+
+| Metric | How to read this example |
+| --- | --- |
+| Data coverage 75% | The state was known for 126 hours. The 42 hours in gray are unknown. |
+| Availability 66.67% | The application was healthy for 84 of the 126 known hours. Unknown time is excluded from the denominator. |
+| Incidents 1 | The application went from degraded (yellow) to unhealthy (red) without recovering in between. This counts as one incident. |
+| Time affected 42:00:00 | The degraded and unhealthy intervals total 42 hours. |
+
+When the entire window is unknown, coverage is 0% and the other three metrics show a dash. Expand **Recent health checks** to inspect individual results, newest first, 50 per page. Paging keeps the end time fixed. Select the range again to see new results.
+
+Administrators can set **Platform settings → Observability and retention → Data retention → Health history**. The default is 365 days for HTTP probes, application health reports and health state intervals. After changing the number of days, select **Preview changes** to review the affected record counts, then **Confirm changes**.
+
+## Troubleshoot missing data
 
 - **Telemetry arrives but health is unknown.** Confirm that the health check is enabled. If the application is behind NAT, verify the URL and allowed target networks from the Observability service's network. Sending OTLP alone does not report health.
 - **Health is good but request statistics are empty.** Check the time range, service name, environment, and namespace. Verify that the application exports HTTP request metrics. Logs and traces alone may leave request statistics empty.

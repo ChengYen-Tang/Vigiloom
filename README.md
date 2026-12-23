@@ -42,6 +42,8 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 
 日常維運也能從同一個平台完成。
 
+- **主機維護**　[批量更新 Agent](docs/zh-tw/administrator/agent-updates.md)，先核對每台主機的套件相容性，再追蹤更新結果。
+- **服務健康**　從[健康歷史](docs/zh-tw/administrator/telemetry.md#health-history)查看可用率、資料涵蓋率與異常時段，展開逐筆檢查追查原因。
 - **檔案安全**　檢查檔案完整性，或用 [YARA 規則掃描指定檔案](docs/zh-tw/administrator/yara.md)。
 - **告警通知**　[設定 LINE 通知](docs/zh-tw/administrator/notifications.md)，把短時間內接連發生的異常彙整成一則訊息。
 - **存取與分享**　[設定帳號與公開範圍](docs/zh-tw/administrator/accounts.md)。訪客只能看到公開項目和相應統計。

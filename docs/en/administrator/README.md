@@ -18,7 +18,8 @@ If the platform has no administrator yet, [complete initial setup](../installati
 - [Add a Ping device](ping.md)
 - [Install an Agent on a host](agent.md)
 - [Inspect host performance and logs](hosts.md)
-- [Change collection settings and update the Agent](agent-settings.md)
+- [Change collection settings and update one Agent](agent-settings.md)
+- [Manage packages and update Agents in bulk](agent-updates.md)
 - [Check vulnerabilities and fixes](security.md)
 - [Check files with YARA](yara.md)
 - [Archive, restore, or permanently delete a device](archive.md)
@@ -26,6 +27,8 @@ If the platform has no administrator yet, [complete initial setup](../installati
 ## Applications
 
 - [Add an application](application.md)
+- [Stop collection, archive, restore, or delete an application](application.md#manage)
+- [Review health history and individual checks](telemetry.md#health-history)
 - [Send OTLP and verify telemetry](telemetry.md)
 - [Configure application health reports](push-health.md)
 - [Investigate application errors and exceptions](evidence.md)

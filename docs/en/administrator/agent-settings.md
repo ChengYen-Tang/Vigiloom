@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent-settings.md)
 
-In **Devices & hosts**, find the target host and select **View**.
+To update several hosts, see [Manage packages and update Agents in bulk](agent-updates.md). For a single host, find it in **Devices & hosts** and select **View**.
 
 To override settings for one host, open **Agent → Edit collection settings**. After saving, check **Settings status**, **Last applied**, and each module's latest state on the **Agent** tab. The platform saves your changes first. The next report from the host confirms whether the Agent applied them.
 

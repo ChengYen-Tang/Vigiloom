@@ -42,6 +42,8 @@ Select the affected group and time range in **Overview**. Use the [event timelin
 
 You can also use the console for routine operations.
 
+- **Host maintenance.** [Update Agents in bulk](docs/en/administrator/agent-updates.md), review package compatibility for each host, and track results.
+- **Application health.** Use [health history](docs/en/administrator/telemetry.md#health-history) to compare availability and data coverage, find incidents, and inspect individual checks.
 - **File security.** Check file integrity or [scan selected files with YARA rules](docs/en/administrator/yara.md).
 - **Notifications.** [Set up LINE notifications](docs/en/administrator/notifications.md) to group incidents that occur close together into a single message.
 - **Access and sharing.** [Manage accounts and public visibility](docs/en/administrator/accounts.md). Visitors see only public resources and their statistics.

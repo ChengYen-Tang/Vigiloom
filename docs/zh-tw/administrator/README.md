@@ -18,7 +18,8 @@
 - [新增 Ping 設備](ping.md)
 - [安裝 Agent 監控主機](agent.md)
 - [檢查主機效能與日誌](hosts.md)
-- [調整採集設定與更新 Agent](agent-settings.md)
+- [調整採集設定與更新單台主機](agent-settings.md)
+- [管理套件與批量更新 Agent](agent-updates.md)
 - [查漏洞與修補](security.md)
 - [使用 YARA 檢查檔案](yara.md)
 - [封存、恢復或永久刪除設備](archive.md)
@@ -26,6 +27,8 @@
 ## 應用服務
 
 - [加入應用服務](application.md)
+- [停止收集、封存、還原或永久刪除應用](application.md#manage)
+- [查看健康歷史與逐筆檢查](telemetry.md#health-history)
 - [傳送 OTLP 並驗證遙測](telemetry.md)
 - [設定應用主動回報](push-health.md)
 - [追查應用錯誤與例外](evidence.md)

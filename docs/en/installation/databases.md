@@ -66,6 +66,10 @@ For a rollback, stop the affected services. Run `./Vigiloom.Migrator restore-hos
 | `SecurityAnalysisDbContext` | `20261222133512_CompressMsrcArtifacts` for shared evidence, or `20261220082730_YaraRuleLibrary` for MSRC documents |
 | `ServiceObservabilityDbContext` | `20261221170030_RemoveInstanceLimitsAndAdmission` for incident payloads |
 
+### Rollback after permanent deletion
+
+Operations retains deleted application IDs to prevent delayed logs, events or alerts from recreating history. The EF migration `20261222171204_FenceDeletedApplications` blocks rollback while `operations.DeletedApplications` contains records. Do not empty this table to force a rollback.
+
 ---
 
 [Configure and start the services](services.md)

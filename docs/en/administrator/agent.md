@@ -6,9 +6,9 @@ Open **Devices & hosts → Install Agent**. The installer registers the host wit
 
 ## Choose a package
 
-If **Install** already lists the version you need, download it there. Otherwise, open **Package library → Sync GitHub releases**, find the release for the target OS, and select **Cache on platform**. Syncing retrieves the release list. Caching downloads the package for installation.
+If the version is missing from **Install**, open **Platform settings → Agent packages & updates → Package library** and [cache the package](agent-updates.md#packages).
 
-Return to **Install**. Choose the platform, architecture, CPU compatibility, and version for the target host. For older processors, expand **Which CPU edition?** for guidance. Click **Select package**, then use the download link. The version shown below is an example. Agent and Server releases have independent version numbers.
+Return to **Install**. Choose the platform, architecture, CPU compatibility, and version for the target host. For older processors, expand **Which CPU edition?** for guidance. Click **Select package**. If **Cache installer** appears, select it and wait for the transfer to finish. Select **Download** to save the installer on the target host. The version shown below is an example. Agent and Server releases have independent version numbers.
 
 ![Install Agent with Windows x64 and the Standard CPU edition selected on the left and a copyable PowerShell command on the right](../images/agent-install.jpg)
 
@@ -32,7 +32,7 @@ When prompted, enter **a Gateway URL reachable from the target host** and your V
 
 ## Verify that the Agent is reporting
 
-Open **Agent status → Recently reporting hosts**. Check the host name and report time. Find the host in **Devices & hosts**, select **Edit** to add it to a group, then **View** to check performance and logs.
+Open **Hosts & updates** and search by host name or IP. Check the connection state, heartbeat time and current version. Select the host name to open its **Agent** tab. Find the host in **Devices & hosts**, select **Edit** to add it to a group, then **View** to check performance and logs.
 
 ![The Agent tab compares the current and assigned versions and shows when settings were last applied](../images/agent-status.jpg)
 
