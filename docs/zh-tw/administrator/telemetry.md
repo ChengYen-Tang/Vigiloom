@@ -15,7 +15,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://monitor.example:7043/api/v1/otlp
 
 SDK 會接上 `/v1/metrics`、`/v1/logs` 或 `/v1/traces`。平台不要求 OTLP 權杖。服務名稱等欄位只能比對應用身分，無法驗證傳送者，請限制只有可信任的來源能連到這些路徑。
 
-若使用 [Collector](../../../deploy/collector/README.md)，請將 SDK 端點改為 Collector 入口，並在 Collector 將 `VIGILOOM_OTLP_ENDPOINT` 設為上述 Gateway 網址。範例中只有 SDK 到 Collector 之間使用入口密鑰。根目錄的 Compose 不會啟動外部 Collector。
+若已自行部署 OpenTelemetry Collector，請將 SDK 指向 Collector，並將 Collector 的 OTLP/HTTP 匯出端點設為上方的 Gateway 網址。
 
 對訂單 API 送出幾次正常請求，等一次匯出週期。到 **健康與遙測** 核對 **最近遙測** 是否更新，再到 **健康與穩定性** 查看請求數、HTTP 錯誤率與延遲。展開 P95 延遲圖下的 **以表格查看資料** 可核對各時間點的數值。
 

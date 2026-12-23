@@ -24,7 +24,6 @@
   <ItemGroup>
     <PackageReference Include="Respawn" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="Otp.NET" />
