@@ -627,10 +627,6 @@ h1[tabindex="-1"]:focus { outline: none; }
 .install-command code { overflow-wrap: anywhere; user-select: all; }
 
 .trend-legend { gap: 12px; }
-.overview-resources .actions { gap: 20px; }
-.overview-resources .actions a { color: var(--muted); text-decoration: none; }
-.overview-resources .actions strong { color: var(--text); }
-.overview-resources .actions span { margin-right: 4px; }
 .directory-page th, .directory-page td { vertical-align: middle; }
 .directory-page .badge { white-space: nowrap; }
 .directory-summary, .comparison-panel { gap: 12px; padding: 12px 16px; font-variant-numeric: tabular-nums; }

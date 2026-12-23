@@ -158,13 +158,14 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.DoesNotContain("平台管理", html);
         Assert.Contains("navigation-select group-filter", html);
         Assert.Contains("overview-trend", html);
-        Assert.Contains("overview-resources", html);
+        Assert.DoesNotContain("群組監控對象", html);
         Assert.Contains("最新變化", html);
         Assert.Contains("網路測速", html);
         Assert.DoesNotContain("overview-all-events", html);
         if (hasPeriods)
         {
             Assert.Contains("服務正常", html);
+            Assert.DoesNotContain("目前沒有可見的監控對象", html);
             Assert.Contains("1 / 1", html);
             Assert.Contains("<!--Blazor:", html);
             Assert.Contains("\"type\":\"auto\"", html);

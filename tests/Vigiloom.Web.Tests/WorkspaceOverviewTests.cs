@@ -250,6 +250,16 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "設備可達" }).Locator(".value")).ToHaveTextAsync("1 / 2");
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "服務正常" }).Locator(".value")).ToHaveTextAsync("0 / 1");
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "Agent 心跳正常" }).Locator(".value")).ToHaveTextAsync("0 / 1");
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "群組監控對象" })).ToHaveCountAsync(0);
+        foreach ((string title, string path) in new[] { ("設備可達", "/devices"), ("服務正常", "/services") })
+        {
+            await page.GetByRole(AriaRole.Link, new() { Name = title, Exact = true }).ClickAsync();
+            ILocator inventory = page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Link, new() { Name = "查看完整清單" });
+            await Assertions.Expect(inventory).ToHaveAttributeAsync("href", path);
+            await page.GoBackAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator(".overview-cards .stat")).ToHaveCountAsync(4);
+        }
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
         Assert.AreEqual(0, await page.Locator(".rail a[href='/settings']").CountAsync());
         Assert.IsGreaterThan(0, await page.Locator(".rail a[href='/services']").CountAsync());

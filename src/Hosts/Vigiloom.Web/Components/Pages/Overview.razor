@@ -47,6 +47,10 @@
                 <StatCard Title="@T("安全事件", "安全事件", "Security events")" Value="@securityCount" Tone="@(securityCount == "0" ? "good" : "blue")" Detail="@(securityCount == "0" ? T("目前沒有安全事件", "目前没有安全事件", "No security events") : RangeLabel)" Href="@Panel("security")" />
             }
         </div>
+        @if (!canRead && state.Ping.Total == 0 && state.Services.Total == 0)
+        {
+            <p class="muted" role="status">@T("目前沒有可見的監控對象", "目前没有可见的监控对象", "No visible resources")</p>
+        }
         <div class="split">
             <AlertTrend Group="Group" Hours="Duration" PublicServices="@(canRead ? null : publishedServices)" />
             <section class="card">
@@ -70,18 +74,6 @@
                 </ul>
             </section>
         </div>
-        <section class="card overview-resources">
-            <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
-            <div class="actions">
-                <a href="@Link("/devices")">@T("設備", "设备", "Devices") <strong>@Total(state.Ping)</strong></a>
-                <a href="@Link("/services")">@T("應用服務", "应用服务", "Applications") <strong>@Total(state.Services)</strong></a>
-                @if (canRead) { <a href="@Panel("agents")">@T("主機", "主机", "Hosts") <strong>@Total(state.Agents)</strong></a> }
-            </div>
-            @if (!canRead && state.Ping.Total == 0 && state.Services.Total == 0)
-            {
-                <p class="muted">@T("目前沒有可見的監控對象", "目前没有可见的监控对象", "No visible resources")</p>
-            }
-        </section>
         @if (!IsDialogBackground && !showHistory)
         {
             @if (canRead && Detail is "events" or "security")
@@ -233,7 +225,6 @@
     [SupplyParameterFromQuery] private string? Detail { get; set; }
     private string? Panel(string kind, WorkspaceSection? section = null) => !canRead && kind is not ("devices" or "services") || section is { Total: 0 } or { Unavailable: true }
         ? null : QueryHelpers.AddQueryString(Link("/"), "detail", kind);
-    private static string Total(WorkspaceSection section) => section.Unavailable ? "—" : section.Total.ToString();
     private static string DeviceCoverage(WorkspaceSection section) => section.Unavailable ? "—" : section.Total == 0 ? T("群組內沒有 Ping 設備", "组内没有 Ping 设备", "No Ping devices in this group")
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
