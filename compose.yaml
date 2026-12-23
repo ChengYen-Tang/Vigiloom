@@ -116,7 +116,7 @@ services:
     image: kenneth850511/vigiloom-gateway:${VIGILOOM_IMAGE_TAG:-latest}
     environment:
       <<: *platform-env
-      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
+      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-true}
       Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
       Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
