@@ -1,5 +1,5 @@
 # External SQL Server. Copy compose.external-sql.env.example to .env and fill in the settings.
-# Create the eight databases and configure snapshot isolation before starting the stack.
+# Run initialize-databases.sql on the target SQL Server before starting the stack.
 # Run: docker compose -f compose.external-sql.yaml up -d
 x-sql-connections:
   platform: &sql-platform 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=Vigiloom;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
