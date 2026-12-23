@@ -53,7 +53,7 @@ if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$parsedServer) 
     $parsedServer.UserInfo -or $parsedServer.Query -or $parsedServer.Fragment) { throw 'Enter an HTTP or HTTPS URL without credentials, query or fragment.' }
 $serverText = $parsedServer.AbsoluteUri.TrimEnd('/') + '/'
 if ($parsedServer.Scheme -eq 'https' -and -not $VerifyCertificate) {
-    Write-Warning 'Agent and Updater will not verify the Gateway certificate. Use -VerifyCertificate to require a trusted certificate.'
+    [Console]::Error.WriteLine('Warning: Agent and Updater will not verify the Gateway certificate. Use -VerifyCertificate to require a trusted certificate.')
 }
 if ($VerifyCertificate -and $parsedServer.Scheme -ne 'https') { throw '-VerifyCertificate requires an HTTPS Gateway URL.' }
 $previousCheck = $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE
