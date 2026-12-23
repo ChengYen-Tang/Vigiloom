@@ -18,6 +18,7 @@ using Vigiloom.Agent.Core.Transport;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
+using OperationsHost::Vigiloom.Operations.HostLogs;
 using OperationsHost::Vigiloom.Operations.Persistence;
 using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
 using ResourcesHost::Vigiloom.Resources.Domain;
@@ -251,8 +252,14 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                 content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                 using HttpResponseMessage received = await client.PostAsync("/api/v1/agent/batches", content, token);
                 Assert.AreEqual(HttpStatusCode.NoContent, received.StatusCode);
-                await using CentralLogsDbContext logDb = await site.Operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token);
-                Assert.IsTrue(await logDb.HostLogs.AnyAsync(x => x.AgentId == agentId && x.BatchId == batch.BatchId && x.Content == "test record", token));
+                IDbContextFactory<CentralLogsDbContext> logsFactory = site.Operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
+                Guid messageId;
+                await using (CentralLogsDbContext logDb = await logsFactory.CreateDbContextAsync(token))
+                    messageId = await logDb.HostLogs.Where(x => x.AgentId == agentId && x.BatchId == batch.BatchId)
+                        .Select(x => x.MessageId).SingleAsync(token);
+                Assert.AreEqual(batch.Items[0].MessageId, messageId);
+                HostLogEntry entry = Assert.ContainsSingle(await new HostLogReader(logsFactory).ReadAsync(agentId, [messageId], token));
+                Assert.AreEqual("test record", entry.Content);
             }
             finally
             {

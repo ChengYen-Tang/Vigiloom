@@ -14,7 +14,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261222141612_ShareWindowsEvidence";
+        public override string LastMigrationId => "20261223075151_CompressWindowsEvidenceIndex";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -2654,7 +2654,7 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.HasIndex("FindingId", "RunId")
                         .IsUnique();
 
-                    b.HasIndex("WindowsEvidenceId");
+                    b.HasIndex("WindowsEvidenceId").UseDataCompression(DataCompressionType.Page);
 
                     b.HasIndex("SourceId", "FindingId");
 

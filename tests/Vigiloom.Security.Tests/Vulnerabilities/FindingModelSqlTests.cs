@@ -84,7 +84,9 @@ public sealed class FindingModelSqlTests(TestContext context)
                     """).ToArrayAsync(token);
                 Assert.IsNotEmpty(modes);
                 Assert.IsTrue(modes.All(mode => mode == expected));
-                VulnerabilityEvaluation saved = await db.VulnerabilityEvaluations.AsNoTracking().SingleAsync(token);
+                // The downgraded schema predates the shared Windows evidence column.
+                Evidence saved = await db.VulnerabilityEvaluations.Select(x =>
+                    new Evidence(x.RowId, x.RunId, x.FindingId, x.SourcePackage, x.SourceVersion, x.EvaluatedAt)).SingleAsync(token);
                 Assert.AreEqual(evaluation.RowId, saved.RowId);
                 Assert.AreEqual(evaluation.RunId, saved.RunId);
                 Assert.AreEqual(evaluation.FindingId, saved.FindingId);
@@ -93,6 +95,8 @@ public sealed class FindingModelSqlTests(TestContext context)
                 Assert.AreEqual(evaluation.EvaluatedAt, saved.EvaluatedAt);
             }
         }, context.CancellationToken);
+
+    private sealed record Evidence(long RowId, Guid RunId, Guid FindingId, string? SourcePackage, string? SourceVersion, DateTimeOffset EvaluatedAt);
 
     private static IntelligenceRevision NewRevision(Guid sourceId, byte value) => new()
     {

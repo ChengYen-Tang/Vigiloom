@@ -22,7 +22,7 @@ using Vigiloom.Contracts.Agent;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using HostAgentStatus = HostMonitoring::Vigiloom.HostMonitoring.Domain.HostAgentStatus;
-using HostLog = OperationsHost::Vigiloom.Operations.Domain.Logs.HostLog;
+using OperationsHost::Vigiloom.Operations.HostLogs;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
@@ -220,7 +220,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 await WaitForLogEndAsync(hostClient, agents, agentId, device.Id, logSource.Source.Settings, DateTimeOffset.UtcNow, token);
                 Assert.AreEqual(originalUpdater, await ServiceProcessAsync(windows, agent: false, token),
                     "An Agent rollback or downgrade must not replace the Updater.");
-                string? installedUpdater = Path.Combine(windows
+                string installedUpdater = Path.Combine(windows
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VigiloomAgent", "Updater")
                     : "/opt/vigiloom/updater", "Vigiloom.Updater.dll");
                 byte[] originalHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(updater, "Vigiloom.Updater.dll"), token));
@@ -304,9 +304,22 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
                 // Repair must work even when the installed Updater executable itself is missing.
                 if (windows)
+                {
                     await RunAsync("powershell.exe", token, "-NoProfile", "-Command",
-                        "$ErrorActionPreference='Stop'; Stop-Service -Name 'Vigiloom Updater'; " +
-                        "Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'VigiloomAgent\\Updater\\Vigiloom.Updater.exe')");
+                        "Stop-Service -Name 'Vigiloom Updater' -ErrorAction Stop");
+                    string executable = Path.ChangeExtension(installedUpdater, ".exe");
+                    Assert.IsTrue(File.Exists(executable));
+                    // The SCM can report Stopped before Windows releases the executable.
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        try { File.Delete(executable); break; }
+                        catch (Exception ex) when (attempt < 20 && ex is UnauthorizedAccessException or IOException)
+                        {
+                            await Task.Delay(250, token);
+                        }
+                    }
+                    Assert.IsFalse(File.Exists(executable));
+                }
                 else
                 {
                     await RunAsync("sudo", token, "-n", "systemctl", "stop", "vigiloom-updater.service");
@@ -361,13 +374,15 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     await using CentralLogsDbContext db = await logs.CreateDbContextAsync(token);
                     return await db.HostLogs.CountAsync(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId, token) >= 3;
                 }, token);
+                Guid[] messageIds;
                 await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token))
-                {
-                    HostLog[] records = await db.HostLogs.AsNoTracking().Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
-                        .OrderBy(x => x.RowId).ToArrayAsync(token);
-                    Assert.AreSequenceEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, records.Select(x => x.Content).ToArray());
-                    Assert.IsTrue(records.All(x => x.GapReason is null));
-                }
+                    messageIds = await db.HostLogs.Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
+                        .OrderBy(x => x.RowId).Select(x => x.MessageId).ToArrayAsync(token);
+                Assert.HasCount(3, messageIds);
+                IReadOnlyList<HostLogEntry> records = await new HostLogReader(logs).ReadAsync(agentId, messageIds, token);
+                Dictionary<Guid, HostLogEntry> byId = records.ToDictionary(x => x.MessageId);
+                Assert.AreSequenceEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, messageIds.Select(id => byId[id].Content));
+                Assert.IsTrue(records.All(x => x.Gap is null));
             }
             finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
         }, middleToken), outerToken), context.CancellationToken);
