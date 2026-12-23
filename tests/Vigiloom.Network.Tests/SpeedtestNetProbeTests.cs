@@ -1,5 +1,4 @@
 using NetPace.Core;
-using NetPace.Core.Clients.Ookla;
 using NetPace.Core.Clients.Testing;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Network.Application.SpeedTests;
@@ -32,14 +31,14 @@ public sealed class SpeedtestNetProbeTests
     private static SpeedtestNetProbe CreateProbe(ISpeedTestService service) => SpeedProbeTestFactory.Create(service, 2000);
     private static SpeedtestNetProbe CreateProbe(IHttpMessageHandlerFactory factory) => new(factory, 2000, 4);
     private static SpeedLease Lease() => new(Guid.CreateVersion7(), Guid.CreateVersion7(), 10, 10);
-    private static OoklaServer Server() => new() { Id = 18475, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
+    private static SpeedServer Server() => new() { Id = 18475, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
     private static SpeedTestResult Measurement(long bytes, long ms, int success = 1, int failed = 0) =>
         new() { BytesProcessed = bytes, ElapsedMilliseconds = ms, RequestsSucceeded = success, RequestsFailed = failed, Latency = null };
 
     [TestMethod]
     public async Task MeasureAsync_SelectsFastestSampleFromRecentBatches()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         Queue<SpeedTestResult> samples = new([Measurement(1_000_000, 200), Measurement(4_000_000, 800), Measurement(8_000_000, 1000)]);
         SpeedTestMock service = new()
         {
@@ -59,7 +58,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_SubMillisecondFirstBatchRetriesWithoutInventingSpeed()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         Queue<SpeedTestResult> downloads = new([Measurement(1_000_000, 0), Measurement(2_000_000, 2000)]);
         SpeedTestMock service = new()
         {
@@ -122,7 +121,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_EmptyLaterDownloadDoesNotTurnShortSampleIntoSuccess()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         Queue<SpeedTestResult> downloads = new([Measurement(1_000_000, 100), Measurement(0, 2000)]);
         SpeedTestMock service = new()
         {
@@ -158,7 +157,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_UploadTimeoutRetainsLastCompletedSpeed()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         int uploadCalls = 0;
         SpeedTestMock service = new()
         {
@@ -198,7 +197,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_SlowDownloadLeavesTimeForUpload()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -268,7 +267,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_UsesFastestServerAndConvertsBytesToMbps()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -292,7 +291,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_PhaseBudgetIsNormalCompletionWhenSamplesAreLongEnough()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -311,7 +310,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_ZeroElapsedTimeDoesNotProduceSpeed()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -352,7 +351,7 @@ public sealed class SpeedtestNetProbeTests
     [DataRow(0d, double.PositiveInfinity)]
     public async Task MeasureAsync_InvalidCoordinatesAreNotReported(double latitude, double longitude)
     {
-        OoklaServer? server = Server(); server.Latitude = latitude; server.Longitude = longitude;
+        SpeedServer? server = Server(); server.Latitude = latitude; server.Longitude = longitude;
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -370,7 +369,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_RejectsInvalidServerAndDoesNotMeasure()
     {
-        OoklaServer? invalid = Server(); invalid.Url = "http://127.0.0.1/speedtest/upload.php";
+        SpeedServer? invalid = Server(); invalid.Url = "http://127.0.0.1/speedtest/upload.php";
         SpeedTestMock service = new() { GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([invalid]) };
         SpeedMeasurement result = await CreateProbe(service).MeasureAsync(Lease(), CancellationToken.None);
         Assert.AreEqual(SpeedTestState.NoServer, result.State);
@@ -380,7 +379,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_FailedUploadIsNotZeroOrSuccessful()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
@@ -453,7 +452,7 @@ public sealed class SpeedtestNetProbeTests
     [TestMethod]
     public async Task MeasureAsync_CancelDuringUploadPreservesCompletedDownload()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         TaskCompletionSource uploadStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         SpeedTestMock service = new()
         {

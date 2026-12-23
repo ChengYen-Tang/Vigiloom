@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using NetPace.Core.Clients.Ookla;
 using Vigiloom.Network.Application.SpeedTests;
 using Vigiloom.Testing.SpeedTests;
 
@@ -24,10 +23,30 @@ public sealed class SpeedServerDiscoveryTests
         using HttpClient client = new(new DiscoveryHandler(HttpStatusCode.OK, ValidConfig));
         NetPace.Core.IServer[] result = await SpeedServerDiscovery.GetSuggestedServersAsync(client, TestContext.CancellationToken);
         Assert.HasCount(1, result);
-        OoklaServer? server = result[0] as OoklaServer;
+        SpeedServer? server = result[0] as SpeedServer;
         Assert.IsNotNull(server);
         Assert.AreEqual(14691, server.Id);
         Assert.AreEqual("Taipei", server.Location);
+        Assert.AreEqual(121.5, server.Longitude);
+    }
+
+    [TestMethod]
+    public async Task StaticDirectory_KeepsLocationAndSkipsInvalidEndpoints()
+    {
+        const string directory = """
+            <settings><servers>
+                <server id="1" url="http://127.0.0.1/speedtest/upload.php" lat="25" lon="121" name="Bad" sponsor="Bad" />
+                <server id="2" url="https://speedtest.example.com/speedtest/upload.php" lat="25.1" lon="121.5" name="Taipei" country="Taiwan" sponsor="Example" />
+            </servers></settings>
+            """;
+        using HttpClient client = new(new DiscoveryHandler(HttpStatusCode.OK, directory));
+        SpeedServer server = Assert.IsInstanceOfType<SpeedServer>(
+            Assert.ContainsSingle(await SpeedServerDiscovery.GetDirectoryAsync(client, TestContext.CancellationToken)));
+        Assert.AreEqual(2, server.Id);
+        Assert.AreEqual("Taipei", server.Location);
+        Assert.AreEqual("Taiwan", server.Country);
+        Assert.AreEqual("Example", server.Sponsor);
+        Assert.AreEqual(25.1, server.Latitude);
         Assert.AreEqual(121.5, server.Longitude);
     }
 
@@ -110,7 +129,12 @@ public sealed class SpeedServerDiscoveryTests
             }
             if (request.RequestUri.Host == "unreachable.example.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request });
-            if (request.RequestUri.AbsolutePath.EndsWith("speedtest-servers-static.php", StringComparison.Ordinal)) StaticRequests++;
+            if (request.RequestUri.AbsolutePath.EndsWith("speedtest-servers-static.php", StringComparison.Ordinal))
+            {
+                StaticRequests++;
+                if (invoker is null)
+                    return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/xml"), RequestMessage = request });
+            }
             return invoker!.SendAsync(request, token);
         }
         protected override void Dispose(bool disposing)

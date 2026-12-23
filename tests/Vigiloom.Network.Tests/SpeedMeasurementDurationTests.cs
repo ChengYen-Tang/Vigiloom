@@ -1,5 +1,4 @@
 using NetPace.Core;
-using NetPace.Core.Clients.Ookla;
 using NetPace.Core.Clients.Testing;
 using System.Net;
 using Vigiloom.Contracts.SpeedTests;
@@ -11,7 +10,7 @@ namespace Vigiloom.Network.Tests;
 public sealed class SpeedMeasurementDurationTests
 {
     public TestContext TestContext { get; set; } = null!;
-    private static OoklaServer Server() => new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
+    private static SpeedServer Server() => new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
     private static SpeedTestResult Sample() => new() { BytesProcessed = 1_048_576, ElapsedMilliseconds = 2000, RequestsSucceeded = 1, RequestsFailed = 0, Latency = null };
 
     [TestMethod]
@@ -51,7 +50,7 @@ public sealed class SpeedMeasurementDurationTests
     [TestMethod]
     public async Task MeasureAsync_WithoutStabilityEvidenceWaitsForFifteenSecondsInEachDirection()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         int downloadCount = 0;
         int uploadCount = 0;
         SpeedTestMock service = new()
@@ -72,7 +71,7 @@ public sealed class SpeedMeasurementDurationTests
     [TestMethod]
     public async Task MeasureAsync_ShortUnconfirmedWindowIsPartial()
     {
-        OoklaServer server = Server();
+        SpeedServer server = Server();
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),

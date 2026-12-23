@@ -1,5 +1,4 @@
 using System.Net;
-using NetPace.Core.Clients.Ookla;
 using Vigiloom.Network.Application.SpeedTests;
 
 namespace Vigiloom.Network.Tests;
@@ -16,7 +15,7 @@ public sealed class ContinuousSpeedUploadTests
         OverlapHandler handler = new();
         using HttpClient client = new(handler);
         SpeedTrafficBudget budget = new(20 * 1024 * 1024, () => { }, TestContext.CancellationToken);
-        OoklaServer server = new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php" };
+        SpeedServer server = new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php" };
         Task<SpeedPhaseResult> pending = ContinuousSpeedUpload.RunAsync(client, server, budget, 10, 1000, 5, 4,
             _ => { }, TestContext.CancellationToken);
         await handler.NextRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.CancellationToken);

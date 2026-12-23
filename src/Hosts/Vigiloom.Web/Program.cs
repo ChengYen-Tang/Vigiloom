@@ -357,7 +357,6 @@ app.MapIntelligenceOfflineUiEndpoints();
 app.MapServiceDiscoveryEndpoints();
 app.MapScheduledWork();
 app.MapLineSettingsEndpoints();
-app.MapTelemetryHistoryEndpoints();
 app.MapTelemetryRetentionEndpoints();
 app.MapPost("/internal/v1/dashboard-audit/retention/count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request.Cutoff, token)));

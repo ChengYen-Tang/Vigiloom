@@ -15,7 +15,7 @@ public interface ISpeedProbe
     Task<SpeedMeasurement> MeasureAsync(SpeedLease lease, CancellationToken token);
 }
 
-/// <summary>Uses NetPace for discovery and download, and continuous HTTP upload lanes.</summary>
+/// <summary>Uses NetPace for latency and download, and continuous HTTP upload lanes.</summary>
 public sealed class SpeedtestNetProbe : ISpeedProbe
 {
     public const string HttpClientName = "SpeedtestNet";
@@ -86,7 +86,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
             if (fixedDownloadServerIds is not null && candidates.Length != fixedDownloadServerIds.Count)
                 return new(SpeedTestState.NoServer, Bytes: transport is null ? null : budget.BytesTransferred, DiagnosticCode: "fixed_server_not_found");
             if (candidates.Length == 0 && fixedDownloadServerIds is null)
-                candidates = (await service.GetServersAsync(deadline.Token)).Where(SpeedServerDiscovery.IsValidCandidate).Where(MatchesServer)
+                candidates = (await GetDirectoryAsync()).Where(MatchesServer)
                     .Take(serverId is null ? 20 : 1).ToArray();
             if (candidates.Length == 0) return new(SpeedTestState.NoServer, DiagnosticCode: serverId is null ? "no_valid_servers" : "server_not_found");
             guard?.Allow(candidates);
@@ -95,7 +95,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 IServer[]? ranked = await SpeedServerDiscovery.RankServersAsync(service, candidates, deadline.Token);
                 if (ranked.Length == 0 && usedSuggestions && !budget.Reached && fixedDownloadServerIds is null)
                 {
-                    candidates = (await service.GetServersAsync(deadline.Token)).Where(SpeedServerDiscovery.IsValidCandidate).Take(20).ToArray();
+                    candidates = (await GetDirectoryAsync()).Take(20).ToArray();
                     guard!.Allow(candidates);
                     ranked = await SpeedServerDiscovery.RankServersAsync(service, candidates, deadline.Token);
                 }
@@ -105,23 +105,23 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 if (fixedDownloadServerIds is not null && ranked.Length != fixedDownloadServerIds.Count)
                     return new(SpeedTestState.NoServer, Bytes: budget.BytesTransferred, DiagnosticCode: "fixed_server_unreachable");
                 downloadServers = fixedDownloadServerIds is null ? ranked.Take(parallelRequests).ToArray()
-                    : fixedDownloadServerIds.Select(id => ranked.Single(candidate => candidate is OoklaServer ookla && ookla.Id == id)).ToArray();
+                    : fixedDownloadServerIds.Select(id => ranked.Single(candidate => candidate.Id == id)).ToArray();
                 selected = downloadServers[0];
             }
             else
             {
                 LatencyTestResult fastest;
                 try { fastest = await service.GetFastestServerByLatencyAsync(candidates, deadline.Token); }
-                catch (Exception ex) when (ex.Message == "No servers available")
+                catch (NoServersAvailableException)
                 {
                     if (!usedSuggestions || budget.Reached || serverId is not null)
                         return new(budget.Reached ? SpeedTestState.BudgetExceeded : SpeedTestState.NoServer,
                             Bytes: transport is null ? null : budget.BytesTransferred, DiagnosticCode: budget.Reached ? "traffic_budget" : "no_reachable_servers");
-                    candidates = (await service.GetServersAsync(deadline.Token)).Where(SpeedServerDiscovery.IsValidCandidate).Take(20).ToArray();
+                    candidates = (await GetDirectoryAsync()).Take(20).ToArray();
                     if (candidates.Length == 0) return new(SpeedTestState.NoServer, Bytes: budget.BytesTransferred, DiagnosticCode: "no_reachable_servers");
                     guard!.Allow(candidates);
                     try { fastest = await service.GetFastestServerByLatencyAsync(candidates, deadline.Token); }
-                    catch (Exception fallbackError) when (fallbackError.Message == "No servers available")
+                    catch (NoServersAvailableException)
                     {
                         return new(budget.Reached ? SpeedTestState.BudgetExceeded : SpeedTestState.NoServer,
                             Bytes: budget.BytesTransferred, DiagnosticCode: budget.Reached ? "traffic_budget" : "no_reachable_servers");
@@ -157,7 +157,11 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 budget.Reached ? "traffic_budget" : "provider_error");
         }
 
-        bool MatchesServer(IServer candidate) => serverId is null || candidate is OoklaServer server && server.Id == serverId;
+        async Task<IEnumerable<IServer>> GetDirectoryAsync() => transport is null
+            ? (await service.GetServersAsync(deadline.Token)).Where(SpeedServerDiscovery.IsValidCandidate)
+            : await SpeedServerDiscovery.GetDirectoryAsync(transport, deadline.Token);
+
+        bool MatchesServer(IServer candidate) => serverId is null || candidate.Id == serverId;
 
         async Task<IServer[]> ResolveFixedServersAsync(IReadOnlyList<int> ids)
         {
@@ -165,14 +169,13 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
             if (transport is not null)
             {
                 IServer[][] responses = await Task.WhenAll(ids.Select(id => SpeedServerDiscovery.GetSuggestedServersAsync(transport, deadline.Token, id)));
-                foreach (OoklaServer? candidate in responses.SelectMany(response => response).OfType<OoklaServer>())
-                    if (ids.Contains(candidate.Id)) found.TryAdd(candidate.Id, candidate);
+                foreach (IServer candidate in responses.SelectMany(response => response))
+                    if (candidate.Id is int id && ids.Contains(id)) found.TryAdd(id, candidate);
             }
             if (found.Count != ids.Count)
             {
-                IServer[] directory = await service.GetServersAsync(deadline.Token);
-                foreach (OoklaServer? candidate in directory.OfType<OoklaServer>().Where(SpeedServerDiscovery.IsValidCandidate))
-                    if (ids.Contains(candidate.Id)) found.TryAdd(candidate.Id, candidate);
+                foreach (IServer candidate in await GetDirectoryAsync())
+                    if (candidate.Id is int id && ids.Contains(id)) found.TryAdd(id, candidate);
             }
             return ids.Where(found.ContainsKey).Select(id => found[id]).ToArray();
         }
@@ -355,9 +358,9 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
 
         SpeedMeasurement Result(SpeedTestState state, string? diagnostic)
         {
-            OoklaServer? server = selected as OoklaServer;
-            string? display = selected is null ? null : server is { Id: > 0 }
-                ? $"{server.Sponsor} (#{server.Id}) · {new Uri(selected.Url).Host}"
+            SpeedServer? server = selected as SpeedServer;
+            string? display = selected is null ? null : selected.Id is > 0
+                ? $"{selected.Sponsor} (#{selected.Id}) · {new Uri(selected.Url).Host}"
                 : new Uri(selected.Url).Host;
             if (display is { Length: > 253 }) display = display[..253];
             bool validCoordinates = server is not null && double.IsFinite(server.Latitude) && double.IsFinite(server.Longitude) &&
@@ -383,7 +386,6 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
         int downloadSize = forcedDownloadSize ?? DownloadSize(batchMiB, maximumDownloadSize);
         OoklaSpeedtestSettings settings = new(Profile.Medium)
         {
-            ServersUrl = "https://c.speedtest.net/speedtest-servers-static.php",
             LatencyTest = new LatencyTestSettings { LatencyTestIterations = 3, LatencyTestIntervalMilliseconds = 50, LoadedLatencyEnabled = false },
             DownloadTest = new DownloadTestSettings { DownloadSizeMb = batchMiB, DownloadParallelTasks = parallelRequests },
             DownloadSizes = [downloadSize],

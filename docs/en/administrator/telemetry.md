@@ -15,7 +15,7 @@ Give each replica its own `service.instance.id`, such as `orders-02` for a secon
 
 The SDK appends `/v1/metrics`, `/v1/logs` or `/v1/traces`. No Vigiloom token is required. Limit access to trusted senders. Matching a registered identity does not authenticate the sender.
 
-If you use a [Collector](../../../deploy/collector/README.md), point the SDK at its receiver and set `VIGILOOM_OTLP_ENDPOINT` on the Collector to the Gateway URL above. The example requires a separate ingress token between the SDK and the Collector only. Root Compose does not start an external Collector.
+If you run your own OpenTelemetry Collector, point the SDK at its receiver and set the Collector’s OTLP/HTTP export endpoint to the Gateway URL above.
 
 Send a few normal requests to the Orders API and wait for one export interval. Under **Health & telemetry**, verify that **Latest telemetry** advances. Then open **Health & stability** to check request count, HTTP error rate and latency. Expand **View data as a table** below the P95 chart to inspect individual values.
 

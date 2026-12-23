@@ -17,12 +17,12 @@ public sealed class SpeedMultiServerTests
     public async Task RankServers_OrdersLatencyAndExcludesUnreachableCandidates()
     {
         ISpeedTestService service = DispatchProxy.Create<ISpeedTestService, LatencyServiceProxy>();
-        OoklaServer[] servers = Enumerable.Range(1, 4).Select(id => new OoklaServer
+        SpeedServer[] servers = Enumerable.Range(1, 4).Select(id => new SpeedServer
         {
             Id = id, Url = $"http://s{id}.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = $"S{id}", Country = "TW"
         }).ToArray();
         IServer[] ranked = await SpeedServerDiscovery.RankServersAsync(service, servers, TestContext.CancellationToken);
-        Assert.AreSequenceEqual(new[] { 3, 2, 1 }, ranked.Cast<OoklaServer>().Select(server => server.Id).ToArray());
+        Assert.AreSequenceEqual(new[] { 3, 2, 1 }, ranked.Select(server => server.Id!.Value).ToArray());
     }
 
     public class LatencyServiceProxy : DispatchProxy
@@ -30,7 +30,7 @@ public sealed class SpeedMultiServerTests
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method?.Name != nameof(ISpeedTestService.GetServerLatencyAsync) ||
-                args is not [OoklaServer server, _, IProgress<RequestDiagnostic> diagnostics, CancellationToken token, CancellationToken])
+                args is not [SpeedServer server, _, IProgress<RequestDiagnostic> diagnostics, CancellationToken token, CancellationToken])
                 throw new NotSupportedException("Unexpected speed test service call.");
             token.ThrowIfCancellationRequested();
             if (server.Id != 4) diagnostics.Report(new RequestDiagnostic
@@ -38,7 +38,7 @@ public sealed class SpeedMultiServerTests
                 StartedAt = DateTime.UnixEpoch, Sequence = 1, Url = server.Url, Kind = RequestKind.LatencyProbe,
                 Outcome = RequestOutcome.Succeeded, BytesProcessed = 1, ElapsedMilliseconds = 1
             });
-            return Task.FromResult(SpeedLatencySample.Create(server, 4 - server.Id));
+            return Task.FromResult(SpeedLatencySample.Create(server, 4 - server.Id!.Value));
         }
     }
 
@@ -47,7 +47,7 @@ public sealed class SpeedMultiServerTests
     {
         using HttpClient client = new(new LatencyHandler());
         OoklaSpeedtest service = new(new OoklaSpeedtestSettings(Profile.Medium), client);
-        OoklaServer server = new() { Id = 1, Url = "http://s1.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = "S1", Country = "TW" };
+        SpeedServer server = new() { Id = 1, Url = "http://s1.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = "S1", Country = "TW" };
         using CancellationTokenSource cancellation = new();
         await cancellation.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => SpeedServerDiscovery.RankServersAsync(service, [server], cancellation.Token));
