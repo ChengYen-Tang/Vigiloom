@@ -28,6 +28,12 @@ sudo bash ./install.sh
 
 依提示輸入 **目標主機可連線的 Gateway 網址** 和 Vigiloom 管理員帳密。例如平台在另一台主機時，請填該主機的網址，`localhost` 會指向正在安裝 Agent 的電腦。
 
+### 略過 Gateway 憑證檢查
+
+Gateway 自動產生的有效自簽憑證通常不需要額外設定。若必須連線到使用未受信任內部 CA 或過期憑證的 Gateway，可在 Windows 安裝指令末尾加上 `-SkipCertificateCheck`，Linux 則加上 `--skip-certificate-check`。
+
+此選項從首次註冊起持續套用至這台主機的 Agent 和 Updater。HTTPS 仍會加密，但無法確認對方身分，冒充平台者可能取得管理員帳密或干預更新。僅在可信任的網路使用。已安裝的主機可在兩個服務各自的環境設定中把 `VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK` 設為 `true` 或 `false`，並重新啟動兩個服務。
+
 ## 檢查回報
 
 切到 **主機與更新**，用主機名稱或 IP 搜尋，核對連線狀態、心跳時間及目前版本。點選主機名稱可查看該主機的 **Agent** 頁籤。回到 **設備與主機** 找到主機，從 **編輯** 加入群組，再按 **查看** 檢查效能與日誌。

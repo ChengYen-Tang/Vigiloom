@@ -1,5 +1,5 @@
 # Requires Windows PowerShell 5.1 started as Administrator.
-param([string]$Server)
+param([string]$Server, [switch]$SkipCertificateCheck)
 $ErrorActionPreference = 'Stop'
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -52,8 +52,15 @@ $parsedServer = $null
 if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$parsedServer) -or $parsedServer.Scheme -notin @('http', 'https') -or
     $parsedServer.UserInfo -or $parsedServer.Query -or $parsedServer.Fragment) { throw 'Enter an HTTP or HTTPS URL without credentials, query or fragment.' }
 $serverText = $parsedServer.AbsoluteUri.TrimEnd('/') + '/'
-$registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
-if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+if ($SkipCertificateCheck) { Write-Warning 'Agent and Updater will not verify the Gateway certificate. Use only on a trusted network.' }
+$previousCheck = $env:VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK
+try {
+    $env:VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK = $SkipCertificateCheck.IsPresent.ToString()
+    $registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
+    if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+} finally {
+    $env:VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK = $previousCheck
+}
 $parts = "$registration".Trim() -split ' ', 2
 if ($parts.Count -ne 2) { throw 'The platform returned invalid registration information.' }
 $device, $enrollment = $parts
@@ -122,9 +129,11 @@ try {
     $agentRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$agentName"
     $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
     New-ItemProperty -LiteralPath $agentRegistry -Name Environment -PropertyType MultiString -Value @(
+        "VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK=$($SkipCertificateCheck.IsPresent)",
         "Vigiloom__Agent__Server=$serverText", "Vigiloom__Agent__StateDirectory=$agentState",
         "Vigiloom__Agent__ToolsDirectory=$toolsRoot", 'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
     New-ItemProperty -LiteralPath $updaterRegistry -Name Environment -PropertyType MultiString -Value @(
+        "VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK=$($SkipCertificateCheck.IsPresent)",
         "Vigiloom__Updater__Server=$serverText", "Vigiloom__Updater__DeviceId=$device",
         "Vigiloom__Updater__InstallationRoot=$(Join-Path $programRoot 'Agent')", "Vigiloom__Updater__StateDirectory=$updaterState",
         "Vigiloom__Updater__AgentSid=$($agentSid.Value)") | Out-Null

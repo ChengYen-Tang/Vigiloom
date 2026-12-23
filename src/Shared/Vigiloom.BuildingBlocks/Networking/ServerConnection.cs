@@ -6,12 +6,16 @@ namespace Vigiloom.BuildingBlocks.Networking;
 /// <summary>Connection policy for the administrator-configured central platform.</summary>
 public static class ServerConnection
 {
+    // Only the Agent and Updater use this callback for their configured Gateway.
+    private static readonly bool SkipCertificateCheck =
+        bool.TryParse(Environment.GetEnvironmentVariable("VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK"), out bool skip) && skip;
+
     public static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
 
     public static bool AcceptCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
     {
-        if (errors == SslPolicyErrors.None) return true;
-        if (certificate is null) return false;
+        if (certificate is null || (errors & SslPolicyErrors.RemoteCertificateNotAvailable) != 0) return false;
+        if (errors == SslPolicyErrors.None || SkipCertificateCheck) return true;
         using X509Certificate2 leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
         if (!leaf.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData)) return false;
         using X509Chain validation = new();
