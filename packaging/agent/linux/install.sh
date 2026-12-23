@@ -62,21 +62,23 @@ for executable in "$agent_source/Vigiloom.Agent" "$updater_source/Vigiloom.Updat
     fi
 done
 
-skip_certificate_check=false
+verify_certificate=false
 server=''
 while (( $# )); do
     case "$1" in
         --server) [[ $# -ge 2 && -n $2 ]] || fail 'Missing server URL.'; server=$2; shift 2 ;;
-        --skip-certificate-check) skip_certificate_check=true; shift ;;
-        *) fail 'Usage: sudo bash install.sh [--server URL] [--skip-certificate-check]' ;;
+        --verify-certificate) verify_certificate=true; shift ;;
+        *) fail 'Usage: sudo bash install.sh [--server URL] [--verify-certificate]' ;;
     esac
 done
 if [[ -z $server ]]; then read -r -p 'Vigiloom server URL: ' server; fi
 [[ ( $server == http://?* || $server == https://?* ) && $server != *[!a-zA-Z0-9._~:/%\[\]-]* ]] || fail 'Enter an HTTP or HTTPS URL without credentials, query, fragment, or whitespace.'
-if [[ $skip_certificate_check == true ]]; then
-    echo 'Warning: Agent and Updater will not verify the Gateway certificate. Use only on a trusted network.' >&2
+if [[ $verify_certificate == true && $server != https://* ]]; then
+    fail '--verify-certificate requires an HTTPS Gateway URL.'
+elif [[ $verify_certificate == false && $server == https://* ]]; then
+    echo 'Warning: Agent and Updater will not verify the Gateway certificate. Use --verify-certificate to require a trusted certificate.' >&2
 fi
-registration=$(VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK=$skip_certificate_check "$agent_source/Vigiloom.Agent" install-register "$server") || fail 'Could not register this computer with Vigiloom.'
+registration=$(VIGILOOM_AGENT_VERIFY_CERTIFICATE=$verify_certificate "$agent_source/Vigiloom.Agent" install-register "$server") || fail 'Could not register this computer with Vigiloom.'
 IFS=' ' read -r device enrollment <<< "$registration"
 unset registration
 [[ $device =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-7[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}$ && $enrollment == vle_* ]] || fail 'The platform returned invalid registration information.'
@@ -129,8 +131,8 @@ printf 'Vigiloom__Agent__Server=%s\nVigiloom__Agent__StateDirectory=%s\nVigiloom
     "$server" "$agent_state" > "$agent_env"
 printf 'Vigiloom__Updater__Server=%s\nVigiloom__Updater__DeviceId=%s\nVigiloom__Updater__InstallationRoot=%s\nVigiloom__Updater__StateDirectory=%s\nVigiloom__Updater__IpcDirectory=/run/vigiloom-updater\nVigiloom__Updater__AgentUid=%s\nVigiloom__Updater__AgentGroupId=%s\n' \
     "$server" "$device" "$agent_root" "$updater_state" "$agent_uid" "$agent_gid" > "$updater_env"
-printf 'VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK=%s\n' "$skip_certificate_check" >> "$agent_env"
-printf 'VIGILOOM_AGENT_SKIP_CERTIFICATE_CHECK=%s\n' "$skip_certificate_check" >> "$updater_env"
+printf 'VIGILOOM_AGENT_VERIFY_CERTIFICATE=%s\n' "$verify_certificate" >> "$agent_env"
+printf 'VIGILOOM_AGENT_VERIFY_CERTIFICATE=%s\n' "$verify_certificate" >> "$updater_env"
 install -m 0644 "$bundle/vigiloom-agent.service" "$agent_unit"
 install -m 0644 "$bundle/vigiloom-updater.service" "$updater_unit"
 systemctl daemon-reload
