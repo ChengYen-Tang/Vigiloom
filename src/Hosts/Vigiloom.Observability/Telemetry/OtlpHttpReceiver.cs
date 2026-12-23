@@ -4,22 +4,18 @@ using Microsoft.Net.Http.Headers;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Application;
-using Vigiloom.Observability.Authentication;
 
 namespace Vigiloom.Observability.Telemetry;
 
 internal static class OtlpHttpReceiver
 {
     internal static async Task<IResult> ReceiveAsync<TRequest, TResponse>(HttpContext context,
-        MessageParser<TRequest> parser, Func<AuthenticatedSource, TRequest, CancellationToken, Task<ExportResult>> export,
+        MessageParser<TRequest> parser, Func<bool, TRequest, CancellationToken, Task<ExportResult>> export,
         Func<ExportResult, TResponse> response, CancellationToken token, ReceptionRejectionDiagnostics? diagnostics = null,
-        AuthenticatedSource? internalSource = null)
+        bool isSelf = false)
         where TRequest : class, IMessage<TRequest>
         where TResponse : IMessage
     {
-        AuthenticatedSource? source = internalSource ?? ServiceSourceCredentialHandler.FromPrincipal(context.User);
-        if (source is null)
-            return OtlpResponse.Failure(StatusCodes.Status401Unauthorized, "A valid service source credential is required.");
         if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out MediaTypeHeaderValue? contentType) ||
             !string.Equals(contentType.MediaType.Value, OtlpResponse.ContentType, StringComparison.OrdinalIgnoreCase))
             return OtlpResponse.Failure(StatusCodes.Status415UnsupportedMediaType, "Expected application/x-protobuf.");
@@ -33,11 +29,11 @@ internal static class OtlpHttpReceiver
             };
         try
         {
-            ExportResult result = await export(source, body.Message, token);
+            ExportResult result = await export(isSelf, body.Message, token);
             if (result.Status is ExportStatus.Complete or ExportStatus.Partial)
                 context.RequestServices?.GetService<ChangeSignals>()?.Mark(ChangeArea.Application);
-            if (result.Status == ExportStatus.Unauthorized) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Otlp, source.SourceId);
-            if (result.ServiceNotAuthorized) diagnostics?.Record(ReceptionRejectionKind.ServiceNotAuthorized, ReceptionIngress.Otlp, source.SourceId);
+            if (result.Status == ExportStatus.Unauthorized) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Otlp);
+            if (result.ServiceNotAuthorized) diagnostics?.Record(ReceptionRejectionKind.ServiceNotAuthorized, ReceptionIngress.Otlp);
             return OtlpResponse.FromResult(context, result, response);
         }
         catch (DbException)

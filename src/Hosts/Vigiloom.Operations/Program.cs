@@ -9,9 +9,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Operations.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Security;
@@ -29,7 +26,6 @@ using Vigiloom.Operations;
 using Vigiloom.Operations.HostLogs;
 using Vigiloom.Operations.ApplicationLogs;
 using Vigiloom.Operations.Work;
-using QuotaContract = Vigiloom.Contracts.Operations.LogQuotaSettings;
 
 WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAntiforgery();
@@ -61,15 +57,10 @@ builder.Services.AddModuleSqlServer<OperationsDbContext>(services =>
 builder.Services.AddModuleSqlServer<SchedulingDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
         ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."), "scheduling");
-builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services =>
-    services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
-        ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."), "logquota");
 builder.Services.AddModuleSqlServer<CentralLogsDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
         ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."), "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
-builder.Services.AddScoped<LogQuotaAdministration>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
-builder.Services.AddScoped<SharedLogQuota>();
 builder.Services.AddScoped<HostLogRetention>();
 builder.Services.AddHttpClient("security-log-retention", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/"))
@@ -78,8 +69,6 @@ Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infras
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<OperationsWorkHandler>(builder.Services,
     Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "operations"), consumerCount: 2);
-builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-    builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped<NotificationWriter>();
 builder.Services.AddScoped<OperationAuditWriter>();
 builder.Services.AddScoped<TimelineWriter>();
@@ -144,11 +133,6 @@ builder.Services.AddHttpClient("Resources", (services, client) =>
 builder.Services.AddHttpClient("Observability", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-if (builder.Configuration.GetValue("Temporal:EnableOperationsWorker", true))
-{
-    builder.Services.AddVigiloomTemporalWorker<OperationsWorkHandler>(builder.Configuration["Work:OperationsQueue"] ?? Vigiloom.Contracts.Operations.OperationsWork.Queue);
-    builder.Services.AddVigiloomTemporalWorker<OperationsWorkHandler>(builder.Configuration["Work:AuditQueue"] ?? "vigiloom.operations.audit");
-}
 builder.Services.AddHttpClient<LinePushClient>();
 builder.Services.AddScoped<IOutboxHandler, LineDeliveryHandler>();
 builder.Services.AddScoped<LineDeliveryQueue>();
@@ -166,11 +150,12 @@ builder.Services.AddSingleton(services =>
 builder.Services.AddScoped<SchedulingOverview>();
 builder.Services.AddSingleton<SchedulingHealth>();
 builder.Services.AddScoped<NetworkDiagnosticsStore>();
-builder.Services.AddHealthChecks().AddCheck<OperationsDatabaseHealth>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<OperationsDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddScoped<AuditRetentionSettings>();
 builder.Services.AddScoped<AuditRetentionCleanup>();
 if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
@@ -230,8 +215,6 @@ app.MapPost("/internal/v1/diagnostics/workers", async (NetworkDiagnosticUpdate i
 });
 
 // The deployment exposes this endpoint only to the trusted service network.
-app.MapGet("/internal/v1/log-quota", async (SharedLogQuota quota, CancellationToken token) =>
-    Results.Ok(Map(await quota.GetAsync(token))));
 app.MapPost("/internal/v1/host-logs/security-work/{deliveryId:guid}/complete", async (Guid deliveryId, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
 {
     if (deliveryId.Version != 7) return Results.BadRequest();
@@ -254,10 +237,10 @@ app.MapPost("/internal/v1/host-logs/read", async (HostLogReadRequest input, Host
 });
 app.MapPost("/internal/v1/host-logs/identities", async (HostLogReadRequest input, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
 {
-    if (input.AgentId.Version != 7 || input.MessageIds is null || input.MessageIds.Count > Vigiloom.Contracts.Agent.AgentLogBatchCodec.MaximumItems)
+    if (input.AgentId.Version != 7 || input.MessageIds is null || input.MessageIds.Count > HostLogReadRequest.IdentityPageSize)
         return Results.BadRequest();
     await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-    return Results.Ok(await db.HostLogs.AsNoTracking().Where(x => x.AgentId == input.AgentId && input.MessageIds.Contains(x.MessageId))
+    return Results.Ok(await db.HostLogs.AsNoTracking().Where(x => x.AgentId == input.AgentId && EF.Parameter(input.MessageIds).Contains(x.MessageId))
         .Select(x => x.MessageId).ToArrayAsync(token));
 });
 app.MapGet("/internal/v1/host-logs/{deviceId:guid}", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,
@@ -276,11 +259,12 @@ app.MapPost("/internal/v1/application-logs", async (ApplicationLogSubmission inp
 app.MapPost("/internal/v1/application-logs/batch", async (ApplicationLogSubmission[] input, ApplicationLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReceiveBatchAsync(input, token)))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8 * 1024 * 1024));
+app.MapPost("/internal/v1/application-logs/sources", async (ApplicationLogBatch[] input, ApplicationLogIngestion ingestion, CancellationToken token) =>
+    MapReceipt(await ingestion.ReceiveSourcesAsync(input, token)))
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8 * 1024 * 1024));
 app.MapPost("/internal/v1/application-logs/grouped", async (ApplicationLogBatch input, ApplicationLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReceiveGroupedAsync(input, token)))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8 * 1024 * 1024));
-app.MapPost("/internal/v1/application-logs/reservations", async (ApplicationLogReservation input, ApplicationLogIngestion ingestion, CancellationToken token) =>
-    MapReceipt(await ingestion.ReserveAsync(input, token)));
 app.MapGet("/internal/v1/application-logs/{serviceId:guid}", async (Guid serviceId, DateTimeOffset from, DateTimeOffset to,
     int? page, string? traceId, Guid? instanceId, ApplicationLogHistory history, CancellationToken token) =>
 {
@@ -302,19 +286,7 @@ app.MapPost("/internal/v1/timeline/health-cleanup", async (ApplicationLogCleanup
     input.RetentionDays is < 1 or > 3650 ? Results.BadRequest() : Results.Ok(await cleanup.RunHealthBatchAsync(input.RetentionDays, token)));
 app.MapPost("/internal/v1/timeline/trace-cleanup", async (ApplicationLogCleanupRequest input, TimelineLogCleanup cleanup, CancellationToken token) =>
     input.RetentionDays is < 1 or > 3650 ? Results.BadRequest() : Results.Ok(await cleanup.RunTraceBatchAsync(input.RetentionDays, token)));
-app.MapPut("/internal/v1/log-quota", async (LogQuotaUpdate input, SharedLogQuota quota, CancellationToken token) =>
-{
-    if (input.Settings is null || input.ActorId == Guid.Empty) return Results.BadRequest();
-    LogQuotaValues? values = new(input.Settings.SourceRate, input.Settings.SourceBurst,
-        input.Settings.GlobalRate, input.Settings.GlobalBurst);
-    if (!values.IsValid) return Results.BadRequest();
-    LogQuotaSnapshot? updated = await quota.UpdateAsync(values, input.Settings.Version, input.ActorId, token);
-    return updated is null ? Results.Conflict() : Results.Ok(Map(updated));
-});
 app.Run();
-
-static QuotaContract Map(LogQuotaSnapshot value) =>
-    new(value.Values.SourceRate, value.Values.SourceBurst, value.Values.GlobalRate, value.Values.GlobalBurst, value.Version);
 
 static IResult MapReceipt(LogReceipt receipt) => receipt.Status switch
 {
@@ -322,7 +294,6 @@ static IResult MapReceipt(LogReceipt receipt) => receipt.Status switch
     LogReceiptStatus.Invalid => Results.BadRequest(receipt),
     LogReceiptStatus.Conflict => Results.Conflict(receipt),
     LogReceiptStatus.BatchTooLarge => Results.Json(receipt, statusCode: StatusCodes.Status413PayloadTooLarge),
-    LogReceiptStatus.RateLimited => Results.Json(receipt, statusCode: StatusCodes.Status429TooManyRequests),
     _ => Results.Json(receipt, statusCode: StatusCodes.Status503ServiceUnavailable)
 };
 

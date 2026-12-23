@@ -8,7 +8,6 @@ using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
@@ -36,11 +35,9 @@ public sealed class DeviceHistoryDeletionTests(TestContext context)
             await using OperationsDbContext db = new(Options<OperationsDbContext>("operations"));
             DbContextOptions<CentralLogsDbContext> logOptions = Options<CentralLogsDbContext>("logs", "__EFMigrationsHistory_CentralLogs");
             await using CentralLogsDbContext logs = new(logOptions);
-            await using LogAdmissionDbContext quota = new(Options<LogAdmissionDbContext>("logquota"));
             await using SchedulingDbContext scheduling = new(Options<SchedulingDbContext>("scheduling"));
             await db.Database.MigrateAsync(token);
             await logs.Database.MigrateAsync(token);
-            await quota.Database.MigrateAsync(token);
             await scheduling.Database.MigrateAsync(token);
 
             IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>

@@ -76,7 +76,7 @@
     private string StateName(string state) => L[state].ResourceNotFound ? state : L[state].Value;
     private static string T(string traditional, string simplified, string english) => CultureInfo.CurrentUICulture.Name switch
     {
-        "zh-Hant" => traditional,
+        "zh-TW" => traditional,
         "zh-Hans" => simplified,
         _ => english
     };

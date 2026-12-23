@@ -6,7 +6,7 @@ internal static class ConsoleText
 {
     public static string Choose(string traditional, string simplified, string english) => CultureInfo.CurrentUICulture.Name switch
     {
-        "zh-Hant" => traditional,
+        "zh-TW" => traditional,
         "zh-Hans" => simplified,
         _ => english
     };

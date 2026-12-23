@@ -42,7 +42,7 @@ public sealed class SecurityRetentionIntegrationTests(TestContext context)
             {
                 await db.Database.MigrateAsync(token);
                 DateTimeOffset old = DateTimeOffset.UtcNow.AddDays(-40);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt) VALUES ({Guid.CreateVersion7()}, {TemporalOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt) VALUES ({Guid.CreateVersion7()}, {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})", token);
             }
             await using (SecurityAnalysisDbContext db = new(securityOptions))
             {
@@ -56,7 +56,7 @@ public sealed class SecurityRetentionIntegrationTests(TestContext context)
             }
             using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }));
             });
             using HttpClient securityClient = security.CreateClient();

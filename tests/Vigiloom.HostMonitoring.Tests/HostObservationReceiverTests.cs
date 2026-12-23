@@ -67,7 +67,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task InitializesUsageWhileAnotherAgentsReceiptIsLocked() =>
+    public Task UpgradeRetainsReceiptsAndAcceptsNewBatchesWhileAnotherAgentIsLocked() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
@@ -85,7 +85,12 @@ public sealed class HostObservationReceiverTests(TestContext context)
                 for (int i = 0; i < 30; i++)
                     seed.ReceivedBatches.Add(new ReceivedBatch(Guid.CreateVersion7(), Guid.CreateVersion7(), new byte[32], now, now, 1, 200));
                 seed.ReceivedBatches.Add(new ReceivedBatch(identity.AgentId, Guid.CreateVersion7(), new byte[32], now, now, 1, 123));
+                seed.InboxStates.Add(new HostInboxState { Id = identity.AgentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration });
                 await seed.SaveChangesAsync(token);
+                Assert.AreEqual(1, await seed.Database.ExecuteSqlAsync($"""
+                    UPDATE agent.HostInboxStates SET InboxReceiptCount = 1000000, InboxReceiptPayloadBytes = 4294967296
+                    WHERE Id = {identity.AgentId}
+                    """, token));
                 await seed.Database.MigrateAsync(token);
                 await seed.Database.ExecuteSqlRawAsync("UPDATE STATISTICS [agent].[ReceivedBatches] WITH FULLSCAN", token);
             }
@@ -106,9 +111,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
                 await transaction.RollbackAsync(token);
             }
             await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
-            HostInboxState inbox = await snapshot.InboxStates.SingleAsync(x => x.Id == identity.AgentId, token);
-            Assert.AreEqual(2L, inbox.InboxReceiptCount);
-            Assert.AreEqual(123L + payload.Length, inbox.InboxReceiptPayloadBytes);
+            Assert.AreEqual(2, await snapshot.ReceivedBatches.CountAsync(row => row.AgentId == identity.AgentId, token));
         }, context.CancellationToken);
 
     [TestMethod]
@@ -178,10 +181,8 @@ public sealed class HostObservationReceiverTests(TestContext context)
                 Guid.CreateVersion7(), AgentLogSourceKind.Journal, "System", 1, [record]);
             byte[] logBytes = AgentLogBatchCodec.Serialize(log);
             HostInboxState beforeLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
-            Assert.AreEqual(BatchReceiptStatus.CapacityExceeded, await logReceiver.ReceiveAsync(identity, logBytes, token));
+            Assert.AreEqual(BatchReceiptStatus.Unavailable, await logReceiver.ReceiveAsync(identity, logBytes, token));
             HostInboxState pendingLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
-            Assert.AreEqual(beforeLog.InboxReceiptCount + 1, pendingLog.InboxReceiptCount);
-            Assert.AreEqual(beforeLog.InboxReceiptPayloadBytes + logBytes.Length, pendingLog.InboxReceiptPayloadBytes);
             Assert.AreEqual(beforeLog.LastBatchReceiptRowId, pendingLog.LastBatchReceiptRowId);
             byte[] changedLog = AgentLogBatchCodec.Serialize(log with { Items = [record with { Content = "changed" }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await logReceiver.ReceiveAsync(identity, changedLog, token));
@@ -191,9 +192,6 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await logReceiver.ReceiveAsync(identity, logBytes, token));
             Assert.AreEqual(2, sink.Calls);
             Assert.AreEqual(1, sink.StoredBatches);
-            HostInboxState deliveredLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
-            Assert.AreEqual(pendingLog.InboxReceiptCount, deliveredLog.InboxReceiptCount);
-            Assert.AreEqual(pendingLog.InboxReceiptPayloadBytes, deliveredLog.InboxReceiptPayloadBytes);
 
             AgentRuntimeMessage runtime = new(Guid.CreateVersion7(), AgentBatchCodec.RuntimeKind, now, "Linux", "X64", ".NET 11");
             AgentBatch runtimeBatch = new(AgentBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [runtime]);

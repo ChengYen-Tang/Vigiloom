@@ -1,0 +1,31 @@
+# Installation and deployment
+
+[Documentation](../README.md) · [繁體中文](../../zh-tw/installation/README.md)
+
+Choose a **Server** release with a `vigiloom-mcp-` asset on [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases). Use the part of the tag after `server-v`, including any prerelease suffix, for all services, images and configuration files. The host Agent has its own releases. Neither installation method requires the .NET SDK.
+
+| Deployment | Method | Prerequisites |
+| --- | --- | --- |
+| Evaluate the full platform on one host | [Docker Hub](docker.md) | Linux x64 containers, Docker Compose, Bash, curl, and OpenSSL |
+| Manage service processes and databases individually | [GitHub Releases](packages.md) | A Windows or Linux x64 host, SQL Server, RabbitMQ, and Garnet |
+
+## Docker Compose
+
+1. [Download the Compose files and create .env](docker.md)
+2. [Start containers and check service health](start.md)
+3. [Create the first administrator](setup.md)
+
+## GitHub Releases
+
+1. [Download and verify Windows or Linux service packages](packages.md)
+2. [Prepare infrastructure and initialize the databases](databases.md)
+3. [Configure and start the services](services.md)
+4. [Create the first administrator](setup.md)
+
+## After setup
+
+[Check MCP connectivity and access](mcp.md) · [Check Self and its dependencies](../administrator/self.md)
+
+## Existing deployments
+
+[Preserve Docker data and prepare for upgrades](storage.md)

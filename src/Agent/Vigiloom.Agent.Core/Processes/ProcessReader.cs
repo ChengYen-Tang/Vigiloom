@@ -13,21 +13,18 @@ public static class ProcessReader
 {
     public const int MaximumProcesses = 20_000;
 
-    public static InventoryReadResult<ProcessObservation> Read(CancellationToken token, bool includeExecutablePath = false)
+    public static InventoryReadResult<ProcessObservation> ReadLinux(CancellationToken token, bool includeExecutablePath = false)
     {
         token.ThrowIfCancellationRequested();
-        string? linuxBoot = null;
-        if (OperatingSystem.IsLinux())
+        string linuxBoot;
+        try
         {
-            try
-            {
-                string? value = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
-                if (!Guid.TryParseExact(value, "D", out Guid boot) || boot == Guid.Empty) return new(InventoryReadStatus.Error, []);
-                linuxBoot = boot.ToString("D");
-            }
-            catch (UnauthorizedAccessException) { return new(InventoryReadStatus.PermissionDenied, []); }
-            catch (IOException) { return new(InventoryReadStatus.Error, []); }
+            string? value = File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
+            if (!Guid.TryParseExact(value, "D", out Guid boot) || boot == Guid.Empty) return new(InventoryReadStatus.Error, []);
+            linuxBoot = boot.ToString("D");
         }
+        catch (UnauthorizedAccessException) { return new(InventoryReadStatus.PermissionDenied, []); }
+        catch (IOException) { return new(InventoryReadStatus.Error, []); }
         Process[] processes;
         try { processes = Process.GetProcesses(); }
         catch (UnauthorizedAccessException) { return new(InventoryReadStatus.PermissionDenied, []); }
@@ -47,45 +44,38 @@ public static class ProcessReader
                 {
                     int id = process.Id;
                     process.Refresh();
-                    ulong? nativeStart = linuxBoot is null ? null : ReadLinuxStartTicks(id);
+                    ulong nativeStart = ReadLinuxStartTicks(id);
                     DateTimeOffset started = new(process.StartTime.ToUniversalTime(), TimeSpan.Zero);
                     string name = process.ProcessName;
                     if (started == default || string.IsNullOrWhiteSpace(name) || name.Length > 2048 || name.Any(char.IsControl))
                     { partial = true; continue; }
 
-                    // StartTime is cached: use a fresh object to avoid associating a reused PID
-                    // with the first process's information.
                     int? parent = null;
                     string? account = null;
                     string? executablePath = null;
-                    if (linuxBoot is not null)
+                    try { (parent, account) = ReadLinuxIdentity(id); }
+                    catch (UnauthorizedAccessException) { partial = true; reasons |= InventoryPartialReason.AccessDenied; }
+                    catch (IOException) { if (Directory.Exists($"/proc/{id}")) partial = true; }
+                    if (parent is null || account is null) partial = true;
+                    if (includeExecutablePath)
                     {
-                        try { (parent, account) = ReadLinuxIdentity(id); }
-                        catch (UnauthorizedAccessException) { partial = true; reasons |= InventoryPartialReason.AccessDenied; }
-                        catch (IOException) { if (Directory.Exists($"/proc/{id}")) partial = true; }
-                        if (parent is null || account is null) partial = true;
-                        if (includeExecutablePath)
+                        try
                         {
-                            try
-                            {
-                                string? path = File.ResolveLinkTarget($"/proc/{id}/exe", false)?.FullName;
-                                if (ValidPath(path)) executablePath = path;
-                                else partial = true;
-                            }
-                            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { partial = true; if (ex is UnauthorizedAccessException) reasons |= InventoryPartialReason.AccessDenied; }
+                            string? path = File.ResolveLinkTarget($"/proc/{id}/exe", false)?.FullName;
+                            if (ValidPath(path)) executablePath = path;
+                            else partial = true;
                         }
+                        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { partial = true; if (ex is UnauthorizedAccessException) reasons |= InventoryPartialReason.AccessDenied; }
                     }
-                    using Process verify = Process.GetProcessById(id);
-                    if (linuxBoot is null)
-                    {
-                        if (verify.StartTime.ToUniversalTime().Ticks != started.UtcTicks) continue;
-                    }
-                    else if (nativeStart != ReadLinuxStartTicks(id)) continue;
-                    string stableKey = linuxBoot is null ? $"windows:{id}:{started.UtcTicks}" : $"linux:{linuxBoot}:{id}:{nativeStart}";
+                    // PID reuse must not join identity fields from different processes.
+                    if (nativeStart != ReadLinuxStartTicks(id)) continue;
+                    string stableKey = $"linux:{linuxBoot}:{id}:{nativeStart}";
                     result.Add(new(id, started, name, stableKey, parent, account, executablePath));
                 }
-                catch (ArgumentException) { /* The process exited during this snapshot. */ }
-                catch (InvalidOperationException) { /* The process exited during this snapshot. */ }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                    if (Directory.Exists($"/proc/{process.Id}")) partial = true;
+                }
                 catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or NotSupportedException)
                 { partial = true; if (ex is UnauthorizedAccessException || ex is Win32Exception { NativeErrorCode: 5 or 13 }) reasons |= InventoryPartialReason.AccessDenied; }
                 catch (IOException) { if (Directory.Exists($"/proc/{process.Id}")) partial = true; }

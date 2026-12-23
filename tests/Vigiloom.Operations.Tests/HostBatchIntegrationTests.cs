@@ -2,7 +2,6 @@ extern alias HostMonitoring;
 extern alias GatewayHost;
 extern alias SecurityHost;
 
-using Vigiloom.Operations.LogAdmission;
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -42,8 +41,6 @@ using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Tests.Fixtures;
 using Vigiloom.Infrastructure.Persistence;
@@ -119,14 +116,12 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             AdminSessionHandler? sessionHandler = new();
             using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
-                web.UseSetting("Temporal:Enabled", "false"); web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
+                web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
 
-                web.UseSetting("Work:SecurityQueue", queue);
-                web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
                 if (rabbit is not null)
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Work:SecurityQueue"] = queue }));
+                { ["ConnectionStrings:Security"] = securityDb.ConnectionString }));
                 web.ConfigureTestServices(services =>
                 {
                     if (rabbitPort is null)
@@ -177,15 +172,12 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {
                 web.UseUrls("http://127.0.0.1:0");
-                web.UseSetting("Hangfire:Enabled", "false"); web.UseSetting("Temporal:Enabled", "false"); web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
+                web.UseSetting("Hangfire:Enabled", "false"); web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
 
-                web.UseSetting("Work:SecurityQueue", queue);
-                web.UseSetting("Work:AgentQueue", queue + "-agent");
                 if (rabbit is not null)
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString, ["Services:Security:Url"] = securityClient.BaseAddress!.ToString(),
-                    ["Work:SecurityQueue"] = queue }));
+                { ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString, ["Services:Security:Url"] = securityClient.BaseAddress!.ToString() }));
                 web.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient("resources").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
@@ -335,7 +327,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     {
                         await using SecurityAnalysisDbContext db = new(securityOptions);
                         if (await db.InventorySources.AnyAsync(x => x.AgentId == identity.AgentId && x.Source == InventorySource.HostNetwork && x.CurrentGeneration == 1, token)) break;
-                        if (DateTime.UtcNow >= deadline) Assert.Fail("Temporal did not deliver the Agent inventory cycle.");
+                        if (DateTime.UtcNow >= deadline) Assert.Fail("RabbitMQ did not deliver the Agent inventory cycle.");
                         await Task.Delay(250, token);
                     }
                 }
@@ -623,7 +615,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     await using HostMonitoringDbContext hostState = new(hostOptions);
                     if (await db.IntegrityScans.AnyAsync(x => x.ScopeId == scopeId && x.Status == IntegrityScanStatus.Complete, token) &&
                         !await hostState.HostSecurityBatches.AnyAsync(x => x.BatchId == integrity.BatchId, token)) break;
-                    if (DateTime.UtcNow >= deadline) Assert.Fail("Temporal did not deliver the integrity batch.");
+                    if (DateTime.UtcNow >= deadline) Assert.Fail("RabbitMQ did not deliver the integrity batch.");
                     await Task.Delay(250, token);
                 }
             }
@@ -688,7 +680,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 {
                     await using SecurityAnalysisDbContext db = new(securityOptions);
                     if (await db.YaraScans.AnyAsync(x => x.Id == scanId && x.StartedAt != null, token)) break;
-                    if (DateTime.UtcNow >= deadline) Assert.Fail("Temporal did not deliver the YARA start.");
+                    if (DateTime.UtcNow >= deadline) Assert.Fail("RabbitMQ did not deliver the YARA start.");
                     await Task.Delay(250, token);
                 }
             }
@@ -733,12 +725,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             await using (SchedulingDbContext db = new(hostScheduling)) await db.Database.MigrateAsync(token);
             ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(operationsDb.ConnectionString, "operations");
-            services.AddModuleSqlServer<LogAdmissionDbContext>(operationsDb.ConnectionString, "logquota");
             services.AddModuleSqlServer<CentralLogsDbContext>(operationsDb.ConnectionString, "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
             services.AddModuleSqlServer<SchedulingDbContext>(operationsDb.ConnectionString, "scheduling");
             using ServiceProvider provider = services.BuildServiceProvider();
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
             await MigrateAsync(provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
             RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -765,7 +755,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString }));
                 web.ConfigureTestServices(configured =>
@@ -862,35 +852,17 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 savedLogSource = (await created.Content.ReadFromJsonAsync<HostLogConfigurationResult>(cancellationToken: token))!.Source!;
             }
             string logRevision;
-            EntityTagHeaderValue logEtag;
             using (HttpResponseMessage settings = await client.GetAsync("/api/v1/agent/log-settings", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, settings.StatusCode);
                 AgentLogSettingsSnapshot? snapshot = await settings.Content.ReadFromJsonAsync<AgentLogSettingsSnapshot>(cancellationToken: token);
                 Assert.AreEqual(savedLogSource.Settings.SourceId, Assert.ContainsSingle(snapshot!.Sources).SourceId);
                 logRevision = snapshot.Revision;
-                logEtag = settings.Headers.ETag!;
                 using HttpRequestMessage unchangedRequest = new(HttpMethod.Get, "/api/v1/agent/log-settings");
                 unchangedRequest.Headers.IfNoneMatch.Add(settings.Headers.ETag!);
                 using HttpResponseMessage unchanged = await client.SendAsync(unchangedRequest, token);
                 Assert.AreEqual(HttpStatusCode.NotModified, unchanged.StatusCode);
             }
-            LogQuotaAdministration logPolicy = new(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            LogQuotaSnapshot originalQuota = await logPolicy.GetAsync(token);
-            LogQuotaSnapshot? limitedQuota = await logPolicy.UpdateAsync(originalQuota.Values with { SourceBurst = 1 }, originalQuota.Version,
-                Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token);
-            Assert.IsNotNull(limitedQuota);
-            using (HttpRequestMessage changedRequest = new(HttpMethod.Get, "/api/v1/agent/log-settings"))
-            {
-                changedRequest.Headers.IfNoneMatch.Add(logEtag);
-                using HttpResponseMessage changed = await client.SendAsync(changedRequest, token);
-                Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode);
-                AgentLogSettingsSnapshot? smaller = await changed.Content.ReadFromJsonAsync<AgentLogSettingsSnapshot>(cancellationToken: token);
-                Assert.AreEqual(1, smaller!.MaxBatchRecords);
-                Assert.AreNotEqual(logRevision, smaller.Revision);
-            }
-            Assert.IsNotNull(await logPolicy.UpdateAsync(originalQuota.Values, limitedQuota.Version,
-                Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token));
             AgentQueueSnapshot queue = new(0, 0, 0, capacity.Capacity.PayloadBytes, capacity.Capacity.BatchCount);
             AgentQueueCapacityReport capacityReport = new(capacity, DateTimeOffset.UtcNow, null);
             AgentLogSourceObservation[] observations = Enumerable.Range(0, 256).Select(_ =>
@@ -1035,12 +1007,35 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             Assert.AreEqual(1, await check.HostMetrics.CountAsync(token));
             Assert.AreEqual(2, sink.Calls);
 
+            const string xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Channel>Security</Channel></System><EventData><Data Name='User'>帳號</Data></EventData></Event>";
+            AgentLogBatch events = batch with { BatchId = Guid.CreateVersion7(), SourceId = Guid.CreateVersion7(),
+                SourceKind = AgentLogSourceKind.WindowsEvent, Items = Enumerable.Range(0, 8)
+                    .Select(_ => item with { MessageId = Guid.CreateVersion7(), Content = xml }).ToArray() };
+            byte[] original = AgentLogBatchCodec.Serialize(events);
+            byte[]? packed = WindowsEventBatch.Pack(events, original);
+            Assert.IsNotNull(packed);
+            using (MemoryStream stream = new())
+            {
+                using (GZipStream gzip = new(stream, CompressionMode.Compress, leaveOpen: true)) await gzip.WriteAsync(packed, token);
+                using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/agent/batches") { Content = new ByteArrayContent(stream.ToArray()) };
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                request.Content.Headers.ContentEncoding.Add(WindowsEventBatch.Coding);
+                request.Content.Headers.ContentEncoding.Add("gzip");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
+                using HttpResponseMessage response = await client.SendAsync(request, token);
+                Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode);
+            }
+            using (HttpResponseMessage retry = await SendAsync(client, original, "valid", token))
+                Assert.AreEqual(HttpStatusCode.NoContent, retry.StatusCode);
+            Assert.AreEqual(3, sink.Calls);
+            Assert.AreEqual(8, await logs.HostLogs.CountAsync(x => x.LayoutId != null, token));
+
             AdminSessionHandler? thresholdSession = new();
             using WebApplicationFactory<HostMonitoring::Program> proxiedHost = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString,
@@ -1051,7 +1046,6 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     configured.AddHttpClient("resources").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
                     configured.AddHttpClient<IdentityCookieValidator>().ConfigurePrimaryHttpMessageHandler(() => thresholdSession);
                     configured.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new IntegritySettingsHandler());
-                    configured.AddSingleton<IOutboxHandler>(new TestOutboxHandler());
                     configured.AddSingleton<IOutboxHandler>(new TestEventOutboxHandler());
                     configured.RemoveAll<IApiCredentialValidation>();
                     configured.AddSingleton<IApiCredentialValidation, CredentialValidation>();
@@ -1499,13 +1493,6 @@ public sealed class HostBatchIntegrationTests(TestContext context)
     {
         protected override bool TryComputeLength(out long value) { value = 0; return false; }
         protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => stream.WriteAsync(new byte[length]).AsTask();
-    }
-
-    private sealed class TestOutboxHandler : IOutboxHandler
-    {
-        public string MessageType => TemporalOutboxHandler.Type;
-        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 
     private sealed class TestEventOutboxHandler : IOutboxHandler

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -62,14 +63,14 @@ internal sealed class RemotePublicReader(HttpClient client, RemoteNetworkPublicC
         PublishedGroupPolicy? group = groupId is { } id ? await GroupPolicyAsync(id, token) : null;
         if (groupId is not null && group is null) return new([], page, false);
         PublicPage<PublishedServicePolicy> first = await PageAsync<PublishedServicePolicy>("services", search, page, groupId, token);
-        Dictionary<Guid, SourceVersions> versions = await SourceVersionsAsync(first.Items.Select(x => x.Id).ToArray(), token);
+        Dictionary<Guid, ServiceVersions> versions = await ServiceVersionsAsync(first.Items.Select(x => x.Id).ToArray(), token);
         IReadOnlyDictionary<Guid, PublicHealthOverview> states = await ServiceStatusesAsync(first.Items.Select(x => x.Id).ToArray(), token);
-        Dictionary<Guid, SourceVersions> currentVersions = await SourceVersionsAsync(first.Items.Select(x => x.Id).ToArray(), token);
+        Dictionary<Guid, ServiceVersions> currentVersions = await ServiceVersionsAsync(first.Items.Select(x => x.Id).ToArray(), token);
         PublicPage<PublishedServicePolicy> current = await PageAsync<PublishedServicePolicy>("services", search, page, groupId, token);
         if (groupId is { } groupKey && group != await GroupPolicyAsync(groupKey, token)) return new([], page, false);
         Dictionary<Guid, PublishedServicePolicy> latest = current.Items.ToDictionary(x => x.Id);
         PublicService[] items = first.Items.Where(x => latest.TryGetValue(x.Id, out PublishedServicePolicy? item) && x == item && states.ContainsKey(x.Id) &&
-                versions.TryGetValue(x.Id, out SourceVersions? before) && currentVersions.TryGetValue(x.Id, out SourceVersions? after) && Same(before, after))
+                versions.TryGetValue(x.Id, out ServiceVersions? before) && currentVersions.TryGetValue(x.Id, out ServiceVersions? after) && Same(before, after))
             .Select(x => Map(x, states[x.Id])).ToArray();
         return new(items, page, first.HasMore);
     }
@@ -78,28 +79,27 @@ internal sealed class RemotePublicReader(HttpClient client, RemoteNetworkPublicC
     {
         PublishedServicePolicy? first = await ServicePolicyAsync(id, token);
         if (first is null) return null;
-        Dictionary<Guid, SourceVersions> versions = await SourceVersionsAsync([id], token);
+        Dictionary<Guid, ServiceVersions> versions = await ServiceVersionsAsync([id], token);
         IReadOnlyDictionary<Guid, PublicHealthOverview> states = await ServiceStatusesAsync([id], token);
-        Dictionary<Guid, SourceVersions> current = await SourceVersionsAsync([id], token);
-        return first == await ServicePolicyAsync(id, token) && states.TryGetValue(id, out PublicHealthOverview? state) && versions.TryGetValue(id, out SourceVersions? before) &&
-            current.TryGetValue(id, out SourceVersions? after) && Same(before, after) ? Map(first, state) : null;
+        Dictionary<Guid, ServiceVersions> current = await ServiceVersionsAsync([id], token);
+        return first == await ServicePolicyAsync(id, token) && states.TryGetValue(id, out PublicHealthOverview? state) && versions.TryGetValue(id, out ServiceVersions? before) &&
+            current.TryGetValue(id, out ServiceVersions? after) && Same(before, after) ? Map(first, state) : null;
     }
 
     private Task<IReadOnlyDictionary<Guid, PublicHealthOverview>> ServiceStatusesAsync(Guid[] ids, CancellationToken token) =>
         observation.StatusesAsync(ids, token);
 
-    private async Task<Dictionary<Guid, SourceVersions>> SourceVersionsAsync(Guid[] ids, CancellationToken token)
+    private async Task<Dictionary<Guid, ServiceVersions>> ServiceVersionsAsync(Guid[] ids, CancellationToken token)
     {
         Dictionary<Guid, PublicObservationVersions> remote = await observation.VersionsAsync(ids, token);
-        return remote.ToDictionary(row => row.Key, row => new SourceVersions(row.Key, row.Value.Service, row.Value.Source));
+        return remote.ToDictionary(row => row.Key, row => new ServiceVersions(row.Key, row.Value.Service));
     }
 
-    private static bool Same(SourceVersions before, SourceVersions after) => before.Service.AsSpan().SequenceEqual(after.Service) &&
-        before.Source.AsSpan().SequenceEqual(after.Source);
-    private sealed record SourceVersions(Guid Id, byte[] Service, byte[] Source);
+    private static bool Same(ServiceVersions before, ServiceVersions after) => before.Service.AsSpan().SequenceEqual(after.Service);
+    private sealed record ServiceVersions(Guid Id, byte[] Service);
 
     private static PublicService Map(PublishedServicePolicy row, PublicHealthOverview status) =>
-        new(row.Id, row.Name, status.CollectionStopped || status.SourceRevoked ? "Unknown" : status.Status.State switch
+        new(row.Id, row.Name, status.CollectionStopped ? "Unknown" : status.Status.State switch
         { ServiceHealthState.Healthy => "Healthy", ServiceHealthState.Degraded => "Degraded", ServiceHealthState.Unhealthy => "Unhealthy", _ => "Unknown" })
         {
             HasPublicHistory = row.PublicSince.HasValue && row.PolicyVersion is PublicationPolicy.ServiceHistoryVersion or PublicationPolicy.ServiceHistoryDetailsVersion,

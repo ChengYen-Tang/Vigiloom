@@ -19,11 +19,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using HostAgentStatus = HostMonitoring::Vigiloom.HostMonitoring.Domain.HostAgentStatus;
-using HostLog = OperationsHost::Vigiloom.Operations.Domain.Logs.HostLog;
+using OperationsHost::Vigiloom.Operations.HostLogs;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
@@ -174,14 +173,14 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 byte[] blocked = await gate.Blocked.WaitAsync(TimeSpan.FromMinutes(3), token);
                 Assert.IsTrue(AgentMetricBatchCodec.TryRead(blocked, out AgentMetricBatch? original));
                 Assert.IsNotNull(original);
-                string updaterPid = await ServicePidAsync(windows, agent: false, token);
-                string originalAgentPid = await ServicePidAsync(windows, agent: true, token);
-                Assert.AreNotEqual("0", updaterPid);
-                Assert.AreNotEqual("0", originalAgentPid);
+                string originalUpdater = await ServiceProcessAsync(windows, agent: false, token);
+                string originalAgent = await ServiceProcessAsync(windows, agent: true, token);
+                Assert.AreNotEqual("0", originalUpdater);
+                Assert.AreNotEqual("0", originalAgent);
 
                 AgentAssignments assignments = resourceScope.ServiceProvider.GetRequiredService<AgentAssignments>();
                 await SetServiceRunningAsync(windows, running: false, token);
-                Assert.AreEqual(updaterPid, await ServicePidAsync(windows, agent: false, token));
+                Assert.AreEqual(originalUpdater, await ServiceProcessAsync(windows, agent: false, token));
                 Guid? cancelled = await SetAssignmentAsync(resources, assignments, agentId, "1.0.0", actor, token);
                 Assert.IsNotNull(cancelled);
                 Assert.IsNull(await SetAssignmentAsync(resources, assignments, agentId, null, actor, token));
@@ -201,7 +200,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.IsNotNull(failed);
                 Assert.AreEqual(UpdatePhase.Failed, failed.Phase);
                 Assert.IsTrue(Directory.Exists(failed.TargetDirectory));
-                Assert.AreEqual(updaterPid, await ServicePidAsync(windows, agent: false, token));
+                Assert.AreEqual(originalUpdater, await ServiceProcessAsync(windows, agent: false, token));
                 await AssignAndWaitAsync(resources, agents, assignments, agentId, "1.1.0", AgentUpdateResultKind.Succeeded, actor, token, TimeSpan.FromMinutes(7));
                 await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(failed.TargetDirectory)), token);
                 await WaitUntilAsync(async () =>
@@ -219,9 +218,9 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 }, token);
                 await AppendLogAsync(windows, logPath, "after-downgrade", token);
                 await WaitForLogEndAsync(hostClient, agents, agentId, device.Id, logSource.Source.Settings, DateTimeOffset.UtcNow, token);
-                Assert.AreEqual(updaterPid, await ServicePidAsync(windows, agent: false, token),
+                Assert.AreEqual(originalUpdater, await ServiceProcessAsync(windows, agent: false, token),
                     "An Agent rollback or downgrade must not replace the Updater.");
-                string? installedUpdater = Path.Combine(windows
+                string installedUpdater = Path.Combine(windows
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VigiloomAgent", "Updater")
                     : "/opt/vigiloom/updater", "Vigiloom.Updater.dll");
                 byte[] originalHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(updater, "Vigiloom.Updater.dll"), token));
@@ -245,12 +244,12 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                         if (Directory.Exists(Path.Combine(baseDirectory, "Updater.previous")) || Directory.Exists(Path.Combine(baseDirectory, "Updater.next")) ||
                             Directory.Exists(Path.Combine(baseDirectory, "updater.previous")) || Directory.Exists(Path.Combine(baseDirectory, "updater.next"))) return false;
                         byte[] hash = SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token));
-                        string pid = await ServicePidAsync(windows, agent: false, token);
-                        return hash.AsSpan().SequenceEqual(replacementHash) && pid != "0" && pid != updaterPid;
+                        string replacement = await ServiceProcessAsync(windows, agent: false, token);
+                        return hash.AsSpan().SequenceEqual(replacementHash) && replacement != "0" && replacement != originalUpdater;
                     }
                     catch (IOException) { return false; }
                 }, token, TimeSpan.FromMinutes(4));
-                string upgradedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
+                string upgradedUpdater = await ServiceProcessAsync(windows, agent: false, token);
                 DateTimeOffset reportAfterUpdate = DateTimeOffset.UtcNow;
                 string? lastObservation = null;
                 try
@@ -275,15 +274,16 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 {
                     throw new TimeoutException("Agent configuration observation did not arrive: " + lastObservation, error);
                 }
-                Assert.AreEqual(upgradedUpdaterPid, await ServicePidAsync(windows, agent: false, token));
-                Assert.AreNotEqual(originalAgentPid, await ServicePidAsync(windows, agent: true, token));
+                Assert.AreEqual(upgradedUpdater, await ServiceProcessAsync(windows, agent: false, token));
+
                 if (!windows) await VerifyLinuxInstallationPermissionsAsync(token);
                 await using (HostMonitoringDbContext db = await agents.CreateDbContextAsync(token))
                     Assert.IsFalse(await db.UpdateReceipts.AnyAsync(x => x.AgentId == agentId &&
                         (x.UpdateId == cancelled.Value || x.UpdateId == replaced.Value), token));
 
-                string agentPidBeforeRepair = await ServicePidAsync(windows, agent: true, token);
-                Assert.AreNotEqual("0", agentPidBeforeRepair);
+                string agentBeforeRepair = await ServiceProcessAsync(windows, agent: true, token);
+                Assert.AreNotEqual("0", agentBeforeRepair);
+                Assert.AreNotEqual(originalAgent, agentBeforeRepair);
                 string replacementOutput = Path.Combine(path, "replacement-output");
                 string replacementBundle = Path.Combine(path, "replacement-bundle");
                 Directory.CreateDirectory(replacementBundle);
@@ -304,9 +304,22 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
                 // Repair must work even when the installed Updater executable itself is missing.
                 if (windows)
+                {
                     await RunAsync("powershell.exe", token, "-NoProfile", "-Command",
-                        "$ErrorActionPreference='Stop'; Stop-Service -Name 'Vigiloom Updater'; " +
-                        "Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'VigiloomAgent\\Updater\\Vigiloom.Updater.exe')");
+                        "Stop-Service -Name 'Vigiloom Updater' -ErrorAction Stop");
+                    string executable = Path.ChangeExtension(installedUpdater, ".exe");
+                    Assert.IsTrue(File.Exists(executable));
+                    // The SCM can report Stopped before Windows releases the executable.
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        try { File.Delete(executable); break; }
+                        catch (Exception ex) when (attempt < 20 && ex is UnauthorizedAccessException or IOException)
+                        {
+                            await Task.Delay(250, token);
+                        }
+                    }
+                    Assert.IsFalse(File.Exists(executable));
+                }
                 else
                 {
                     await RunAsync("sudo", token, "-n", "systemctl", "stop", "vigiloom-updater.service");
@@ -317,10 +330,10 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                         Path.Combine(replacementBundle, "repair-updater.ps1"));
                 else
                     await RunAsync("sudo", token, "-n", "bash", Path.Combine(replacementBundle, "repair-updater.sh"));
-                string repairedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
-                Assert.AreNotEqual("0", repairedUpdaterPid);
-                Assert.AreNotEqual(upgradedUpdaterPid, repairedUpdaterPid);
-                Assert.AreEqual(agentPidBeforeRepair, await ServicePidAsync(windows, agent: true, token));
+                string repairedUpdater = await ServiceProcessAsync(windows, agent: false, token);
+                Assert.AreNotEqual("0", repairedUpdater);
+                Assert.AreNotEqual(upgradedUpdater, repairedUpdater);
+                Assert.AreEqual(agentBeforeRepair, await ServiceProcessAsync(windows, agent: true, token));
                 Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
 
                 if (windows)
@@ -340,8 +353,8 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     await RunAsync("powershell.exe", token, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(bundle, "restore.ps1"));
                 else
                     await RunAsync("sudo", token, "-n", "bash", Path.Combine(bundle, "restore.sh"));
-                Assert.AreNotEqual("0", await ServicePidAsync(windows, agent: true, token));
-                Assert.AreNotEqual("0", await ServicePidAsync(windows, agent: false, token));
+                Assert.AreNotEqual("0", await ServiceProcessAsync(windows, agent: true, token));
+                Assert.AreNotEqual("0", await ServiceProcessAsync(windows, agent: false, token));
                 await WaitUntilAsync(async () =>
                 {
                     await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
@@ -361,13 +374,15 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     await using CentralLogsDbContext db = await logs.CreateDbContextAsync(token);
                     return await db.HostLogs.CountAsync(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId, token) >= 3;
                 }, token);
+                Guid[] messageIds;
                 await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token))
-                {
-                    HostLog[] records = await db.HostLogs.AsNoTracking().Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
-                        .OrderBy(x => x.RowId).ToArrayAsync(token);
-                    Assert.AreSequenceEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, records.Select(x => x.Content).ToArray());
-                    Assert.IsTrue(records.All(x => x.GapReason is null));
-                }
+                    messageIds = await db.HostLogs.Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
+                        .OrderBy(x => x.RowId).Select(x => x.MessageId).ToArrayAsync(token);
+                Assert.HasCount(3, messageIds);
+                IReadOnlyList<HostLogEntry> records = await new HostLogReader(logs).ReadAsync(agentId, messageIds, token);
+                Dictionary<Guid, HostLogEntry> byId = records.ToDictionary(x => x.MessageId);
+                Assert.AreSequenceEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, messageIds.Select(id => byId[id].Content));
+                Assert.IsTrue(records.All(x => x.Gap is null));
             }
             finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
         }, middleToken), outerToken), context.CancellationToken);
@@ -386,8 +401,16 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         return agentId;
     }
 
-    private static Task<string> ServicePidAsync(bool windows, bool agent, CancellationToken token) => windows
-        ? RunAsync("powershell.exe", token, "-NoProfile", "-Command", $"(Get-CimInstance Win32_Service -Filter \"Name='{(agent ? "Vigiloom Agent" : "Vigiloom Updater")}'\").ProcessId")
+    // Windows can reuse a PID across the multiple service restarts in this scenario.
+    private static Task<string> ServiceProcessAsync(bool windows, bool agent, CancellationToken token) => windows
+        ? RunAsync("powershell.exe", token, "-NoProfile", "-Command", $$"""
+            $ErrorActionPreference = 'Stop'
+            $serviceId = (Get-CimInstance Win32_Service -Filter "Name='{{(agent ? "Vigiloom Agent" : "Vigiloom Updater")}}'").ProcessId
+            if ($serviceId -eq 0) { return '0' }
+            $process = Get-CimInstance Win32_Process -Filter "ProcessId=$serviceId" -Property CreationDate
+            if (!$process) { return '0' }
+            "$serviceId/$($process.CreationDate.ToUniversalTime().Ticks)"
+            """)
         : RunAsync("systemctl", token, "show", agent ? "vigiloom-agent.service" : "vigiloom-updater.service", "--property=MainPID", "--value");
 
     private static async Task AppendLogAsync(bool windows, string path, string line, CancellationToken token)

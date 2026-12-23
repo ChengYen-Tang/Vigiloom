@@ -1,0 +1,18 @@
+@using System.Reflection
+
+<a class="repository-link" href="https://github.com/ChengYen-Tang/Vigiloom" target="_blank" rel="noopener noreferrer"
+   aria-label="@T("Vigiloom GitHub 專案（在新分頁開啟）", "Vigiloom GitHub 项目（在新标签页打开）", "Vigiloom GitHub repository (opens in a new tab)")">
+    <svg width="20" height="20" fill="currentColor" aria-hidden="true"><use href="@(Assets["octicons.svg"] + "#github")" /></svg>
+    <span>GitHub
+        @if (ServerVersion is not null)
+        {
+            <small>v@(ServerVersion)</small>
+        }
+    </span>
+    <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="@(Assets["octicons.svg"] + "#external")" /></svg>
+</a>
+
+@code {
+    private static readonly string? ServerVersion = typeof(RepositoryLink).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(attribute => attribute.Key == "ServerVersion")?.Value;
+}

@@ -1,4 +1,6 @@
 extern alias ResourcesHost;
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Applications;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,8 +19,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
@@ -38,8 +39,6 @@ internal static class PublicationTestSite
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IHostedService>();
-                    services.RemoveAll<IApplicationSourceVerifier>();
-                    services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
                 });
             });
             using HttpClient resourceClient = resources.CreateClient();
@@ -80,7 +79,7 @@ internal static class PublicationTestSite
             object result = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
             {
                 ["internal", "v1", "services", string id] => new Vigiloom.Contracts.Services.ServiceDetails(
-                    Guid.Parse(id), "Orders", "orders", "", "production", now, false, false, null, null, null, now),
+                    Guid.Parse(id), "Orders", "orders", "", "production", now, false, null, null, null, now),
                 ["internal", "v1", "health", _, "status"] => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
                 ["internal", "v1", "health", _, "history"] => new ServiceHealthHistory([], null, 1),
                 ["internal", "v1", "services", _, "http-metrics"] => new ServiceHttpMetrics("Missing", null, null, null, null, null),
@@ -90,11 +89,6 @@ internal static class PublicationTestSite
         }
     }
 
-    private sealed class ActiveSources : IApplicationSourceVerifier
-    {
-        public Task<ApplicationSourceStatus> GetAsync(Guid sourceId, CancellationToken token) =>
-            Task.FromResult(new ApplicationSourceStatus(true, "Source"));
-    }
 
     private sealed class History : HttpMessageHandler
     {

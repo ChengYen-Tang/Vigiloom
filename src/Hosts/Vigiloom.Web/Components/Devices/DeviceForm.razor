@@ -36,7 +36,7 @@
                     }
                     @if (choices.Contains(false))
                     {
-                        <details>
+                        <details data-live-detail="unavailable-adapters">
                             <summary>@T("目前無可用 IP", "当前无可用 IP", "No usable IP") (@choices[false].Count())</summary>
                             @foreach (NetworkAdapterInfo adapter in choices[false])
                             {

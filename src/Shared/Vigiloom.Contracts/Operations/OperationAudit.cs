@@ -51,7 +51,13 @@ public sealed record EventTimelineAccessed(DateTimeOffset From, DateTimeOffset U
     int Page, int ItemCount, bool Exported) : OperationAuditDetails;
 
 /// <summary>Records access to one evidence item without copying its contents.</summary>
-public sealed record EventEvidenceAccessed(string Kind, Guid EvidenceId, Guid? DeviceId = null, Guid? AgentId = null) : OperationAuditDetails;
+public sealed record EventEvidenceAccessed(string Kind, Guid EvidenceId, Guid? DeviceId = null, Guid? AgentId = null) : OperationAuditDetails
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? From { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Until { get; init; }
+}
 
 /// <summary>Non-secret values in a central speed-test setting version.</summary>
 public sealed record SpeedSettingsAuditValues(bool Automatic, int IntervalHours, int MaxMiB, int TimeoutSeconds);
@@ -131,7 +137,7 @@ public enum LineAuditAction { Channel = 1, Group = 2 }
 public sealed record LineSettingsChanged(LineAuditAction Action, bool Enabled, bool AccessTokenChanged, bool ChannelSecretChanged) : OperationAuditDetails;
 
 /// <summary>Approval references only the trusted source; names and credentials are not recorded.</summary>
-public sealed record ServiceApproved(Guid SourceId) : OperationAuditDetails;
+public sealed record ServiceApproved(Guid? SourceId = null) : OperationAuditDetails;
 
 public enum ServiceSourceAction { Issued = 1, Revoked = 2, CredentialRotated = 3 }
 /// <summary>Records only the action; the credential and source name are never audited.</summary>
@@ -150,7 +156,7 @@ public sealed record ServiceInstanceChanged(ServiceInstanceAction Action, Guid S
 public enum DeploymentLinkAction { Created = 1, Ended = 2 }
 /// <summary>Only resource identifiers are audited; the administrator's evidence text is excluded.</summary>
 public sealed record DeploymentLinkChanged(DeploymentLinkAction Action, Guid DeviceId, Guid ServiceInstanceId) : OperationAuditDetails;
-public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4, SourceRelinked = 5 }
+public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4, SourceRelinked = 5, ReportKeyRotated = 6, Deleted = 7 }
 public sealed record ServiceCollectionChanged(ServiceCollectionAction Action) : OperationAuditDetails;
 public enum CollectorAction { Registered = 1, RouteAdded = 2, RouteRemoved = 3 }
 /// <summary>Records identifiers only, never credentials or arbitrary exporter text.</summary>
@@ -184,12 +190,6 @@ public sealed record OperationAudit(Guid ActorId, Guid ResourceId, DateTimeOffse
 public static class OperationAuditWork
 {
     public const string Kind = "operation-audit.write.v1";
-}
-
-/// <summary>Default destination queue for Operations work.</summary>
-public static class OperationsWork
-{
-    public const string Queue = "vigiloom.operations";
 }
 
 /// <summary>A bounded Administrator query of non-secret operation audit events.</summary>

@@ -1,0 +1,83 @@
+@using System.Globalization
+@using Vigiloom.Contracts.Services
+
+@if (History is null)
+{
+    <p class="warn">@T("無法載入健康歷史，請重試或縮短範圍", "无法加载健康历史，请重试或缩短范围", "Unable to load health history. Retry or select a shorter range.")</p>
+}
+else if (History is { Intervals.Count: > 0 } history)
+{
+    DateTimeOffset start = End.AddHours(-Hours);
+    (int incidents, TimeSpan duration) = Summarize(history.Intervals);
+    <dl class="health-summary">
+        <div title="@T("正常時間占已知時間的比例", "正常时间占已知时间的比例", "Healthy time as a share of known time")">
+            <dt>@T("可用率", "可用率", "Availability")</dt>
+            <dd>@(history.Availability?.ToString("0.##%") ?? "—")</dd>
+        </div>
+        <div title="@T("連續降級或異常計為一次", "连续降级或异常计为一次", "Each continuous degraded or unhealthy period counts once")">
+            <dt>@T("異常次數", "异常次数", "Incidents")</dt>
+            <dd>@(history.Coverage > 0 ? incidents.ToString() : "—")</dd>
+        </div>
+        <div>
+            <dt>@T("累計異常時間", "累计异常时间", "Time affected")</dt>
+            <dd>@(history.Coverage > 0 ? $"{(int)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}" : "—")</dd>
+        </div>
+        <div>
+            <dt>@T("資料涵蓋率", "数据覆盖率", "Data coverage")</dt>
+            <dd>@history.Coverage.ToString("0.##%")</dd>
+        </div>
+    </dl>
+    <svg class="history-strip" role="img" aria-label="@T("服務健康時間軸", "服务健康时间轴", "Service health timeline")"
+         viewBox="0 0 @(Hours * 3600) 1" preserveAspectRatio="none">
+        @foreach (ServiceHealthInterval interval in history.Intervals)
+        {
+            <rect x="@Seconds(interval.Start - start)" width="@Seconds(interval.End - interval.Start)" height="1" class="@ApplicationStatus.Color(interval.State)">
+                <title>@($"{interval.Start:MM/dd HH:mm:ss} – {interval.End:MM/dd HH:mm:ss} UTC · {Label(interval.State)}")</title>
+            </rect>
+        }
+    </svg>
+    <div class="health-axis">
+        <small>@($"{start:MM/dd HH:mm} UTC")</small>
+        <div class="actions">
+            @foreach (ServiceHealthState state in history.Intervals.Select(item => item.State).Distinct().Order())
+            {
+                <small class="@ApplicationStatus.Color(state)">● @Label(state)</small>
+            }
+        </div>
+        <small>@($"{End:MM/dd HH:mm} UTC")</small>
+    </div>
+}
+else
+{
+    <p class="muted">@T("尚無健康歷史", "暂无健康历史", "No health history")</p>
+}
+
+@code {
+    [Parameter] public ServiceHealthHistory? History { get; set; }
+    [Parameter] public DateTimeOffset End { get; set; }
+    [Parameter] public int Hours { get; set; }
+
+    private static string Label(ServiceHealthState state) => state switch
+    {
+        ServiceHealthState.Unknown => T("未知", "未知", "Unknown"),
+        ServiceHealthState.Degraded => T("降級", "降级", "Degraded"),
+        _ => ApplicationStatus.Label(state)
+    };
+
+    private static string Seconds(TimeSpan span) => span.TotalSeconds.ToString("0.#######", CultureInfo.InvariantCulture);
+
+    internal static (int Count, TimeSpan Duration) Summarize(IReadOnlyList<ServiceHealthInterval> intervals)
+    {
+        int count = 0;
+        TimeSpan duration = TimeSpan.Zero;
+        DateTimeOffset? previousEnd = null;
+        foreach (ServiceHealthInterval interval in intervals)
+        {
+            if (interval.State is not (ServiceHealthState.Degraded or ServiceHealthState.Unhealthy)) continue;
+            if (interval.Start != previousEnd) count++;
+            duration += interval.End - interval.Start;
+            previousEnd = interval.End;
+        }
+        return (count, duration);
+    }
+}

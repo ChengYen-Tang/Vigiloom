@@ -5,13 +5,13 @@ using Vigiloom.Contracts.Operations;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
-internal enum LogIngestionStatus { Accepted, Unauthorized, Invalid, BeforeApproval, FutureTimestamp, RetiredInstance, CapacityReached, Busy, RateLimited, BatchTooLarge }
+internal enum LogIngestionStatus { Accepted, BeforeApproval, FutureTimestamp }
 /// <summary>Writes one bounded OTLP resource/scope group within one authorized service transaction.</summary>
 internal static class LogIngestion
 {
     private const int MaximumRecords = 10_000;
     private const int MaximumContextBytes = 65_536;
-    private const int MaximumRecordBytes = 262_144;
+    internal const int MaximumRecordBytes = 262_144;
     private const int MaximumGroupBytes = 4 * 1024 * 1024;
 
     internal static bool ValidGroup(ResourceLogs resource, ScopeLogs scope)

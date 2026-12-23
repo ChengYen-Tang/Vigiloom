@@ -31,12 +31,11 @@ public sealed class TelemetryRetentionTests(TestContext context)
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             Factory factory = new(options);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("retention", new byte[32], now.AddDays(-30));
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now.AddDays(-30)), now.AddDays(-30));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now.AddDays(-30)), now.AddDays(-30));
             await using (ServiceObservabilityDbContext db = factory.CreateDbContext())
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.Add(service);
+                db.Services.Add(service);
                 TraceContext sharedTrace = new() { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
                 TraceContext oldTrace = new() { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
                 TraceSpan Span(TraceContext ctx, DateTimeOffset at) => new() { ServiceId = service.Id, Context = ctx,
@@ -65,7 +64,7 @@ public sealed class TelemetryRetentionTests(TestContext context)
             Factory factory = new(options);
             await using (ServiceObservabilityDbContext db = factory.CreateDbContext()) await db.Database.MigrateAsync(token);
             await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
-            EventAuditWriter auditWriter = new(new OutboxWriter([new NoopTemporalOutboxHandler()]));
+            EventAuditWriter auditWriter = new(new OutboxWriter([new NoopEventOutboxHandler()]));
             TelemetryRetentionSettings settings = new(factory, auditWriter, new EphemeralDataProtectionProvider(), new EmptyApplicationLogCounter());
             Guid actor = Guid.CreateVersion7();
             Contracts.Services.TelemetryRetentionSnapshot original = await settings.GetAsync(token);
@@ -84,9 +83,8 @@ public sealed class TelemetryRetentionTests(TestContext context)
             Assert.AreEqual(10, saved.LogDays); Assert.AreEqual(5, saved.TraceDays);
             Assert.AreEqual(20, saved.MetricRawDays); Assert.AreEqual(300, saved.MetricRollupDays);
             Assert.AreEqual(180, saved.HealthDays);
-            ServiceSource source = new("retention settings", new byte[32], DateTimeOffset.UtcNow);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "settings", "test", "Settings", DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
-            await using (ServiceObservabilityDbContext db = factory.CreateDbContext()) { db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token); }
+            MonitoredService service = new(new ServiceCandidate(false, "settings", "test", "Settings", DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
+            await using (ServiceObservabilityDbContext db = factory.CreateDbContext()) { db.Services.Add(service); await db.SaveChangesAsync(token); }
             Contracts.Services.ServiceDetails? details = await new ServiceDetailsReader(factory).ReadAsync(service.Id, token);
             Assert.IsNotNull(details);
             Assert.AreEqual(10, details.LogRetentionDays); Assert.AreEqual(5, details.TraceRetentionDays);

@@ -37,6 +37,30 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
         return AgentUpdateResultStatus.Success;
     }
 
+    private sealed record HostRuntime(Guid Id, string? RuntimeVersion, string? RuntimeIdentifier, DateTimeOffset? LastHeartbeatAt,
+        int HeartbeatSafetyIntervalSeconds, string? RuntimeModuleFailuresJson);
+
+    public async Task<FleetObservations> ReadFleetAsync(FleetLookup lookup, CancellationToken token)
+    {
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        HostRuntime[] statuses = await db.AgentStatuses.AsNoTracking()
+            .Where(x => lookup.Agents.Contains(x.Id))
+            .Select(x => new HostRuntime(x.Id, x.RuntimeVersion, x.RuntimeIdentifier, x.LastHeartbeatAt,
+                x.HeartbeatSafetyIntervalSeconds, x.RuntimeModuleFailuresJson)).ToArrayAsync(token);
+        FleetRuntime[] runtimes = statuses.Select(x =>
+        {
+            AgentStatus.ModuleStatus? modules = AgentStatus.ReadModules(x.RuntimeModuleFailuresJson);
+            return new FleetRuntime(x.Id, x.RuntimeVersion, x.RuntimeIdentifier, modules?.CpuFeatures,
+                x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds, modules?.Failures?.Count);
+        }).ToArray();
+        AgentUpdateReceiptView[] receipts = lookup.Updates.Length == 0 ? [] : await db.UpdateReceipts.AsNoTracking()
+            .Where(x => lookup.Agents.Contains(x.AgentId) && lookup.Updates.Contains(x.UpdateId) &&
+                !db.UpdateReceipts.Any(other => other.UpdateId == x.UpdateId && other.Sequence > x.Sequence))
+            .Select(x => new AgentUpdateReceiptView(x.UpdateId, x.Result, x.OccurredAt, x.ReceivedAt, x.RetryAllowed, x.Failure))
+            .ToArrayAsync(token);
+        return new(runtimes, receipts);
+    }
+
     private sealed record RuntimeSnapshot(string? Version, string? Platform, DateTimeOffset? ReportedAt, string? Modules);
 
     public async Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token)

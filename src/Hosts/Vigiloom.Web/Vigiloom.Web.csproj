@@ -1,8 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- Capture the version passed by release builds before the SDK supplies its default. -->
+    <ServerReleaseVersion>$(Version)</ServerReleaseVersion>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ServerVersion" Value="$(ServerReleaseVersion)" Condition="'$(ServerReleaseVersion)' != ''" />
     <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
     <!-- Reject truncated compressed request bodies before acknowledging batches. -->
     <RuntimeHostConfigurationOption Include="System.IO.Compression.UseStrictValidation" Value="true" />

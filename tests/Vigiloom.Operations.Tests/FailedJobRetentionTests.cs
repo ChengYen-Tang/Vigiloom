@@ -10,7 +10,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.BuildingBlocks.Operations;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Application.Retention;
@@ -35,7 +34,7 @@ public sealed class FailedJobRetentionTests(TestContext context)
             using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "true");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Operations"] = database.ConnectionString,

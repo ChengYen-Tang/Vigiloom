@@ -17,14 +17,12 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Resource.V1;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
@@ -73,17 +71,7 @@ public sealed class CollectorInteropTests(TestContext context)
                 {
                     web.UseUrls("http://127.0.0.1:0");
                     web.UseSetting("ConnectionStrings:Resources", resourceDb.ConnectionString);
-                    web.UseSetting("Services:Observability:Url", "http://127.0.0.1:1");
-                    web.ConfigureTestServices(services =>
-                    {
-                        RemoveWorkers(services);
-                        services.AddHttpClient("ObservationSourceVerifier").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-                        {
-                            ServerCertificateCustomValidationCallback = (_, peer, _, errors) => peer is not null &&
-                                (errors & (SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateNotAvailable)) == 0 &&
-                                peer.RawData.AsSpan().SequenceEqual(certificate.RawData)
-                        });
-                    });
+                    web.ConfigureTestServices(RemoveWorkers);
                 });
                 resources.UseKestrel(0);
                 using HttpClient resourceClient = resources.CreateClient();
@@ -96,7 +84,6 @@ public sealed class CollectorInteropTests(TestContext context)
                     web.UseUrls("http://127.0.0.1:0");
                     web.UseSetting("ConnectionStrings:Operations", operationDb.ConnectionString);
                     web.UseSetting("Hangfire:Enabled", "false");
-                    web.UseSetting("Temporal:EnableOperationsWorker", "false");
                     web.ConfigureTestServices(RemoveWorkers);
                 });
                 operations.UseKestrel(0);
@@ -104,7 +91,6 @@ public sealed class CollectorInteropTests(TestContext context)
                 IDbContextFactory<CentralLogsDbContext> logs = operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
                 await using (OperationsDbContext db = await operations.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-                await using (LogAdmissionDbContext db = await operations.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await MigrateSchedulingAsync(operationDb.ConnectionString, token);
                 string operationsAddress = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
                 using WebApplicationFactory<ObservabilityHost::Program> observation = new WebApplicationFactory<ObservabilityHost::Program>().WithWebHostBuilder(web =>
@@ -120,26 +106,15 @@ public sealed class CollectorInteropTests(TestContext context)
                 using HttpClient observationClient = observation.CreateClient();
                 IDbContextFactory<ServiceObservabilityDbContext> observations = observation.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
                 await using (ServiceObservabilityDbContext db = await observations.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-                await using (LogAdmissionDbContext db = await observation.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
                 await MigrateSchedulingAsync(observationDb.ConnectionString, token);
                 string address = observation.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(x => x.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
-                resources.Services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] = $"https://localhost:{new Uri(address).Port}";
-                // The source verifier uses the real observation host; test-local TLS is pinned to this certificate.
                 // Register approved identities directly so Collector delivery tests do not depend on approval UI.
-                SourceCredentialIssue sourceA, sourceB, monitor;
-                await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
+                foreach ((string service, string environment) in new[] { ("orders", "prod"), ("billing", "prod") })
                 {
-                    SourceAdministration sources = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
-                    sourceA = await sources.IssueAsync("source A", Guid.CreateVersion7(), token);
-                    sourceB = await sources.IssueAsync("source B", Guid.CreateVersion7(), token);
-                    monitor = await sources.IssueAsync("collector monitor", Guid.CreateVersion7(), token);
-                }
-                foreach ((SourceCredentialIssue source, string service, string environment) in new[] { (sourceA, "orders", "prod"), (sourceB, "billing", "prod"), (monitor, "vigiloom-collector", "monitoring") })
-                {
-                    ApplicationService approved = new(source.SourceId, service, environment, service, "", DateTimeOffset.UtcNow);
+                    ApplicationService approved = new(false, service, environment, service, "", DateTimeOffset.UtcNow);
                     await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token)) { db.ApplicationServices.Add(approved); await db.SaveChangesAsync(token); }
                     await using (ServiceObservabilityDbContext db = await observations.CreateDbContextAsync(token))
-                    { db.Services.Add(MonitoredService.FromResource(approved.Id, source.SourceId, service, environment, service, approved.ApprovedAt)); await db.SaveChangesAsync(token); }
+                    { db.Services.Add(MonitoredService.FromResource(approved.Id, false, service, environment, service, approved.ApprovedAt)); await db.SaveChangesAsync(token); }
                 }
                 string ingressA = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
                 string ingressB = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -153,9 +128,6 @@ public sealed class CollectorInteropTests(TestContext context)
                     "--mount", $"type=bind,src={config},dst=/etc/collector.yaml,readonly",
                     "-p", "127.0.0.1::4318", "-p", "127.0.0.1::4328", "-p", "127.0.0.1::4327",
                     "-e", $"VIGILOOM_INGRESS_A_TOKEN={ingressA}", "-e", $"VIGILOOM_INGRESS_B_TOKEN={ingressB}",
-                    "-e", $"VIGILOOM_SOURCE_A_TOKEN={sourceA.Secret}", "-e", $"VIGILOOM_SOURCE_B_TOKEN={sourceB.Secret}",
-                    "-e", $"VIGILOOM_COLLECTOR_MONITOR_TOKEN={monitor.Secret}",
-                    "-e", $"VIGILOOM_COLLECTOR_METRICS_ENDPOINT=https://host.docker.internal:{port}/api/v1/otlp/v1/metrics",
                     "-e", $"VIGILOOM_OTLP_ENDPOINT=https://host.docker.internal:{port}/api/v1/otlp",
                     "otel/opentelemetry-collector-contrib:0.164.0", "--config=/etc/collector.yaml"]);
                 int aPort = Port(await DockerAsync(token, "port", name, "4318/tcp"));
@@ -172,7 +144,7 @@ public sealed class CollectorInteropTests(TestContext context)
                 ExportLogsServiceRequest Payload(string message)
                 {
                     Resource resource = new()
-                    { Attributes = { new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "billing" } },
+                    { Attributes = { new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = message == "unregistered" ? "unknown" : "billing" } },
                         new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } } } };
                     return new ExportLogsServiceRequest { ResourceLogs = { new ResourceLogs { Resource = resource,
                         ScopeLogs = { new ScopeLogs { LogRecords = { new LogRecord { Body = new AnyValue { StringValue = message } } } } } } } };
@@ -186,7 +158,7 @@ public sealed class CollectorInteropTests(TestContext context)
                     return await http.SendAsync(request, token);
                 }
                 using (HttpResponseMessage denied = await SendAsync(bPort, ingressA, "denied")) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-                using (HttpResponseMessage spoof = await SendAsync(aPort, ingressA, "other-source")) Assert.AreEqual(HttpStatusCode.OK, spoof.StatusCode);
+                using (HttpResponseMessage unknown = await SendAsync(aPort, ingressA, "unregistered")) Assert.AreEqual(HttpStatusCode.OK, unknown.StatusCode);
                 using (HttpResponseMessage accepted = await SendAsync(bPort, ingressB, "collector-http")) Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
                 using HttpClientHandler grpcHandler = Handler();
                 using GrpcChannel channel = GrpcChannel.ForAddress($"https://localhost:{grpcPort}", new GrpcChannelOptions { HttpHandler = grpcHandler });
@@ -206,11 +178,11 @@ public sealed class CollectorInteropTests(TestContext context)
                             line.Contains("\"dropped_log_records\": 1}", StringComparison.Ordinal));
                         if (!sourceARejected) { await Task.Delay(250, token); continue; }
                         await using ResourcesDbContext candidates = await resourceContexts.CreateDbContextAsync(token);
-                        Assert.IsFalse(await candidates.ApplicationCandidates.AnyAsync(x => x.SourceId == sourceA.SourceId && x.ServiceKey == "billing", token));
+                        Assert.IsFalse(await candidates.ApplicationCandidates.AnyAsync(x => x.ServiceKey == "unknown", token));
                         await using ServiceObservabilityDbContext observationDbContext = await observations.CreateDbContextAsync(token);
-                        Guid billingId = await observationDbContext.Services.Where(x => x.SourceId == sourceB.SourceId && x.ServiceKey == "billing")
+                        Guid billingId = await observationDbContext.Services.Where(x => x.ServiceKey == "billing")
                             .Select(x => x.Id).SingleAsync(token);
-                        var saved = await db.LogRecords.Select(x => new { x.ServiceId, x.RecordPayload }).ToArrayAsync(token);
+                        OperationsHost::Vigiloom.Operations.Domain.Logs.LogRecord[] saved = await db.LogRecords.AsNoTracking().ToArrayAsync(token);
                         Assert.HasCount(2, saved);
                         Assert.IsTrue(saved.All(x => x.ServiceId == billingId));
                         Assert.AreSequenceEqual(new[] { "collector-http", "collector-grpc" },
@@ -252,8 +224,7 @@ public sealed class CollectorInteropTests(TestContext context)
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? service in services.Where(x => x.ServiceType == typeof(IHostedService) &&
-            (x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" ||
-             x.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray()) services.Remove(service);
+            (x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" or "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker")).ToArray()) services.Remove(service);
     }
     private static int Port(string output) => int.Parse(output.Trim().Split(':')[^1], System.Globalization.CultureInfo.InvariantCulture);
     private static Task<string> DockerAsync(CancellationToken token, params string[] args) => DockerAsync(token, false, args);

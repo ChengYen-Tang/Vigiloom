@@ -1,4 +1,5 @@
 extern alias OperationsHost;
+using Vigiloom.Infrastructure.Clients.Platform;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,13 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using OperationsHost::Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.LogQuota;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
 
@@ -25,7 +22,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class RemoteOperationsSettingsTests(TestContext context)
 {
     [TestMethod]
-    public Task WebUpdatesOperationsRetentionAndSharedLogQuota() =>
+    public Task WebUpdatesOperationsRetention() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (legacy, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operations, token) =>
         {
@@ -33,15 +30,11 @@ public sealed class RemoteOperationsSettingsTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(operations.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(operations.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
             await using (OperationsDbContext db = new(opsOptions)) await db.Database.MigrateAsync(token);
             await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
-            await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
             using WebApplicationFactory<OperationsHost::Program> operationsHost = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = operations.ConnectionString }));
                 web.ConfigureTestServices(services =>
@@ -59,7 +52,6 @@ public sealed class RemoteOperationsSettingsTests(TestContext context)
                 web.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient(nameof(AuditRetentionAccess)).ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
-                    services.AddHttpClient(nameof(LogQuotaReader)).ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
                 });
             });
             await using AsyncServiceScope scope = webHost.Services.CreateAsyncScope();
@@ -73,13 +65,6 @@ public sealed class RemoteOperationsSettingsTests(TestContext context)
             Assert.AreEqual(30, (await retention.GetAsync(token)).Days);
             Assert.IsNull(await retention.PreviewAsync(new AuditRetentionPreviewRequest(30, current.Version), actor, token));
 
-            LogQuotaReader quota = scope.ServiceProvider.GetRequiredService<LogQuotaReader>();
-            LogQuotaSnapshot original = await quota.GetSnapshotAsync(token);
-            LogQuotaValues values = new(20, 100, 200, 500);
-            LogQuotaSnapshot? changed = await quota.UpdateAsync(values, original.Version, actor, token);
-            Assert.AreEqual(values, changed!.Values);
-            Assert.AreEqual(values, (await quota.GetSnapshotAsync(token)).Values);
-            Assert.IsNull(await quota.UpdateAsync(values, original.Version, actor, token));
             await using OperationsDbContext verify = new(opsOptions);
             Assert.AreEqual(30, await verify.Database.SqlQueryRaw<int>("SELECT Days AS [Value] FROM operations.AuditRetentionSettings WHERE Slot = 1").SingleAsync(token));
         }, outerToken), context.CancellationToken);

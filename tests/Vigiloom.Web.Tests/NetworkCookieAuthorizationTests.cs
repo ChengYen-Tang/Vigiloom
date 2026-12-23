@@ -43,7 +43,6 @@ public sealed class NetworkCookieAuthorizationTests(TestContext context)
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("ConnectionStrings:Network", database.ConnectionString);
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.UseSetting("Temporal:EnableNetworkWorker", "false");
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IDataProtectionProvider>();

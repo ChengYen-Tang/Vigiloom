@@ -5,7 +5,10 @@ namespace Vigiloom.Agent.Core.Metrics;
 public sealed record NetworkCounters(string Id, string Name, ulong ReceivedBytes, ulong SentBytes, ulong ReceivedErrors, ulong SentErrors);
 public sealed record NetworkRate(string Id, string Name, double? ReceivedBytesPerSecond, double? SentBytesPerSecond,
     double? ReceivedErrorsPerSecond, double? SentErrorsPerSecond);
-public sealed record NetworkSample(IReadOnlyList<NetworkRate> Interfaces, int UnavailableInterfaces, bool Truncated);
+public sealed record NetworkSample(IReadOnlyList<NetworkRate> Interfaces, int UnavailableInterfaces, bool Truncated)
+{
+    public bool Incomplete { get; init; }
+}
 
 /// <summary>Samples OS interface counters; one instance must be used by a single collector.</summary>
 public sealed class NetworkSampler(TimeProvider clock)
@@ -41,7 +44,7 @@ public sealed class NetworkSampler(TimeProvider clock)
             catch (NetworkInformationException) { unavailable++; }
             catch (PlatformNotSupportedException) { unavailable++; }
         }
-        return new(tracker.Update(counters, clock.GetTimestamp(), maximumInterval), unavailable, devices.Length > MaximumInterfaces);
+        return tracker.Sample(counters, clock.GetTimestamp(), maximumInterval, unavailable, devices.Length > MaximumInterfaces);
     }
 }
 
@@ -50,6 +53,17 @@ public sealed class NetworkRateTracker(TimeProvider clock)
 {
     private Dictionary<string, NetworkCounters> previous = new(StringComparer.Ordinal);
     private long? previousTimestamp;
+
+    internal NetworkSample Sample(IReadOnlyList<NetworkCounters> counters, long timestamp, TimeSpan maximumInterval, int unavailable, bool truncated)
+    {
+        bool baseline = previousTimestamp is null;
+        IReadOnlyList<NetworkRate> rates = Update(counters, timestamp, maximumInterval);
+        return new(rates, unavailable, truncated)
+        {
+            Incomplete = truncated || unavailable > 0 || rates.Count == 0 ||
+                (!baseline && !rates.Any(item => item.ReceivedBytesPerSecond.HasValue || item.SentBytesPerSecond.HasValue))
+        };
+    }
 
     public void Reset()
     {

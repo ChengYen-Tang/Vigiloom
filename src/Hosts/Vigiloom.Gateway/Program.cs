@@ -56,7 +56,13 @@ if (builder.Configuration.GetValue<bool>("Vigiloom:Gateway:AutoCertificate"))
     });
 }
 builder.AddVigiloomSelfTelemetry("Vigiloom.Gateway");
-builder.Services.AddHealthChecks();
+builder.Services.AddHttpClient("WebReadiness", (services, client) =>
+{
+    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["ReverseProxy:Clusters:web:Destinations:web:Address"] ?? "http://vigiloom-web/");
+    client.Timeout = Timeout.InfiniteTimeSpan;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHealthChecks().AddCheck<WebReadiness>("web",
+    Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Degraded, timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddVigiloomIdentityCredentialClient();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -68,17 +74,18 @@ builder.Services.AddAuthentication(options =>
 }).AddIdentityCookies();
 builder.Services.AddAuthentication().AddVigiloomApiCredentials()
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AgentAuthentication>(AgentAuthentication.SchemeName, _ => { })
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SourceAuthentication>(SourceAuthentication.SchemeName, _ => { });
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ReportAuthentication>(ReportAuthentication.SchemeName, _ => { });
 builder.Services.AddHttpClient(AgentAuthentication.SchemeName, (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }).AddServiceDiscovery();
-builder.Services.AddHttpClient(SourceAuthentication.SchemeName, (services, client) =>
+builder.Services.AddHttpClient(ReportAuthentication.SchemeName, (services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Vigiloom:Gateway:SourceIdentityAddress"] ?? "http://vigiloom-observability";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }).AddServiceDiscovery();
+builder.Services.AddSingleton<OtlpNetworkFilter>();
 builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
 {
     options.LoginPath = "/account/login";
@@ -95,7 +102,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
 builder.Services.AddAuthorization(options =>
 {
     options.AddVigiloomAccessPolicies();
-    options.AddPolicy("GatewaySource", policy => policy.AddAuthenticationSchemes(SourceAuthentication.SchemeName).RequireAuthenticatedUser());
+    options.AddPolicy("GatewayReportKey", policy => policy.AddAuthenticationSchemes(ReportAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy("GatewayAgent", policy => policy.AddAuthenticationSchemes(AgentAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy("GatewayAdministrator", policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
         .RequireAuthenticatedUser().RequireRole(WorkspaceAccess.Administrator));
@@ -145,9 +152,21 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), otlp =>
+{
+    ForwardedHeadersOptions? ingress = TrustedProxyForwarding.Create(builder.Configuration);
+    if (ingress is not null)
+    {
+        ingress.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor;
+        otlp.UseForwardedHeaders(ingress);
+    }
     otlp.Use(async (context, next) =>
     {
-        try { await next(context); }
+        try
+        {
+            if (HttpMethods.IsPost(context.Request.Method))
+                await context.RequestServices.GetRequiredService<OtlpNetworkFilter>().InvokeAsync(context, next);
+            else await next(context);
+        }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
         catch (Exception) when (!context.Response.HasStarted)
         {
@@ -156,8 +175,10 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), 
             return;
         }
         if (!context.Response.HasStarted && context.Response.StatusCode >= 400 && context.Response.ContentLength is null)
-            await OtlpErrors.WriteAsync(context, context.Response.StatusCode);
-    }));
+            await OtlpErrors.WriteAsync(context, context.Response.StatusCode is StatusCodes.Status502BadGateway or StatusCodes.Status504GatewayTimeout
+                ? StatusCodes.Status503ServiceUnavailable : context.Response.StatusCode);
+    });
+});
 app.UseAuthentication();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/heartbeat") ||
     context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||

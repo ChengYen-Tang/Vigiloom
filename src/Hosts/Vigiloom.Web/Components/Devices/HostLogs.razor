@@ -57,7 +57,7 @@
             <input type="search" name="search" maxlength="200" value="@filter.Search" aria-label="@T("搜尋日誌", "搜索日志", "Search logs")" placeholder="@T("搜尋日誌", "搜索日志", "Search logs")" />
             <button class="button primary" type="submit">@T("搜尋", "搜索", "Search")</button>
             <a class="button" href="@ResetLink">@T("重設", "重置", "Reset")</a>
-            <details class="event-filters" open="@HasFilters">
+            <details class="event-filters" open="@HasFilters" data-live-detail="log-filters">
                 <summary>@T("進階篩選", "高级筛选", "More filters")</summary>
                 <div>
                     @if (filter.SourceKind != AgentLogSourceKind.TextFile)

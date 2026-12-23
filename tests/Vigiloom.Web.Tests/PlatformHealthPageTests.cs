@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Platform;
+using Vigiloom.Infrastructure.Clients.Management;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -35,7 +37,6 @@ public sealed class PlatformHealthPageTests(TestContext context)
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient<RemoteJobOverview>().ConfigurePrimaryHttpMessageHandler(() => new DiagnosticsHandler());
-                    services.AddHttpClient<ReceptionManagement>().ConfigurePrimaryHttpMessageHandler(() => new ReceptionHandler());
                     services.RemoveAll<IAgentReceiverMonitoring>(); services.AddSingleton<IAgentReceiverMonitoring>(new Receiver());
                 });
             });
@@ -68,11 +69,6 @@ public sealed class PlatformHealthPageTests(TestContext context)
     private sealed class Receiver : IAgentReceiverMonitoring
     {
         public Task<DateTimeOffset?> LastCommittedBatchAsync(CancellationToken token) => Task.FromResult<DateTimeOffset?>(DateTimeOffset.UtcNow);
-    }
-    private sealed class ReceptionHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<SourceReceptionSummary>()) });
     }
     private sealed class DiagnosticsHandler : HttpMessageHandler
     {

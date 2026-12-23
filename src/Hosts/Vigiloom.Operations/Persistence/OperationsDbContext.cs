@@ -27,6 +27,12 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             entry.HasKey(x => x.DeviceId);
             entry.Property(x => x.DeviceId).ValueGeneratedNever();
         });
+        modelBuilder.Entity<DeletedApplication>(entry =>
+        {
+            entry.ToTable("DeletedApplications");
+            entry.HasKey(x => x.ServiceId);
+            entry.Property(x => x.ServiceId).ValueGeneratedNever();
+        });
         modelBuilder.Entity<DeletedServiceInstance>(entry =>
         {
             entry.ToTable("DeletedServiceInstances");

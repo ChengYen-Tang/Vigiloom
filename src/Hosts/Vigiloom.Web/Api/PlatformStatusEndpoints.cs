@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Platform;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Diagnostics;
 

@@ -33,7 +33,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Host");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<HostMonitoringDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<HostMonitoringDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddSingleton<AgentForwarding>();
 builder.Services.AddOptions<IdentityOptions>();
@@ -63,6 +63,12 @@ builder.Services.AddHttpClient<IHostLogSink, OperationsLogSink>((services, clien
     string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddHttpClient("host-log-retention", (services, client) =>
+{
+    string address = services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://vigiloom-observability";
+    client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostLogIdentities, OperationsLogIdentities>((services, client) =>
 {
@@ -99,6 +105,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentHeartbeatLimits>();
 if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
+    builder.Services.AddSchedulingReadiness(builder.Configuration);
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
@@ -143,8 +150,7 @@ ISignalRServerBuilder signalR = builder.Services.AddSignalR()
     .AddHubOptions<AgentChannel>(options => options.MaximumReceiveMessageSize = AgentHeartbeatEndpoint.HubMessageBytes);
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
-bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
-bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", temporalEnabled);
+bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", true);
 if (rabbitEnabled)
 {
     Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
@@ -152,15 +158,6 @@ if (rabbitEnabled)
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<AgentChangeHandler>(builder.Services,
         Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "agent"));
     builder.Services.AddScoped<IHostSecurityWorkWriter, HostSecurityWorkWriter>();
-}
-if (temporalEnabled)
-{
-    builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-        builder.Configuration["Temporal:Namespace"] ?? "default");
-    builder.Services.AddVigiloomTemporalWorker<AgentChangeHandler>(builder.Configuration["Work:AgentQueue"] ?? "vigiloom.agent.resources");
-}
-if (rabbitEnabled || temporalEnabled)
-{
     builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("HostMonitoring")
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."), provider.GetServices<IOutboxHandler>(),
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
@@ -254,6 +251,8 @@ app.MapPost("/api/v1/agent/update-results", AgentUpdateResultEndpoint.ReceiveAsy
     .Accepts<AgentUpdateResult>("application/json")
     .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429)
     .WithSummary("Record an authenticated Agent update result");
+app.MapPost("/internal/v1/agents/fleet", (FleetLookup lookup, HostUpdateResults results, CancellationToken token) =>
+    results.ReadFleetAsync(lookup, token));
 app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id, HostUpdateResults results, CancellationToken token) =>
     await results.GetAsync(id, token) is { } status ? Results.Ok(status) : Results.NotFound());
 app.MapPost("/internal/v1/agent-package-usage", async (AgentPackageUsageRequest request, IDbContextFactory<HostMonitoringDbContext> contexts,

@@ -19,24 +19,21 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     {
         if (page is < 1 or > 1000) throw new ArgumentException("A valid page is required.");
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        var rows = await (from service in db.Services.AsNoTracking()
-                          join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-                          orderby service.RowId
-                          select new { service.Id, service.DisplayName, service.Environment, service.SourceId, service.RevokedAt, service.ArchivedAt, service.Version, SourceName = source.Name })
+        Domain.MonitoredService[] rows = await db.Services.AsNoTracking().OrderBy(s => s.RowId)
             .Skip((page - 1) * 50).Take(50).ToArrayAsync(token);
-        return rows.Select(x => new ManagedServiceSummary(x.Id, x.DisplayName, x.Environment, x.SourceId, x.RevokedAt, Convert.ToBase64String(x.Version), x.SourceName, x.ArchivedAt)).ToArray();
+        return rows.Select(Summary).ToArray();
     }
 
     public async Task<ManagedServiceSummary?> GetServiceAsync(Guid serviceId, CancellationToken token)
     {
         if (serviceId.Version != 7) return null;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        var row = await (from service in db.Services.AsNoTracking()
-                         join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-                         where service.Id == serviceId
-                         select new { service.Id, service.DisplayName, service.Environment, service.SourceId, service.RevokedAt, service.ArchivedAt, service.Version, SourceName = source.Name }).SingleOrDefaultAsync(token);
-        return row is null ? null : new(row.Id, row.DisplayName, row.Environment, row.SourceId, row.RevokedAt, Convert.ToBase64String(row.Version), row.SourceName, row.ArchivedAt);
+        Domain.MonitoredService? row = await db.Services.AsNoTracking().SingleOrDefaultAsync(s => s.Id == serviceId, token);
+        return row is null ? null : Summary(row);
     }
+
+    private static ManagedServiceSummary Summary(Domain.MonitoredService service) => new(service.Id, service.DisplayName,
+        service.Environment, service.RevokedAt, Convert.ToBase64String(service.Version), service.ArchivedAt, service.IsSelf);
 
     public async Task<IReadOnlyList<ServiceInstanceSummary>> GetInstancesAsync(Guid serviceId, IReadOnlyCollection<Guid> ids, CancellationToken token)
     {
@@ -112,8 +109,7 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         await HealthInvalidation.InstanceAsync(db, serviceId.Value, instanceId, now, token, transitions);
         await db.SaveChangesAsync(token);
         Domain.MonitoredService service = db.Services.Local.Single(x => x.Id == serviceId.Value);
-        Domain.ServiceSource source = db.Sources.Local.Single(x => x.Id == service.SourceId);
-        if (source.IsSelf) await MarkSelfInstanceAsync(db, service, instanceId, retired, now, token);
+        if (service.IsSelf) await MarkSelfInstanceAsync(db, service, instanceId, retired, now, token);
         await audit.AppendAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
             new OperationAudit(actor, instanceId, now, new ServiceInstanceChanged(retired ? ServiceInstanceAction.Retired : ServiceInstanceAction.Restored, serviceId.Value)), token);
         await tx.CommitAsync(token);

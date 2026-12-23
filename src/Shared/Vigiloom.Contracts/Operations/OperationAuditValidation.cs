@@ -43,7 +43,7 @@ public static class OperationAuditValidation
             IntelligencePolicyChanged change when IsValid(change) => (AuditKinds.IntelligencePolicyChangedV1, JsonSerializer.Serialize(change)),
             AdvisoryImportAbandoned change when IsValid(change) => (AuditKinds.AdvisoryImportAbandonedV1, JsonSerializer.Serialize(change)),
             AdvisoryCredentialChanged change => (AuditKinds.AdvisoryCredentialChangedV1, JsonSerializer.Serialize(change)),
-            ServiceApproved change when change.SourceId.Version == 7 => (AuditKinds.ServiceApprovedV1, JsonSerializer.Serialize(change)),
+            ServiceApproved change when change.SourceId is null or { Version: 7 } => (AuditKinds.ServiceApprovedV1, JsonSerializer.Serialize(change)),
             ServiceSourceChanged change when change.Action is ServiceSourceAction.Issued or ServiceSourceAction.Revoked or ServiceSourceAction.CredentialRotated => (AuditKinds.ServiceSourceChangedV1, JsonSerializer.Serialize(change)),
             GroupChanged change when IsValid(change) => (AuditKinds.GroupChangedV1, JsonSerializer.Serialize(change)),
             PublicationChanged change when IsValid(change) => (AuditKinds.PublicationChangedV1, JsonSerializer.Serialize(change)),
@@ -66,12 +66,18 @@ public static class OperationAuditValidation
     public static bool IsValid(EventEvidenceAccessed access) => access.EvidenceId.Version == 7 && (access.Kind switch
     {
         "host-log" => access.DeviceId is { Version: 7 } && access.AgentId is { Version: 7 },
+        "export-host-logs" or "export-host-metrics" or "export-ping" => access.DeviceId == access.EvidenceId && ValidExport(access),
+        "export-service-logs" or "export-traces" or "export-incidents" => access.DeviceId is null && ValidExport(access),
         "host-log-list" => access.DeviceId == access.EvidenceId && access.AgentId is null,
         "sigma-rule" => access.DeviceId is null && access.AgentId is null,
         "yara-scan" => access.DeviceId is { Version: 7 } && access.AgentId is null,
         "yara-list" => access.DeviceId == access.EvidenceId && access.AgentId is null,
         _ => false
     });
+
+    private static bool ValidExport(EventEvidenceAccessed access) =>
+        access.AgentId is null && access.From is DateTimeOffset start && access.Until is DateTimeOffset end &&
+        start.Offset == TimeSpan.Zero && end.Offset == TimeSpan.Zero && start < end && end - start <= TimeSpan.FromDays(31);
 
     public static bool IsValid(EventTimelineAccessed access) => access.From.Offset == TimeSpan.Zero && access.Until.Offset == TimeSpan.Zero &&
         access.Until > access.From && access.Until - access.From <= TimeSpan.FromDays(31) && access.GroupId is null or { Version: 7 } &&
@@ -160,7 +166,7 @@ public static class OperationAuditValidation
         change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored or ServiceInstanceAction.Deleted;
     public static bool IsValid(DeploymentLinkChanged change) => change.DeviceId.Version == 7 && change.ServiceInstanceId.Version == 7 &&
         change.Action is DeploymentLinkAction.Created or DeploymentLinkAction.Ended;
-    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored or ServiceCollectionAction.SourceRelinked;
+    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored or ServiceCollectionAction.SourceRelinked or ServiceCollectionAction.ReportKeyRotated or ServiceCollectionAction.Deleted;
     public static bool IsValid(HealthTargetChanged change) => change.ServiceId.Version == 7 && ValidHealthTarget(change.Current) &&
         IsVersion(change.CurrentVersion) && (change.Action == HealthTargetAction.Created
             ? change.Previous is null && change.PreviousVersion == ""

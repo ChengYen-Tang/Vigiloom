@@ -12,7 +12,7 @@ namespace Vigiloom.Resources.Application.AgentPackages;
 public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> contexts, GitHubAgentReleases releases,
     IPackageLibraryTransport files, IPackageRuntimeUsage runtime, AgentInstallerStore? installers = null, ILogger<PackageCatalog>? logger = null)
 {
-    public async Task<bool> DownloadAsync(string version, string runtimeIdentifier, CancellationToken token)
+    public async Task<bool> DownloadAsync(string version, string runtimeIdentifier, CancellationToken token, Func<bool, int, Task>? progress = null)
     {
         AgentReleaseAsset? asset = await releases.GetAssetAsync(version, runtimeIdentifier, token);
         if (asset is null) return false;
@@ -38,10 +38,10 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
                 package.ManifestSha256 = manifestHash;
             }
         }
-        await files.SaveAsync(version, asset, manifestHash, manifest, releases, token);
+        await files.SaveAsync(version, asset, manifestHash, manifest, releases, token, progress);
         if (installers is not null && !installers.IsCached(version, runtimeIdentifier))
         {
-            try { await installers.CacheAsync(version, runtimeIdentifier, token); }
+            try { await installers.CacheAsync(version, runtimeIdentifier, token, progress); }
             catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
             { logger?.LogWarning(error, "Could not cache the installer for Agent version {Version} and platform {Platform}.", version, runtimeIdentifier); }
         }

@@ -30,7 +30,7 @@ public static class TraceTimelineSummary
     public const string Slow = "應用程式請求延遲";
 }
 
-/// <summary>Temporal work type for a timeline summary.</summary>
+/// <summary>Event type for a timeline summary.</summary>
 public static class EventTimelineWork
 {
     public const string Kind = "event-timeline.append.v1";

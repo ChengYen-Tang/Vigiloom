@@ -26,7 +26,7 @@ public sealed class WorkHistoryIntegrationTests(TestContext context)
             DateTimeOffset old = DateTimeOffset.UtcNow.AddDays(-40);
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt)
-                VALUES ({id}, {TemporalOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})
+                VALUES ({id}, {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})
                 """, token);
 
             WebApplicationBuilder builder = WebApplication.CreateBuilder();

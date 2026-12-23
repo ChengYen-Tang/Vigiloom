@@ -9,5 +9,4 @@ public sealed class ReceptionRejectionSummary
     public DateTimeOffset? FirstRecordedAt { get; private set; }
     public DateTimeOffset? LastRecordedAt { get; private set; }
     public byte? ExampleIngress { get; private set; }
-    public Guid? ExampleSourceId { get; private set; }
 }

@@ -1,0 +1,99 @@
+@using System.Security.Claims
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Infrastructure.Clients.Management
+@inject IApplicationManagement Catalog
+@inject NavigationManager Navigation
+
+<WorkspaceDialog TitleId="application-actions" Title="@(service?.Name ?? T("管理應用服務", "管理应用服务", "Manage application"))" CloseUrl="@Close" Size="application-actions">
+    @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    @if (service is { } item)
+    {
+        <small>@item.Environment · @(item.ArchivedAt is not null ? T("已封存", "已封存", "Archived") : item.StoppedAt is not null ? T("收集已停止", "收集已停止", "Collection stopped") : T("收集中", "收集中", "Collecting"))</small>
+        <form method="post" @formname="application-actions" @onsubmit="ApplyAsync" class="form-grid">
+            <AntiforgeryToken />
+            <input type="hidden" name="version" value="@item.Version" />
+            @if (Delete)
+            {
+                <p>@T("永久刪除此應用服務、所有實例與專屬監控歷史。操作稽核會保留。此操作無法復原。", "永久删除此应用服务、所有实例与专属监控历史。操作审计会保留。此操作无法恢复。", "Permanently delete this application, all its instances and their monitoring history. Audit records are retained. This cannot be undone.")</p>
+                @if (item.IsSelf)
+                {
+                    <p class="warn">@T("仍在運行的 Self 服務會自動重新註冊。", "仍在运行的 Self 服务会自动重新注册。", "Running Self services will register again automatically.")</p>
+                }
+                <label class="check"><input type="checkbox" name="confirm" value="yes" required />@T("確認永久刪除", "确认永久删除", "Confirm permanent deletion")</label>
+                <div class="actions">
+                    <button type="submit" class="button bad" name="operation" value="delete">@DeleteLabel</button>
+                    <a class="button" href="@Navigation.GetUriWithQueryParameter("delete", (bool?)null)">@T("取消", "取消", "Cancel")</a>
+                </div>
+            }
+            else
+            {
+                @if (item.ArchivedAt is null)
+                {
+                    <a class="button" href="@EditUrl">@T("編輯健康檢查", "编辑健康检查", "Edit health checks")</a>
+                    @if (item.StoppedAt is null)
+                    {
+                        <button type="submit" class="button" name="operation" value="stop">@T("停止收集", "停止收集", "Stop collection")</button>
+                    }
+                    else
+                    {
+                        <button type="submit" class="button" name="operation" value="resume">@T("恢復收集", "恢复收集", "Resume collection")</button>
+                    }
+                    <button type="submit" class="button" name="operation" value="archive">@T("封存", "封存", "Archive")</button>
+                    <small>@T("封存會停止收集並撤回公開，保留歷史。", "封存会停止收集并撤回公开，保留历史。", "Archiving stops collection and public access while keeping history.")</small>
+                }
+                else
+                {
+                    <button type="submit" class="button" name="operation" value="restore">@T("還原", "还原", "Restore")</button>
+                    <small>@T("還原後維持私人及停止收集。", "还原后保持私有并停止收集。", "Restored applications stay private with collection stopped.")</small>
+                }
+                <a class="button bad" href="@Navigation.GetUriWithQueryParameter("delete", true)">@DeleteLabel</a>
+            }
+        </form>
+    }
+</WorkspaceDialog>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public bool Delete { get; set; }
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [Parameter, EditorRequired] public string EditUrl { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private ManagedServiceSummary? service;
+    private string? error;
+    private static string DeleteLabel => T("永久刪除", "永久删除", "Permanently delete");
+    private static string Failure => T("無法完成操作，請重新整理後再試。", "无法完成操作，请刷新后重试。", "Could not complete this action. Refresh and try again.");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            service = await Catalog.GetServiceAsync(Id, HttpContext.RequestAborted);
+            if (service is null) error = T("找不到應用服務", "找不到应用服务", "Application not found");
+        }
+        catch (HttpRequestException) { error = Failure; }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (service is null || !HttpContext.User.IsInRole(WorkspaceAccess.Administrator) ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        string version = values["version"].ToString();
+        string operation = values["operation"].ToString();
+        try
+        {
+            ApplicationStateChangeStatus result = (Delete, operation) switch
+            {
+                (true, "delete") when values["confirm"] == "yes" => await Catalog.DeleteAsync(Id, version, actor, token),
+                (false, "stop" or "resume") => await Catalog.SetStoppedAsync(Id, version, operation == "stop", actor, token),
+                (false, "archive" or "restore") => await Catalog.SetArchivedAsync(Id, version, operation == "archive", actor, token),
+                _ => ApplicationStateChangeStatus.Conflict
+            };
+            if (result == ApplicationStateChangeStatus.Updated) Navigation.NavigateTo(Close, forceLoad: true);
+            else error = Failure;
+        }
+        catch (HttpRequestException) { error = Failure; }
+    }
+}

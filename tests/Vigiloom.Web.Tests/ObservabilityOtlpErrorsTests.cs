@@ -22,8 +22,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using ObservabilityHost::Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
 
@@ -35,7 +33,7 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
     [TestMethod]
     [TestCategory("Integration")]
     [TestCategory("Database")]
-    public Task InternalTelemetryCreatesOneSharedSource() =>
+    public Task InvalidSelfRequestsDoNotRegisterApplications() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using WebApplicationFactory<ObservabilityHost::Program> host = new WebApplicationFactory<ObservabilityHost::Program>().WithWebHostBuilder(web =>
@@ -65,7 +63,7 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
                 result.Dispose();
             }
             await using ServiceObservabilityDbContext verify = await contexts.CreateDbContextAsync(token);
-            Assert.AreEqual(1, await verify.Sources.CountAsync(source => source.IsSelf, token));
+            Assert.AreEqual(0, await verify.Services.CountAsync(token));
         }, context.CancellationToken);
 
     [TestMethod]
@@ -92,14 +90,14 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
         Assert.AreEqual(HttpStatusCode.Unauthorized, telemetry.StatusCode);
         Assert.IsTrue(telemetry.Headers.CacheControl?.NoStore);
         using HttpResponseMessage missing = await client.PostAsync("/api/v1/otlp/v1/metrics", new ByteArrayContent([]), context.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, missing.StatusCode);
+        Assert.AreEqual(HttpStatusCode.UnsupportedMediaType, missing.StatusCode);
         Assert.AreEqual("application/x-protobuf", missing.Content.Headers.ContentType?.MediaType);
 
-        string secret = Convert.ToBase64String(new byte[32]).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vls_{Guid.CreateVersion7():D}.{secret}");
-        using HttpResponseMessage unavailable = await client.PostAsync("/api/v1/otlp/v1/metrics", new ByteArrayContent([]), context.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
-        Assert.AreEqual("application/x-protobuf", unavailable.Content.Headers.ContentType?.MediaType);
+        using ByteArrayContent invalid = new([0xff]);
+        invalid.Headers.ContentType = new("application/x-protobuf");
+        using HttpResponseMessage malformed = await client.PostAsync("/api/v1/otlp/v1/metrics", invalid, context.CancellationToken);
+        Assert.AreEqual(HttpStatusCode.BadRequest, malformed.StatusCode);
+        Assert.AreEqual("application/x-protobuf", malformed.Content.Headers.ContentType?.MediaType);
     }
 
     [TestMethod]
@@ -132,14 +130,6 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             using HttpClient client = host.CreateClient();
             IDbContextFactory<ServiceObservabilityDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
             await using (ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            IDbContextFactory<LogAdmissionDbContext> quotaContexts = host.Services.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>();
-            await using (LogAdmissionDbContext quotaDb = await quotaContexts.CreateDbContextAsync(token)) await quotaDb.Database.MigrateAsync(token);
-            LogQuotaSettings? traceQuota = await client.GetFromJsonAsync<Vigiloom.Contracts.Operations.LogQuotaSettings>("/internal/v1/trace-quota", token);
-            Assert.IsNotNull(traceQuota);
-            using HttpResponseMessage updateTrace = await client.PutAsJsonAsync("/internal/v1/trace-quota", new UpdateTraceQuotaCommand(
-                traceQuota with { SourceRate = 25, SourceBurst = 50, GlobalRate = 100, GlobalBurst = 200 }, Guid.CreateVersion7()), token);
-            updateTrace.EnsureSuccessStatusCode();
-            Assert.AreEqual(25, (await client.GetFromJsonAsync<Vigiloom.Contracts.Operations.LogQuotaSettings>("/internal/v1/trace-quota", token))!.SourceRate);
             TelemetryRetentionSnapshot? policy = await client.GetFromJsonAsync<TelemetryRetentionSnapshot>("/internal/v1/telemetry-retention", token);
             Assert.IsNotNull(policy);
             Guid actor = Guid.CreateVersion7();
@@ -154,35 +144,12 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             update.EnsureSuccessStatusCode();
             Assert.AreEqual(45, (await client.GetFromJsonAsync<TelemetryRetentionSnapshot>("/internal/v1/telemetry-retention", token))!.LogDays);
             Assert.AreEqual(actor, audit.Actor);
-            using HttpResponseMessage issue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new IssueServiceSourceCommand("Example", actor), token);
-            issue.EnsureSuccessStatusCode();
-            SourceCredentialIssue? credential = await issue.Content.ReadFromJsonAsync<SourceCredentialIssue>(cancellationToken: token);
-            Assert.IsNotNull(credential);
-            ServiceSourceSummary[]? sources = await client.GetFromJsonAsync<ServiceSourceSummary[]>("/internal/v1/observation-sources", token);
-            ServiceSourceSummary source = sources!.Single(item => item.Id == credential.SourceId);
-            using HttpResponseMessage rotate = await client.PostAsJsonAsync($"/internal/v1/observation-sources/{source.Id:D}/rotate",
-                new RotateServiceSourceCommand(Convert.FromBase64String(source.Version), actor), token);
-            rotate.EnsureSuccessStatusCode();
-            SourceRotationResult? rotated = await rotate.Content.ReadFromJsonAsync<SourceRotationResult>(cancellationToken: token);
-            Assert.AreEqual(SourceRotationStatus.Rotated, rotated!.Status);
-            using IServiceScope scope = host.Services.CreateScope();
-            SourceCredentials auth = scope.ServiceProvider.GetRequiredService<SourceCredentials>();
-            Assert.IsNull(await auth.AuthenticateVersionedAsync(credential.Secret, token));
-            Assert.IsNotNull(await auth.AuthenticateVersionedAsync(rotated.Credential, token));
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            MonitoredService monitor = new(new ServiceCandidate(source.Id, "collector", "prod", "Collector", now), now);
+            MonitoredService monitor = new(new ServiceCandidate(false, "collector", "prod", "Collector", now), now);
             await using (ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 db.Services.Add(monitor);
                 await db.SaveChangesAsync(token);
-            }
-            await using (ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token))
-            {
-                await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-                LogAdmissionResult admitted = await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                    [new TraceSource(source.Id, monitor.Id, 1)], token);
-                Assert.AreEqual(LogAdmissionStatus.Accepted, admitted.Status);
-                await tx.CommitAsync(token);
             }
             HealthNetworkPolicySnapshot? networks = await client.GetFromJsonAsync<HealthNetworkPolicySnapshot>("/internal/v1/health-admin/networks", token);
             Assert.IsNotNull(networks);
@@ -199,27 +166,6 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
             Assert.AreEqual(HealthTargetStatus.Saved, healthTarget!.Status);
             HealthTargetSnapshot[]? healthTargets = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={monitor.Id:D}&page=1", token);
             Assert.AreEqual(healthTarget.Target!.Id, healthTargets!.Single().Id);
-            InstancePolicySnapshot? instancePolicy = await client.GetFromJsonAsync<InstancePolicySnapshot>("/internal/v1/instance-admin/policy", token);
-            Assert.IsNotNull(instancePolicy);
-            using HttpResponseMessage savePolicy = await client.PutAsJsonAsync("/internal/v1/instance-admin/policy",
-                new UpdateInstancePolicyCommand(new InstancePolicyInput(instancePolicy.PerService, instancePolicy.Total, instancePolicy.Version), actor), token);
-            savePolicy.EnsureSuccessStatusCode();
-            using HttpResponseMessage register = await client.PostAsJsonAsync("/internal/v1/collectors", new RegisterCollectorCommand("Collector", monitor.Id, true, actor), token);
-            register.EnsureSuccessStatusCode();
-            CollectorChangeResult? registered = await register.Content.ReadFromJsonAsync<CollectorChangeResult>(cancellationToken: token);
-            Assert.AreEqual(CollectorChangeStatus.Updated, registered!.Status);
-            using HttpResponseMessage targetIssue = await client.PostAsJsonAsync("/internal/v1/observation-sources", new IssueServiceSourceCommand("Target", actor), token);
-            SourceCredentialIssue? target = await targetIssue.Content.ReadFromJsonAsync<SourceCredentialIssue>(cancellationToken: token);
-            CollectorSummary? collector = await client.GetFromJsonAsync<CollectorSummary>($"/internal/v1/collectors/{registered.CollectorId:D}", token);
-            Assert.IsNotNull(collector);
-            using HttpResponseMessage addRoute = await client.PostAsJsonAsync($"/internal/v1/collectors/{collector.Id:D}/routes",
-                new SetCollectorRouteCommand(target!.SourceId, collector.Version, "exporter", true, actor), token);
-            Assert.AreEqual(CollectorChangeStatus.Updated, await addRoute.Content.ReadFromJsonAsync<CollectorChangeStatus>(cancellationToken: token));
-            CollectorRouteSummary[]? routes = await client.GetFromJsonAsync<CollectorRouteSummary[]>($"/internal/v1/collectors/{collector.Id:D}/routes", token);
-            Assert.AreEqual(target.SourceId, routes!.Single().SourceId);
-            using HttpResponseMessage revoke = await client.PostAsJsonAsync($"/internal/v1/observation-sources/{source.Id:D}/revoke", new RevokeServiceSourceCommand(actor), token);
-            Assert.AreEqual(HttpStatusCode.NoContent, revoke.StatusCode);
-            Assert.IsNull(await auth.AuthenticateVersionedAsync(rotated.Credential, token));
         }, context.CancellationToken);
 
     private sealed class LogCount : IApplicationLogRetentionCounter
@@ -246,8 +192,7 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" ||
-             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray())
+            (item.ImplementationType?.Name is "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher")).ToArray())
             services.Remove(descriptor);
     }
 }

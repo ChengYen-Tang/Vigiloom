@@ -1,3 +1,5 @@
+@using Vigiloom.Infrastructure.Clients.Activity
+@using Vigiloom.Infrastructure.Clients.Security
 @page "/devices/{Id:guid}/yara-scans"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using System.ComponentModel.DataAnnotations
@@ -151,7 +153,7 @@
     private bool CanManage => HttpContext.User.IsInRole(WorkspaceAccess.Administrator);
     private bool Creating => Create && CanManage && unavailable is null && device is { Archived: false, DeepMonitoring: true, Enabled: true };
 
-    private RenderFragment CancelControl(YaraScanJob job) => @<details class="scan-cancel">
+    private RenderFragment CancelControl(YaraScanJob job) => @<details class="scan-cancel" data-live-detail="yara-cancel-@job.Id">
         <summary>@T("取消掃描", "取消扫描", "Cancel scan")</summary>
         <form method="post" @formname="@($"yara-cancel-{job.Id:D}")" @onsubmit="@(() => CancelAsync(job.Id))">
             <AntiforgeryToken />

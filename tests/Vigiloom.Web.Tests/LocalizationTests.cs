@@ -16,7 +16,7 @@ public sealed class LocalizationTests(TestContext context)
 {
     [TestMethod]
     [DataRow("en", "Enter a value from 10 to 300.")]
-    [DataRow("zh-Hant", "請輸入 10 到 300 之間的數值。")]
+    [DataRow("zh-TW", "請輸入 10 到 300 之間的數值。")]
     [DataRow("zh-Hans", "请输入 10 到 300 之间的数值。")]
     public void AgentSettingsRangeValidationUsesSelectedLanguage(string culture, string expected)
     {
@@ -33,7 +33,7 @@ public sealed class LocalizationTests(TestContext context)
 
     [TestMethod]
     [DataRow("en", "Overview", "Sign in")]
-    [DataRow("zh-Hant", "監控總覽", "登入")]
+    [DataRow("zh-TW", "監控總覽", "登入")]
     [DataRow("zh-Hans", "监控总览", "登录")]
     public async Task PublicStatusPrerenderUsesSelectedLanguage(string culture, string title, string signIn)
     {
@@ -73,9 +73,10 @@ public sealed class LocalizationTests(TestContext context)
 
     [TestMethod]
     [DataRow("en", "en")]
-    [DataRow("zh-Hant", "zh-Hant")]
+    [DataRow("zh-TW", "zh-TW")]
+    [DataRow("zh-tw", "zh-TW")]
     [DataRow("zh-Hans", "zh-Hans")]
-    [DataRow("fr", "zh-Hant")]
+    [DataRow("fr", "zh-TW")]
     public async Task LoginPageUsesSupportedRequestCulture(string requested, string expected)
     {
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -102,13 +103,14 @@ public sealed class LocalizationTests(TestContext context)
         Assert.Contains("autostart=\"false\"", html);
         AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, context.CancellationToken);
         Assert.IsNotNull(document.QuerySelector("script[src^='start'][src$='.js']"));
+        if (expected == "zh-TW") { Assert.IsNotNull(document.QuerySelector("summary[aria-label='語言']")); Assert.Contains("登入 Vigiloom", document.Body!.TextContent); }
         if (expected == "en") { Assert.IsNotNull(document.QuerySelector("summary[aria-label='Language']")); Assert.Contains("Sign in to Vigiloom", document.Body!.TextContent); }
         if (expected == "zh-Hans") { Assert.IsNotNull(document.QuerySelector("summary[aria-label='语言']")); Assert.Contains("登录 Vigiloom", document.Body!.TextContent); }
     }
 
     [TestMethod]
     [DataRow("en", "Enter your username.", "Enter your password.")]
-    [DataRow("zh-Hant", "請輸入帳號。", "請輸入密碼。")]
+    [DataRow("zh-TW", "請輸入帳號。", "請輸入密碼。")]
     [DataRow("zh-Hans", "请输入账号。", "请输入密码。")]
     public async Task LoginValidationUsesSelectedLanguage(string culture, string usernameMessage, string passwordMessage)
     {
@@ -181,6 +183,12 @@ public sealed class LocalizationTests(TestContext context)
         string english = menu.QuerySelector("a[lang='en']")!.GetAttribute("href")!;
         Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(new Uri(new Uri("https://localhost"), english).Query);
         Assert.AreEqual("/account/login?ReturnUrl=%2Fworkspace", query["returnUrl"].ToString());
+        Assert.IsNotNull(menu.QuerySelector("a[lang='zh-TW'][href^='/culture/set?culture=zh-TW&']"));
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
+        using HttpResponseMessage traditional = await client.GetAsync("/culture/set?culture=zh-tw", context.CancellationToken);
+        Assert.Contains("c=zh-TW|uic=zh-TW", Uri.UnescapeDataString(traditional.Headers.GetValues("Set-Cookie").Single()));
+        using HttpResponseMessage saved = await client.GetAsync("/account/login", context.CancellationToken);
+        Assert.Contains("<html lang=\"zh-TW\">", await saved.Content.ReadAsStringAsync(context.CancellationToken));
     }
 
     [TestMethod]
@@ -221,7 +229,7 @@ public sealed class LocalizationTests(TestContext context)
 
     [TestMethod]
     [DataRow("en", "Enter the one-time code.", "Passwords do not match.")]
-    [DataRow("zh-Hant", "請輸入一次性代碼。", "兩次密碼不一致。")]
+    [DataRow("zh-TW", "請輸入一次性代碼。", "兩次密碼不一致。")]
     [DataRow("zh-Hans", "请输入一次性代码。", "两次密码不一致。")]
     public async Task ResetPasswordValidationUsesSelectedLanguage(string culture, string codeMessage, string mismatchMessage)
     {

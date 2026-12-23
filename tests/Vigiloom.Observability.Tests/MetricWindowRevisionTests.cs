@@ -31,12 +31,11 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset current = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
             DateTimeOffset closed = current.AddMinutes(-10);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddHours(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddHours(-1));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.Add(service);
+                setup.Services.Add(service);
                 setup.MetricRollupWindows.Add(new MetricRollupWindow { ServiceId = service.Id, WindowStart = current.AddMinutes(5), InputRevision = 1 });
                 await setup.SaveChangesAsync(token);
             }
@@ -49,7 +48,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 new MetricWindowBackfill(factory, NullLogger<MetricWindowBackfill>.Instance), NullLogger<MetricRollupCoordinator>.Instance);
             Metric Gauge(DateTimeOffset time, long value) => new() { Name = "gauge", Gauge = new Gauge { DataPoints = {
                 new NumberDataPoint { TimeUnixNano = (ulong)time.ToUnixTimeMilliseconds() * 1_000_000, AsInt = value } } } };
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(closed.AddMinutes(1), 1), token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingestion.WriteAsync(service.Id, resource, new ScopeMetrics(), Gauge(closed.AddMinutes(1), 1), token));
             await coordinator.RunAsync(token);
             await using (ServiceObservabilityDbContext verify = new(options))
             {
@@ -60,7 +59,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 Assert.IsNull(windows[1].ProjectedRevision);
                 Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
             }
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(closed.AddMinutes(2), 3), token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingestion.WriteAsync(service.Id, resource, new ScopeMetrics(), Gauge(closed.AddMinutes(2), 3), token));
             await coordinator.RunAsync(token);
             await using ServiceObservabilityDbContext final = new(options);
             MetricRollupWindow updated = await final.MetricRollupWindows.SingleAsync(x => x.WindowStart == closed, token);
@@ -79,12 +78,11 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset boundary = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-5);
             ulong nanos = (ulong)boundary.ToUnixTimeSeconds() * 1_000_000_000;
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddHours(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddHours(-1));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.Add(service);
+                setup.Services.Add(service);
                 await setup.SaveChangesAsync(token);
             }
             ResourceMetrics resource = new() { Resource = new Resource() };
@@ -95,7 +93,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 DataPoints = { new NumberDataPoint { StartTimeUnixNano = nanos - 10, TimeUnixNano = nanos, AsInt = 1 },
                     new NumberDataPoint { StartTimeUnixNano = nanos, TimeUnixNano = nanos + 1, AsInt = 2 } } } };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token));
             await using (ServiceObservabilityDbContext legacy = new(options))
             {
                 await legacy.MetricRollupWindows.ExecuteDeleteAsync(token);
@@ -132,12 +130,11 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddHours(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddHours(-1));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source);
+
                 setup.Services.Add(service);
                 await setup.SaveChangesAsync(token);
             }
@@ -149,8 +146,8 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 new NumberDataPoint { TimeUnixNano = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000, AsInt = 1 } } } };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             MetricIngestion ingestion = new(factory);
-            MetricIngestionStatus[] results = await Task.WhenAll(ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token),
-                ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            MetricIngestionStatus[] results = await Task.WhenAll(ingestion.WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token),
+                ingestion.WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token));
             Assert.IsTrue(results.All(x => x == MetricIngestionStatus.Accepted));
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(2L, (await check.MetricRollupWindows.SingleAsync(token)).InputRevision);
@@ -167,12 +164,11 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset boundary = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
             ulong nanos = (ulong)boundary.ToUnixTimeSeconds() * 1_000_000_000;
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddHours(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddHours(-1));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source);
+
                 setup.Services.Add(service);
                 await setup.SaveChangesAsync(token);
             }
@@ -190,7 +186,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             MetricExport export = new(factory, new Fixtures.RecordingCandidateObserver());
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             await using (ServiceObservabilityDbContext projected = new(options))
             {
                 foreach (MetricRollupWindow? window in await projected.MetricRollupWindows.ToArrayAsync(token))
@@ -202,7 +198,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 }
                 await projected.SaveChangesAsync(token);
             }
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             await using (ServiceObservabilityDbContext verify = new(options))
             {
                 MetricRollupWindow[]? windows = await verify.MetricRollupWindows.OrderBy(x => x.WindowStart).ToArrayAsync(token);
@@ -219,7 +215,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 windows[0].RawPruned = true;
                 await verify.SaveChangesAsync(token);
             }
-            ExportResult rejected = await export.WriteAsync(source.Id, request, token);
+            ExportResult rejected = await export.WriteAsync(false, request, token);
             Assert.AreEqual(ExportStatus.Partial, rejected.Status);
             Assert.AreEqual(4L, rejected.Rejected);
             Assert.IsTrue(rejected.MetricWindowPruned);
@@ -232,7 +228,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
                 old.RawPruned = false;
                 await check.SaveChangesAsync(token);
             }
-            DbUpdateException failure = await Assert.ThrowsAsync<DbUpdateException>(() => export.WriteAsync(source.Id, request, token));
+            DbUpdateException failure = await Assert.ThrowsAsync<DbUpdateException>(() => export.WriteAsync(false, request, token));
             SqlException sql = Assert.IsInstanceOfType<SqlException>(failure.InnerException);
             Assert.AreEqual(547, sql.Number);
             Assert.Contains("CK_TestMetricRevisionFailure", sql.Message);

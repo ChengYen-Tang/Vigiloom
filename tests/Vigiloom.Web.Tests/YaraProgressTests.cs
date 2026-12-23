@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Platform;
+using Vigiloom.Infrastructure.Clients.Activity;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -10,9 +12,8 @@ using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Events;
-using Vigiloom.Web.Operations;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -85,6 +86,11 @@ public sealed class YaraProgressTests(TestContext context)
 
         using HttpClient admin = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(admin, "admin", token);
+        AngleSharp.Dom.IElement history = await DialogAsync(admin, list);
+        Assert.AreSequenceEqual(new[] { $"yara-cancel-{jobs[0].Id:D}", $"yara-cancel-{jobs[1].Id:D}" },
+            history.QuerySelectorAll(".scan-cancel").Select(panel => panel.GetAttribute("data-live-detail")), SequenceOrder.InAnyOrder);
+        AngleSharp.Dom.IElement rule = await DialogAsync(admin, list + $"&create=true&mode=rules&edit={agent:D}");
+        Assert.AreEqual($"yara-delete-{agent:D}-V1", rule.QuerySelector("button[value=delete]")?.ParentElement?.GetAttribute("data-live-detail"));
         AngleSharp.Dom.IElement quick = await DialogAsync(admin, list + "&create=true");
         Assert.IsNotNull(quick.QuerySelector("select[name=rule]"));
         Assert.IsNotNull(quick.QuerySelector("input[name=path]"));
@@ -130,6 +136,8 @@ public sealed class YaraProgressTests(TestContext context)
             }
             if (request.RequestUri!.Segments[^1] == "rules")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraRule(items[0].AgentId, "Test", null, "V1") }) });
+            if (request.RequestUri.Segments[^2] == "rules/")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new YaraRule(items[0].AgentId, "Test", null, "V1", items[0].Request.Rules)) });
             if (request.RequestUri.Segments[^1] == "scopes")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new YaraScope(items[0].Id, "/srv", null, "V1") }) });
             Guid id = Guid.Parse(request.RequestUri!.Segments[^1]);

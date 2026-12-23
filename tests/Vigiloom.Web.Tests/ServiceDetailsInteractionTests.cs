@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Applications;
 using System.Net;
 using System.Net.Http.Json;
 using System.Globalization;
@@ -11,7 +13,7 @@ using Microsoft.Playwright;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;
@@ -40,6 +42,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             builder.ConfigureTestServices(services =>
             {
                 services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => data);
+                services.AddHttpClient<Vigiloom.Web.Services.ReportKeyManagement>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<HealthAdmin>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
             });
@@ -54,19 +57,30 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         Assert.AreEqual(0, data.ProbeReads);
-        await Assertions.Expect(page.GetByText("來源已撤銷", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("收集已停止", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByText("尚無遙測資料", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "P95 延遲" })).ToHaveCountAsync(0);
-        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "健康與遙測來源" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "健康與遙測" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("#checks dd")).ToHaveTextAsync(["—", "—", "—", "0%"]);
+        await page.GetByRole(AriaRole.Link, new() { Name = "7 天", Exact = true }).ClickAsync();
+        ILocator panel = page.Locator("#checks");
+        await Assertions.Expect(panel.Locator("rect.good")).ToHaveAttributeAsync("width", "302400");
+        await Assertions.Expect(panel.Locator("rect.warn")).ToHaveAttributeAsync("x", "302400");
+        await Assertions.Expect(panel.Locator("dd")).ToHaveTextAsync(["66.67%", "1", "42:00:00", "75%"]);
         await page.GetByRole(AriaRole.Link, new() { Name = "近期健康檢查" }).ClickAsync();
         await Assertions.Expect(page.GetByText("連線失敗", new() { Exact = true })).ToBeVisibleAsync();
+        DateTimeOffset checksEnd = data.LastChecksEnd;
+        await panel.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
+        await Assertions.Expect(panel.GetByText("逾時", new() { Exact = true })).ToBeVisibleAsync();
+        Assert.AreEqual(checksEnd, data.LastChecksEnd);
+        Assert.AreEqual(TimeSpan.FromDays(7), data.LastChecksEnd - data.LastChecksStart);
         await page.GetByRole(AriaRole.Link, new() { Name = "實例", Exact = true }).ClickAsync();
         ILocator evidence = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "orders-1" }).GetByRole(AriaRole.Link, new() { Name = "關聯證據" });
         await evidence.ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "correlated log", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "order request", Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual((data.LastLogFrom, data.LastLogTo), (data.LastTraceFrom, data.LastTraceTo));
-        Assert.AreEqual(1, data.ProbeReads);
+        Assert.AreEqual(2, data.ProbeReads);
         Assert.AreEqual(data.InstanceId.ToString("D"), QueryHelpers.ParseQuery(new Uri(page.Url).Query)["evidenceInstance"].ToString());
         Assert.AreEqual(1, data.LastTracePage);
         Assert.IsNull(data.LastTraceId);
@@ -130,6 +144,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         string editUrl = new Uri(web.ClientOptions.BaseAddress, $"/services/{id:D}?edit=true").AbsoluteUri;
         data.Targets = [new(Guid.CreateVersion7(), id, null, "", 45, 6, 2, 3, true, "version-1", HealthCollectionMode.Push)];
         await admin.GotoAsync(editUrl);
+        await Assertions.Expect(editor.GetByRole(AriaRole.Link, new() { Name = "主動回報金鑰" })).ToBeVisibleAsync();
         await Assertions.Expect(editor.GetByLabel("間隔（秒）")).ToHaveValueAsync("45");
         await editor.GetByLabel("間隔（秒）").FillAsync("60");
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存" }).ClickAsync();
@@ -188,11 +203,12 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             }
             object data = uri.AbsolutePath.TrimEnd('/') switch
             {
-                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, true, null, null, null, now),
+                string path when path == $"/internal/v1/services/{id:D}/report-key" => new ManagedServiceSummary(id, "Orders", "prod", null, "version-1"),
+                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, true, null, null, null, now),
                 string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
-                string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
+                string path when path == $"/internal/v1/health/{id:D}/history" => History(query),
                 string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),
-                string path when path == $"/internal/v1/services/{id:D}/health-observations" => Checks(now),
+                string path when path == $"/internal/v1/services/{id:D}/health-observations" => Checks(query),
                 string path when path == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([new(InstanceId, "orders-1", now, false)], false),
                 string path when path == $"/internal/v1/services/{id:D}/logs" => await LogsAsync(query, now, token),
                 string path when path == $"/internal/v1/services/{id:D}/traces" => await TracesAsync(query, now, token),
@@ -201,10 +217,31 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
         }
 
-        private HealthObservationPage Checks(DateTimeOffset now)
+        public DateTimeOffset LastChecksEnd { get; private set; }
+        public DateTimeOffset LastChecksStart { get; private set; }
+
+        private static ServiceHealthHistory History(Dictionary<string, StringValues> query)
+        {
+            DateTimeOffset start = DateTimeOffset.Parse(query["from"].ToString(), CultureInfo.InvariantCulture);
+            DateTimeOffset end = DateTimeOffset.Parse(query["to"].ToString(), CultureInfo.InvariantCulture);
+            if (end - start == TimeSpan.FromHours(1)) return new([new(start, end, ServiceHealthState.Unknown, 1)], null, 0);
+            TimeSpan part = (end - start) / 8;
+            return new([
+                new(start, start + part * 4, ServiceHealthState.Healthy, 0),
+                new(start + part * 4, start + part * 5, ServiceHealthState.Degraded, 0),
+                new(start + part * 5, start + part * 6, ServiceHealthState.Unhealthy, 0),
+                new(start + part * 6, end, ServiceHealthState.Unknown, 1)
+            ], 2d / 3, .75);
+        }
+
+        private HealthObservationPage Checks(Dictionary<string, StringValues> query)
         {
             ProbeReads++;
-            return new([new(id, HealthCheckObservationKind.TransportError, now, now)], false);
+            LastChecksStart = DateTimeOffset.Parse(query["from"].ToString(), CultureInfo.InvariantCulture);
+            LastChecksEnd = DateTimeOffset.Parse(query["to"].ToString(), CultureInfo.InvariantCulture);
+            bool first = query["page"] == "1";
+            DateTimeOffset observed = LastChecksEnd.AddMinutes(first ? -1 : -2);
+            return new([new(id, first ? HealthCheckObservationKind.TransportError : HealthCheckObservationKind.Timeout, observed, observed)], first);
         }
 
         private async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)

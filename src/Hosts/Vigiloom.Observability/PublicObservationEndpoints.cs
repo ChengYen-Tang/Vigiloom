@@ -16,9 +16,8 @@ internal static class PublicObservationEndpoints
             if (ids.Length > 250 || ids.Any(id => id.Version != 7)) return Results.BadRequest();
             await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
             PublicObservationVersions[] rows = await (from service in db.Services.AsNoTracking()
-                join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
                 where ids.Contains(service.Id)
-                select new PublicObservationVersions(service.Id, service.Version, source.Version)).ToArrayAsync(token);
+                select new PublicObservationVersions(service.Id, service.Version)).ToArrayAsync(token);
             return Results.Ok(rows);
         });
         group.MapPost("/statuses", async (Guid[] ids, HealthStatusReader health, CancellationToken token) =>

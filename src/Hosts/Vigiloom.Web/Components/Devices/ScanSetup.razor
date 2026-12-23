@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Security
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent.Security
 @using Vigiloom.Web.AgentVersions
@@ -48,7 +49,8 @@
                     <button type="submit" class="button primary" name="action" value="save">@T("儲存規則集", "保存规则集", "Save rule set")</button>
                     @if (Edit.HasValue)
                     {
-                        <details><summary>@T("刪除", "删除", "Delete")</summary>
+                        <details data-live-detail="yara-delete-@Edit-@version">
+                            <summary>@T("刪除", "删除", "Delete")</summary>
                             <button type="submit" class="button" name="action" value="delete" formnovalidate>@T("確認刪除規則集", "确认删除规则集", "Confirm deletion")</button>
                         </details>
                     }

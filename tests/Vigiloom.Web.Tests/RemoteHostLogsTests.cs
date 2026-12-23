@@ -1,8 +1,10 @@
+using Vigiloom.Infrastructure.Clients.Activity;
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.HostMonitoring;
 
 namespace Vigiloom.Web.Tests;

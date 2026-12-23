@@ -25,8 +25,8 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
         if (serviceId.Version != 7 || from.Offset != TimeSpan.Zero || to.Offset != TimeSpan.Zero || from >= to)
             throw new ArgumentException("Invalid HTTP metric range.");
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        var source = await db.Services.AsNoTracking().Where(x => x.Id == serviceId)
-            .Select(x => new { x.SourceId, x.MetricRetainedAfter }).SingleOrDefaultAsync(token);
+        SeriesOwner? source = await db.Services.AsNoTracking().Where(x => x.Id == serviceId)
+            .Select(x => new SeriesOwner(x.MetricSeriesScope, x.MetricRetainedAfter)).SingleOrDefaultAsync(token);
         if (source is null || source.MetricRetainedAfter > from) return Empty("Incomplete");
         // A delta point can end after the requested range while starting inside it.
         // Start is encoded in the protobuf, so include later windows in the revision fence.
@@ -60,7 +60,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             if (metric.Unit != "s" || metric.Histogram is null || scope is null || string.IsNullOrWhiteSpace(scope.Name) || histogram.Flags != 0 ||
                 !histogram.HasSum || !HistogramValidation.Valid(histogram, out _) || histogram.Attributes.Any(x => x.Value is null) ||
                 histogram.Attributes.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != histogram.Attributes.Count ||
-                !MetricSeriesIdentity.TryCreate(source.SourceId, serviceId, point.InstanceId, resource, scope,
+                !MetricSeriesIdentity.TryCreate(source.MetricSeriesScope, serviceId, point.InstanceId, resource, scope,
                     point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metric, histogram.Attributes, out MetricSeriesIdentity? identity) || identity is null)
                 return Empty("Incomplete");
             string scopeKey = $"{scope.Name}\0{scope.Version}";
@@ -68,7 +68,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             scopeIdentity = scopeKey;
             Metric? metadata = metric.Clone();
             metadata.Histogram.DataPoints.Clear();
-            if (!MetricSeriesIdentity.TryCreate(source.SourceId, serviceId, point.InstanceId, resource, scope,
+            if (!MetricSeriesIdentity.TryCreate(source.MetricSeriesScope, serviceId, point.InstanceId, resource, scope,
                     point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metadata, [], out MetricSeriesIdentity? profileIdentity) || profileIdentity is null)
                 return Empty("AmbiguousSource");
             string dimensions = string.Join("\0", histogram.Attributes.OrderBy(x => x.Key, StringComparer.Ordinal)
@@ -230,4 +230,6 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
     {
         public List<HttpHistogramRange.Sample> Samples { get; } = [];
     }
+
+    private sealed record SeriesOwner(Guid MetricSeriesScope, DateTimeOffset? MetricRetainedAfter);
 }

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -5,6 +6,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Playwright;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Network;
@@ -12,8 +15,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -24,6 +26,61 @@ namespace Vigiloom.Web.Tests;
 [TestCategory("Database")]
 public sealed class WorkspaceAggregationTests(TestContext context)
 {
+    [TestMethod]
+    [TestCategory("Browser")]
+    [DoNotParallelize]
+    public Task ServiceComparison_LiveUpdatesKeepTheReadersChoiceUntilNavigation() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid healthy = Guid.CreateVersion7(), waiting = Guid.CreateVersion7(), stopped = Guid.CreateVersion7();
+            Observations observations = new(healthy, waiting, stopped);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseUrls("http://127.0.0.1:0");
+                builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Resources:Url", "http://resources");
+                builder.UseSetting("Services:Observability:Url", "http://observability");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
+                    services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthy, waiting, stopped));
+                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => observations);
+                });
+            });
+            web.UseKestrel(0);
+            web.StartServer();
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
+            await page.GotoAsync(new Uri(web.ClientOptions.BaseAddress, "/account/login?ReturnUrl=%2Fservices").AbsoluteUri);
+            await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
+            await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+            await page.RunAndWaitForResponseAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync(),
+                response => response.Url.EndsWith("/workspace/changes", StringComparison.Ordinal) && response.Ok, new() { Timeout = 12000 });
+
+            ChangeSignals signals = web.Services.GetRequiredService<ChangeSignals>();
+            ILocator summary = page.Locator(".comparison-panel summary");
+            ILocator comparison = page.Locator(".comparison-panel .comparison");
+            await Assertions.Expect(comparison).ToBeHiddenAsync();
+            await summary.ClickAsync();
+            await Assertions.Expect(comparison).ToBeVisibleAsync();
+            observations.Latency = 315;
+            signals.Mark(ChangeArea.Resources);
+            await Assertions.Expect(comparison).ToContainTextAsync("315 ms", new() { Timeout = 10000 });
+            await Assertions.Expect(comparison).ToBeVisibleAsync();
+
+            await summary.ClickAsync();
+            observations.Latency = 425;
+            signals.Mark(ChangeArea.Resources);
+            await Assertions.Expect(comparison).ToContainTextAsync("425 ms", new() { Timeout = 10000 });
+            await Assertions.Expect(comparison).ToBeHiddenAsync();
+            await summary.ClickAsync();
+            await page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = "應用服務", Exact = true }).ClickAsync();
+            await Assertions.Expect(comparison).ToBeHiddenAsync();
+        }, context.CancellationToken);
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -176,6 +233,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/device/options", StringComparison.Ordinal))
+                return Json(Array.Empty<DeviceGroupOption>());
             DateTimeOffset now = DateTimeOffset.UtcNow;
             return Json(new GroupPage([new(Guid.CreateVersion7(), "A", null, 1, 0, 0, now, now, "v1"), new(Guid.CreateVersion7(), "B", null, 1, 0, 0, now, now, "v1")], 1, 50, 2));
         }
@@ -187,6 +246,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     }
     private sealed class Observations(Guid healthy, Guid waiting, Guid stopped) : HttpMessageHandler
     {
+        internal int Latency { get; set; } = 150;
         internal int TelemetryRequests { get; private set; }
         internal int StatusRequests { get; private set; }
 
@@ -195,10 +255,15 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             if (request.RequestUri!.AbsolutePath == "/internal/v1/application-list/summary")
             {
                 Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);
+                if (ids is { Length: > 1 })
+                    return await Json(new Dictionary<Guid, ApplicationListSummary>
+                    {
+                        [healthy] = new(new(new(ServiceHealthState.Healthy, 1, 0), null, false), 1, 1, 0, Latency)
+                    });
                 Assert.AreEqual(stopped, Assert.ContainsSingle(ids!));
                 return await Json(new Dictionary<Guid, ApplicationListSummary>
                 {
-                    [stopped] = new(new(new(ServiceHealthState.Unknown, 0, 0), null, true, false), 0, null, null, null)
+                    [stopped] = new(new(new(ServiceHealthState.Unknown, 0, 0), null, true), 0, null, null, null)
                 });
             }
             if (request.RequestUri.AbsolutePath == "/internal/v1/public-observation/statuses") StatusRequests++;
@@ -213,9 +278,9 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual("/internal/v1/public-observation/statuses", request.RequestUri.AbsolutePath);
             return await Json(new Dictionary<Guid, PublicHealthOverview>
             {
-                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
-                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
-                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
+                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false),
+                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false),
+                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true)
             });
         }
     }

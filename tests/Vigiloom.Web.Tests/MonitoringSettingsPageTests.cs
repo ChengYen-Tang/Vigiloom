@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -114,10 +115,9 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             foreach ((string search, string target) in new (string, string)[]
             {
                 ("Agent 心跳", "/settings/agents?section=transport"),
-                ("Trace", "/settings/trace-quota"),
+                ("OTLP", "/settings/otlp-networks"),
                 ("應用穩定性", "/settings/stability"),
                 ("觀測 健康歷史", "/settings/telemetry-retention"),
-                ("OTLP", "/account/api-credentials?otlp=true"),
                 ("Ping 保存", "/settings/ping/retention"),
                 ("封存", "/devices/archived")
             })

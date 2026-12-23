@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Activity;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -5,7 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Web.Diagnostics;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
 

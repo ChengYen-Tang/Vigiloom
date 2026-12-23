@@ -18,7 +18,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using HostMonitoring::Vigiloom.HostMonitoring.Domain;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
@@ -62,8 +61,6 @@ internal sealed class DistributedAgentSite : IDisposable
             }
             await MigrateAsync(new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options), token);
-            await MigrateAsync(new LogAdmissionDbContext(new DbContextOptionsBuilder<LogAdmissionDbContext>()
-                .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options), token);
             await MigrateAsync(new CentralLogsDbContext(new DbContextOptionsBuilder<CentralLogsDbContext>()
                 .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options), token);
 
@@ -96,7 +93,6 @@ internal sealed class DistributedAgentSite : IDisposable
                 web.UseSetting("ConnectionStrings:Operations", operationsConnection);
                 web.UseSetting("Services:Resources:Url", resources.BaseAddress!.ToString());
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:EnableOperationsWorker", "false");
                 web.ConfigureTestServices(RemoveWorkers);
             });
             site.owned.Add(site.Operations);
@@ -111,7 +107,7 @@ internal sealed class DistributedAgentSite : IDisposable
                 web.UseSetting("Services:Resources:Url", resources.BaseAddress!.ToString());
                 web.UseSetting("Services:Operations:Url", operations.BaseAddress!.ToString());
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
             });
             site.owned.Add(site.Host);
             site.Host.UseKestrel(0);
@@ -155,8 +151,7 @@ internal sealed class DistributedAgentSite : IDisposable
     private static void RemoveWorkers(IServiceCollection services)
     {
         foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
-            (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" ||
-             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray())
+            (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker")).ToArray())
             services.Remove(descriptor);
     }
 

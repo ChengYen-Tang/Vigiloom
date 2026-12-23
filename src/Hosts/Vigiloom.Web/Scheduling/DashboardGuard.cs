@@ -64,7 +64,7 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
             ids = [path[(lastSlash + 1)..]];
         }
         else { context.Response.StatusCode = 405; return; }
-        if (ids.Length is 0 or > 100 || ids.Any(id => id.Length is 0 or > 128 || id.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_' or ':' or '.'))))
+        if (ids.Length is 0 or > 100 || ids.Any(id => !ScheduleEndpoints.ValidId(id)))
         {
             context.Response.StatusCode = 400;
             return;

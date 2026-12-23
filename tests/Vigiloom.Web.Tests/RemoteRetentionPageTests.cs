@@ -1,3 +1,5 @@
+using Vigiloom.Infrastructure.Clients.Platform;
+using Vigiloom.Infrastructure.Clients.Management;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -9,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Operations;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -101,7 +102,7 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
             Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             foreach ((string language, string heading) in new (string, string)[]
-                { ("en", "Stability"), ("zh-Hans", "稳定性条件"), ("zh-Hant", "穩定性條件") })
+                { ("en", "Stability"), ("zh-Hans", "稳定性条件"), ("zh-TW", "穩定性條件") })
             {
                 using HttpResponseMessage culture = await admin.GetAsync($"/culture/set?culture={language}&returnUrl={path}", token);
                 using HttpResponseMessage localized = await admin.GetAsync(path, token);
@@ -134,7 +135,12 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             Assert.AreEqual("1.5", edited.QuerySelector("input[name='Input.Memory']")?.GetAttribute("value"));
             Assert.AreEqual("GB", edited.QuerySelector("select[name='Input.MemoryUnit'] option[selected]")?.GetAttribute("value"));
             Assert.AreEqual("/settings?search=CPU", edited.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
-            Assert.AreEqual(4, edited.QuerySelectorAll("dialog .tabs a[href$='?settingsSearch=CPU']").Length);
+            Assert.AreSequenceEqual(
+            [
+                "/settings/telemetry-retention?settingsSearch=CPU",
+                "/settings/stability?settingsSearch=CPU",
+                "/settings/otlp-networks?settingsSearch=CPU"
+            ], edited.QuerySelectorAll("dialog .tabs a").Select(link => link.GetAttribute("href")), SequenceOrder.InAnyOrder);
 
             fields["Input.ErrorPercent"] = "";
             fields["Input.CpuPercent"] = "";

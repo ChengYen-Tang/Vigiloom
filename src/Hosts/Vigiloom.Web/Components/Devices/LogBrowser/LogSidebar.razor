@@ -1,3 +1,5 @@
+@using Vigiloom.Infrastructure.Clients.Packages
+@using Vigiloom.Infrastructure.Clients.HostMonitoring
 @using System.Security.Claims
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Web.AgentVersions
@@ -58,7 +60,7 @@
                 }
                 @if (files.Count > 0)
                 {
-                    <details open>
+                    <details open data-live-detail="log-files">
                         <summary>@T("文字檔", "文本文件", "Text files")</summary>
                         @foreach (LogCategory file in files.Values) { @Row(file.Kind, null, file.FileName!, file.FileId, file.Count) }
                     </details>

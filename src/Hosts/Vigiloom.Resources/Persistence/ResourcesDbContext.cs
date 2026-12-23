@@ -91,7 +91,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         candidate.Property(x => x.ServiceNamespaceBytes).HasColumnType("varbinary(256)").HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", stored: true);
         candidate.Property(x => x.Environment).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2").IsRequired();
         candidate.Property(x => x.DisplayName).HasMaxLength(128).IsRequired();
-        candidate.HasIndex(x => new { x.SourceId, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment }).IsUnique();
+        candidate.HasIndex(x => new { x.IsSelf, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment });
         candidate.HasIndex(x => x.LastSeen);
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApplicationService> service = modelBuilder.Entity<ApplicationService>();
@@ -111,7 +111,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         service.Property(x => x.Environment).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2").IsRequired();
         service.Property(x => x.DisplayName).HasMaxLength(128).IsRequired();
         service.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
-        service.HasIndex(x => new { x.SourceId, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment }).IsUnique();
+        service.HasIndex(x => new { x.IsSelf, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment });
         service.HasIndex(x => x.CandidateId).IsUnique().HasFilter("[CandidateId] IS NOT NULL");
         service.HasIndex(x => new { x.IsPublic, x.DisplayName, x.RowId });
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Device> device = modelBuilder.Entity<Device>();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Resources.Persistence;
 
@@ -11,6 +12,15 @@ public sealed class InstanceDeploymentCleanup(IDbContextFactory<ResourceDeployme
 {
     public async Task HandleAsync(ServiceEvent message, CancellationToken cancellationToken)
     {
+        if (message.Kind == nameof(ApplicationHistoryDeleted))
+        {
+            ApplicationHistoryDeleted application = JsonSerializer.Deserialize<ApplicationHistoryDeleted>(message.Payload)
+                ?? throw new InvalidOperationException("Missing application deletion.");
+            if (application.InstanceIds.Length == 0) return;
+            await using ResourceDeploymentLinksDbContext links = await contexts.CreateDbContextAsync(cancellationToken);
+            await links.Links.Where(x => application.InstanceIds.Contains(x.ServiceInstanceId)).ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
         if (message.Kind != nameof(ServiceInstanceDeleted) ||
             JsonSerializer.Deserialize<ServiceInstanceDeleted>(message.Payload) is not ServiceInstanceDeleted deleted ||
             deleted.ServiceId.Version != 7 || deleted.InstanceId.Version != 7)

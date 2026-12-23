@@ -33,7 +33,7 @@ public sealed class SecurityScheduleTests(TestContext context)
             using WebApplicationFactory<SecurityHost::Program> host = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "true");
-                web.UseSetting("Temporal:Enabled", "true");
+                web.UseSetting("RabbitMQ:Enabled", "true");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Scheduling"] = database.ConnectionString, ["ConnectionStrings:Security"] = database.ConnectionString }));
                 web.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);

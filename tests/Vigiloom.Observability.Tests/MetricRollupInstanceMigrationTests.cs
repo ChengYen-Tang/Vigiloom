@@ -27,9 +27,8 @@ public sealed class MetricRollupInstanceMigrationTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), now.AddDays(-1));
-            MonitoredService other = new(new ServiceCandidate(source.Id, "other", "prod", "Other", now), now.AddDays(-1));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), now.AddDays(-1));
+            MonitoredService other = new(new ServiceCandidate(false, "other", "prod", "Other", now), now.AddDays(-1));
             Guid instance = Guid.Parse("00112233-4455-7677-8899-aabbccddeeff");
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300);
             MetricRollupWindow? window = new() { ServiceId = service.Id, WindowStart = start, InputRevision = 1 };
@@ -37,17 +36,17 @@ public sealed class MetricRollupInstanceMigrationTests(TestContext context)
             IMigrator migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261110195800_MetricRollups", token);
             // The current EF model contains columns that do not exist at this migration boundary.
-            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({service.Id},{"legacy"},{new byte[32]},{now},{now})", token);
             foreach (MonitoredService? item in new[] { service, other })
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({item.Id},{item.SourceId},{item.CandidateId},{item.ServiceKey},{item.ServiceNamespace},{item.Environment},{item.DisplayName},{item.ApprovedAt},{item.CreatedAt},{item.UpdatedAt},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({item.Id},{service.Id},{item.CandidateId},{item.ServiceKey},{item.ServiceNamespace},{item.Environment},{item.DisplayName},{item.ApprovedAt},{item.CreatedAt},{item.UpdatedAt},{false})", token);
             await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[MetricRollupWindows] ([ServiceId],[WindowStart],[InputRevision],[IsComplete],[RawPruned]) VALUES ({service.Id},{start},{1L},{false},{false})", token);
             window.RowId = await db.Database.SqlQuery<long>($"SELECT [RowId] AS [Value] FROM [service].[MetricRollupWindows] WHERE [ServiceId] = {service.Id} AND [WindowStart] = {start}").SingleAsync(token);
-            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{service.Id},{"node-a"},{now},{now})", token);
             await db.Database.ExecuteSqlAsync($"UPDATE [service].[Instances] SET [RetiredAt] = {now} WHERE [Id] = {instance}", token);
             Resource resource = new() { Attributes = { new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "test" } } } };
             Metric metric = new() { Name = "load", Gauge = new Gauge() };
-            Assert.IsTrue(MetricSeriesIdentity.TryCreate(source.Id, service.Id, instance, resource, null, "", "", metric, [], out MetricSeriesIdentity? identified));
-            Assert.IsTrue(MetricSeriesIdentity.TryCreate(source.Id, service.Id, null, resource, null, "", "", metric, [], out MetricSeriesIdentity? unidentified));
+            Assert.IsTrue(MetricSeriesIdentity.TryCreate(service.Id, service.Id, instance, resource, null, "", "", metric, [], out MetricSeriesIdentity? identified));
+            Assert.IsTrue(MetricSeriesIdentity.TryCreate(service.Id, service.Id, null, resource, null, "", "", metric, [], out MetricSeriesIdentity? unidentified));
             Assert.IsNotNull(identified); Assert.IsNotNull(unidentified);
             async Task Insert(byte[] hash, byte[] identity, int ordinal) => await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [service].[MetricRollupSeries] ([WindowRowId],[IdentityHash],[IdentityBytes],[CollisionOrdinal],[Mode],[QualityFlags],[RequiresRaw],[ResultVersion],[InputCount],[InputBytes],[ResultPayload])

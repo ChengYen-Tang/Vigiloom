@@ -10,7 +10,7 @@ using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;

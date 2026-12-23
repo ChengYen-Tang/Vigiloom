@@ -8,16 +8,15 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
-internal enum TraceIngestionStatus { Accepted, Unauthorized, Invalid, BeforeApproval, FutureTimestamp, RetiredInstance, CapacityReached, Busy, RateLimited, BatchTooLarge }
+internal enum TraceIngestionStatus { Accepted, Unauthorized, Invalid, BeforeApproval, FutureTimestamp, RetiredInstance, Busy }
 internal sealed record TraceWriteGroup(ResourceSpans Resource, ScopeSpans Scope, InstanceResolution Binding);
 
-/// <summary>Persists one authorized resource and scope group; transport and trace quota remain separate responsibilities.</summary>
+/// <summary>Persists one authorized resource and scope group.</summary>
 internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbContext> contexts)
 {
     private const int MaximumGroupBytes = 4 * 1024 * 1024;
@@ -26,38 +25,31 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     // Six parameters per span plus four shared by the group, below SQL Server's 2,100-parameter limit.
     private const int SpansPerInsert = 256;
 
-    internal async Task<TraceIngestionStatus> WriteAsync(Guid authenticatedSourceId, ResourceSpans resource,
+    internal async Task<TraceIngestionStatus> WriteAsync(Guid approvedServiceId, ResourceSpans resource,
         ScopeSpans scope, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(scope);
-        if (authenticatedSourceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null || !ValidGroup(resource, scope))
+        if (approvedServiceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null || !ValidGroup(resource, scope))
             return TraceIngestionStatus.Invalid;
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), authenticatedSourceId,
+        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), approvedServiceId,
             identity.ServiceKey, identity.Environment, identity.InstanceId, token, identity.ServiceNamespace);
         if (binding.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             return binding.Status switch
             {
                 InstanceResolutionStatus.Unauthorized => TraceIngestionStatus.Unauthorized,
                 InstanceResolutionStatus.Retired => TraceIngestionStatus.RetiredInstance,
-                InstanceResolutionStatus.CapacityReached => TraceIngestionStatus.CapacityReached,
                 _ => TraceIngestionStatus.Busy
             };
         DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         TraceIngestionStatus timing = CheckTimes(scope, binding.Service!.ApprovedAt, received);
         if (timing != TraceIngestionStatus.Accepted) return timing;
-        TraceAdmission? charge = await TraceAdmission.PrepareAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-            [new(authenticatedSourceId, binding.Service.ServiceId, scope.Spans.Count)], token);
-        if (charge is null) return TraceIngestionStatus.BatchTooLarge;
         TraceWriteGroup[] groups = [new(resource, scope, binding)];
         TraceContext[] shared = await ResolveContextsAsync(db, groups, token);
         await StoreSpansAsync(db, groups, shared, received, token);
-        LogAdmissionResult admission = await charge.ChargeAsync(token);
-        if (admission.Status != LogAdmissionStatus.Accepted)
-            return admission.Status == LogAdmissionStatus.RateLimited ? TraceIngestionStatus.RateLimited : TraceIngestionStatus.Busy;
         await tx.CommitAsync(token);
         return TraceIngestionStatus.Accepted;
     }

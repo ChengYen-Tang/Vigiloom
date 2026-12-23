@@ -1,5 +1,5 @@
 @using Vigiloom.Contracts.Agent
-<details open>
+<details open data-live-detail="windows-logs">
     <summary>@T("Windows 記錄", "Windows 日志", "Windows Logs")</summary>
     @foreach ((string name, string title) in Standard)
     {
@@ -11,7 +11,7 @@
 </details>
 @if (other.Count != 0)
 {
-    <details open>
+    <details open data-live-detail="windows-applications">
         <summary>@T("應用程式及服務記錄", "应用程序和服务日志", "Applications and Services Logs")</summary>
         @foreach (IGrouping<string, ChannelItem> group in other)
         {
@@ -21,7 +21,7 @@
             }
             else
             {
-                <details open="@group.Any(x => x.Target == Selected || Selected is null)">
+                <details open="@group.Any(x => x.Target == Selected || Selected is null)" data-live-detail="windows-group-@group.Key">
                     <summary>@group.Key</summary>
                     @foreach (ChannelItem item in group) { @Item(item) }
                 </details>

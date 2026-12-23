@@ -7,6 +7,8 @@ namespace Vigiloom.Infrastructure.Work;
 /// <summary>Removes expired terminal service dispatch records owned by one service.</summary>
 public sealed class WorkHistoryRetention(string connectionString)
 {
+    private const string LegacyWorkType = "temporal.service-work";
+
     public async Task<string> DatabaseAsync(CancellationToken token)
     {
         await using SqlConnection connection = new(connectionString);
@@ -26,7 +28,7 @@ public sealed class WorkHistoryRetention(string connectionString)
             WHERE MessageType IN (@type, @eventType) AND ((State = 2 AND CompletedAt < @cutoff) OR
                 (State = 3 AND COALESCE(LastAttemptAt, CreatedAt) < @cutoff));
             """;
-        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = TemporalOutboxHandler.Type;
+        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = LegacyWorkType;
         command.Parameters.Add("@eventType", SqlDbType.NVarChar, 128).Value = EventOutboxHandler.Type;
         command.Parameters.Add("@cutoff", SqlDbType.DateTimeOffset).Value = cutoff;
         return (long)(await command.ExecuteScalarAsync(token))!;
@@ -46,7 +48,7 @@ public sealed class WorkHistoryRetention(string connectionString)
             )
             DELETE FROM expired;
             """;
-        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = TemporalOutboxHandler.Type;
+        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = LegacyWorkType;
         command.Parameters.Add("@eventType", SqlDbType.NVarChar, 128).Value = EventOutboxHandler.Type;
         command.Parameters.Add("@cutoff", SqlDbType.DateTimeOffset).Value = cutoff;
         command.Parameters.Add("@batch", SqlDbType.Int).Value = batchSize;

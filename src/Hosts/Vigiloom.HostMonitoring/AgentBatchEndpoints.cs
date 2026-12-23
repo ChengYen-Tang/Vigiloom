@@ -18,9 +18,10 @@ internal static class AgentBatchEndpoints
     {
         context.Response.Headers[AgentMetricBatchCodec.SupportedSchemaHeader] =
             context.RequestServices.GetService<IHostSecurityWorkWriter>() is null ? "1, 2, 3" : "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14";
-        Microsoft.Extensions.Primitives.StringValues encodings = context.Request.Headers.ContentEncoding;
-        bool gzip = encodings.Count == 1 && string.Equals(encodings[0], "gzip", StringComparison.OrdinalIgnoreCase);
-        if (!context.Request.HasJsonContentType() || encodings.Count != 0 && !gzip)
+        string[] encodings = context.Request.Headers.GetCommaSeparatedValues("Content-Encoding");
+        bool packed = encodings.Length > 0 && string.Equals(encodings[0], WindowsEventBatch.Coding, StringComparison.OrdinalIgnoreCase);
+        bool gzip = encodings.Length > 0 && string.Equals(encodings[^1], "gzip", StringComparison.OrdinalIgnoreCase);
+        if (!context.Request.HasJsonContentType() || encodings.Length != (packed ? 1 : 0) + (gzip ? 1 : 0))
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         using AgentRequestBody body = new();
         try
@@ -48,21 +49,25 @@ internal static class AgentBatchEndpoints
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
 
-        BatchReceiptResult result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.Payload, token);
-        if (result.Status == BatchReceiptStatus.Accepted)
+        ReadOnlyMemory<byte> payload = body.Payload;
+        if (packed)
+        {
+            byte[]? expanded = WindowsEventBatch.Unpack(payload.Span);
+            if (expanded is null) return Results.BadRequest();
+            payload = expanded;
+        }
+        BatchReceiptStatus result = await receiver.ReceiveAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, payload, token);
+        if (result == BatchReceiptStatus.Accepted)
             context.RequestServices.GetRequiredService<ChangeSignals>().Mark(ChangeArea.Host);
-        if (result.Status == BatchReceiptStatus.RateLimited && result.RetryAfter is { } retryAfter)
-            context.Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return result.Status switch
+        return result switch
         {
             BatchReceiptStatus.Accepted or BatchReceiptStatus.AlreadyAccepted => Results.NoContent(),
             BatchReceiptStatus.Unauthorized => Results.Unauthorized(),
             BatchReceiptStatus.Invalid => Results.BadRequest(),
             BatchReceiptStatus.Conflict => Results.Conflict(),
             BatchReceiptStatus.Expired => Results.StatusCode(StatusCodes.Status410Gone),
-            BatchReceiptStatus.RateLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-            BatchReceiptStatus.LogBatchTooLarge or BatchReceiptStatus.InventorySnapshotTooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
-            BatchReceiptStatus.CapacityExceeded or BatchReceiptStatus.ClockUncertain or BatchReceiptStatus.TimestampAhead => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            BatchReceiptStatus.InventorySnapshotTooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
+            BatchReceiptStatus.Unavailable or BatchReceiptStatus.ClockUncertain or BatchReceiptStatus.TimestampAhead => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
         };
     }

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using System.Globalization;
 using System.Net;
 using Microsoft.AspNetCore.Components;
@@ -9,6 +10,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Web.Workspace;
 using Vigiloom.Web.Client.Components;
+using Vigiloom.Web.Components.Applications;
 using Vigiloom.Web.Components.Devices;
 using Vigiloom.Web.Components.Layout;
 
@@ -18,19 +20,44 @@ namespace Vigiloom.Web.Tests;
 public sealed class SharedComponentsTests
 {
     [TestMethod]
+    [DataRow("en", "Dependencies", "Timeout")]
+    [DataRow("zh-TW", "依賴項目", "逾時")]
+    [DataRow("zh-Hans", "依赖项", "超时")]
+    public async Task DependencyDetailsShowInstanceResults(string culture, string label, string timeout)
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            DependencyCheck[] checks = [new(ServiceDependency.Database, true, 12, false), new(ServiceDependency.Garnet, false, 3000, true)];
+            string html = await RenderAsync<DependencyDetails>(new()
+            {
+                [nameof(DependencyDetails.Checks)] = checks,
+                [nameof(DependencyDetails.CheckedAt)] = DateTimeOffset.UnixEpoch
+            });
+            Assert.Contains($"{label} · 1/2", html);
+            Assert.Contains("SQL Server", html);
+            Assert.Contains("12 ms", html);
+            Assert.Contains("Garnet", html);
+            Assert.Contains(timeout, html);
+            Assert.Contains("3000 ms", html);
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    }
+
+    [TestMethod]
     public void FullApplicationPageKeepsInactiveServicesOutOfAttentionCounts()
     {
-        PublicHealthOverview healthy = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false);
+        PublicHealthOverview healthy = new(new(ServiceHealthState.Healthy, 1, 0), null, false);
         WorkspaceSection counts = WorkspaceOverviewReader.SummarizeApplications([
             healthy,
             healthy with { CollectionStopped = true },
-            healthy with { SourceRevoked = true },
-            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Disabled), null, false, false),
-            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false),
-            new(new(ServiceHealthState.Degraded, 2, 0), null, false, false),
-            new(new(ServiceHealthState.Unhealthy, 1, 0), null, false, false)
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Disabled), null, false),
+            new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false),
+            new(new(ServiceHealthState.Degraded, 2, 0), null, false),
+            new(new(ServiceHealthState.Unhealthy, 1, 0), null, false)
         ]);
-        Assert.AreEqual(7, counts.Total);
+        Assert.AreEqual(6, counts.Total);
         Assert.AreEqual(1, counts.Healthy);
         Assert.AreEqual(2, counts.Affected);
         Assert.AreEqual(3, counts.Attention);
@@ -38,7 +65,7 @@ public sealed class SharedComponentsTests
 
     [TestMethod]
     [DataRow("en", "No data")]
-    [DataRow("zh-Hant", "無資料")]
+    [DataRow("zh-TW", "無資料")]
     [DataRow("zh-Hans", "无数据")]
     public void PingLabelUsesSelectedCulture(string culture, string expected)
     {
@@ -66,7 +93,7 @@ public sealed class SharedComponentsTests
 
     [TestMethod]
     [DataRow("en", "View data as a table", "No data")]
-    [DataRow("zh-Hant", "以表格查看資料", "無資料")]
+    [DataRow("zh-TW", "以表格查看資料", "無資料")]
     [DataRow("zh-Hans", "以表格查看数据", "无数据")]
     public async Task TimeSeriesShowsBothDirectionsAndPreservesMissingSamples(string culture, string tableLabel, string missingLabel)
     {

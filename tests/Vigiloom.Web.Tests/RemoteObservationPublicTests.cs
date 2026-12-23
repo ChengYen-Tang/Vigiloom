@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Publishing;
@@ -28,7 +29,7 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         {
             object body = request.RequestUri!.AbsolutePath switch
             {
-                "/internal/v1/public-observation/versions" => new[] { new PublicObservationVersions(id, [1], sourceVersion) },
+                "/internal/v1/public-observation/versions" => new[] { new PublicObservationVersions(id, sourceVersion) },
                 "/internal/v1/public-observation/statuses" => Status(),
                 "/internal/v1/public-observation/time" => now,
                 _ when request.RequestUri.AbsolutePath.EndsWith("/history", StringComparison.Ordinal) => History(),
@@ -40,7 +41,7 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         {
             if (revokeOnStatus) visible = false;
             return new Dictionary<Guid, PublicHealthOverview>
-            { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false, false) };
+            { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false) };
         }
         object History()
         {

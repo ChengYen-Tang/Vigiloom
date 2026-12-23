@@ -10,9 +10,51 @@
 @if (loading) { <LoadingPanel /> return; }
 <section class="card host-performance">
     <div class="host-readings">
-        <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Percent="cpu?.Value" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
+        <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Percent="cpu?.Value" Tone="@CpuTone" Detail="@(sampleTime is null ? SampleAt(cpu?.OccurredAt) : null)" />
         <StatCard Title="@T("記憶體使用", "内存使用", "Memory used")" Value="@ConsoleText.Number(memory, "GiB")" Percent="MemoryPercent" Detail="@MemoryDetail" />
-        <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Percent="disk" Detail="@DiskDetail" />
+        <div class="host-disks">
+            @if (volumes.Length > 0)
+            {
+                <table aria-label="@DiskSpace">
+                    <thead>
+                        <tr>
+                            <th scope="col">@T("磁碟", "磁盘", "Volume")</th>
+                            <th scope="col">@UsedLabel</th>
+                            <th scope="col">@Available</th>
+                            <th scope="col">@T("總容量", "总容量", "Capacity")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ((HostMetricValue total, double? available) in volumes)
+                        {
+                            bool smallVolume = total.Value < GiB;
+                            <tr @key="total.Dimension">
+                                <th scope="row">@(total.Dimension ?? "—")</th>
+                                <td>
+                                    <div class="disk-usage">
+                                        <small>@UsedLabel</small>
+                                        @if (available is double free)
+                                        {
+                                            double percent = 100 * (total.Value - free) / total.Value;
+                                            <meter min="0" max="100" value="@percent.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="@total.Dimension"></meter>
+                                            <span>@($"{percent:0.0} %")</span>
+                                        }
+                                        else { <span>—</span> }
+                                    </div>
+                                </td>
+                                <td><small>@Available</small><strong>@DiskSize(available, smallVolume)</strong></td>
+                                <td>@DiskSize(total.Value, smallVolume)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (sampleTime is null) { <small>@SampleAt(volumes[0].Total.OccurredAt)</small> }
+            }
+            else if (metricError is null)
+            {
+                <small>@T("此時段沒有磁碟資料", "此时段没有磁盘数据", "No volume data in this range")</small>
+            }
+        </div>
     </div>
     <div class="heading">
         <h2>@Cpu</h2>
@@ -44,6 +86,10 @@
     }
     <div class="heading heartbeat-reading">
         <small>
+            @if (sampleTime is not null)
+            {
+                <span>@T("採樣時間", "采样时间", "Sampled") @sampleTime</span>
+            }
             @if (Connection?.State == AgentConnectionState.Offline)
             {
                 <strong class="warn">@T("Agent 心跳中斷", "Agent 心跳中断", "Agent heartbeat lost")</strong>
@@ -70,10 +116,20 @@
     private double? memory;
     private double? capacity;
     private double? MemoryPercent => capacity > 0 ? 100 * memory / capacity : null;
-    private double? disk;
-    private string? volume;
+    private (HostMetricValue Total, double? Available)[] volumes = [];
+    private static string DiskSpace => T("磁碟空間", "磁盘空间", "Disk space");
+    private static string UsedLabel => T("使用率", "使用率", "Used");
+    private static string Available => T("剩餘空間", "剩余空间", "Available");
+    private const double GiB = 1_073_741_824;
+    private static string DiskSize(double? bytes, bool smallVolume) => bytes switch
+    {
+        null => "—",
+        > 0 and < 1_048_576 => "< 1 MiB",
+        _ when smallVolume || bytes is > 0 and < GiB => $"{bytes / 1_048_576:0.0} MiB",
+        _ => $"{bytes / GiB:0.0} GiB"
+    };
+    private string? sampleTime;
     private DateTimeOffset? memoryAt;
-    private DateTimeOffset? diskAt;
     private int minutes = 30;
     private HostMetricThresholdState? cpuThreshold;
     private string CpuTone => cpuThreshold == HostMetricThresholdState.Exceeded ? "warn" : "";
@@ -81,19 +137,19 @@
     private static string MetricsUnavailable => T("暫時無法讀取主機效能", "暂时无法读取主机性能", "Host performance is temporarily unavailable");
     private bool trendIncomplete;
     private string? MemoryDetail => capacity is not double total ? null
-        : $"{ConsoleText.Number(MemoryPercent, "%")} · {T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")} · {SampleAt(memoryAt)}";
-    private string? DiskDetail => diskAt is null ? null : $"{volume} · {SampleAt(diskAt)}";
+        : $"{ConsoleText.Number(MemoryPercent, "%")} · {T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")}"
+            + (sampleTime is null ? $" · {SampleAt(memoryAt)}" : "");
     private TimeSeriesPoint[] points = [];
     private static string Cpu => T("CPU 使用率", "CPU 使用率", "CPU usage");
 
     private bool loading = true;
     protected override async Task OnParametersSetAsync()
     {
-        memory = capacity = disk = null;
-        memoryAt = diskAt = null;
+        memory = capacity = null;
+        memoryAt = null;
+        volumes = [];
         metricError = null;
         trendIncomplete = false;
-        volume = null;
         DateTimeOffset until = Clock.GetUtcNow();
         minutes = int.TryParse(HttpContext.Request.Query["minutes"], out int requested) && Intervals.Contains(requested) ? requested : 30;
         DateTimeOffset from = until.AddMinutes(-minutes);
@@ -123,6 +179,9 @@
             points = cpuSamples.Where(item => item.AgentId == current.AgentId && item.Source == current.Source && item.Dimension == current.Dimension)
                 .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
         ReadUsage(byKind);
+        string? cpuTime = SampleAt(cpu?.OccurredAt);
+        sampleTime = cpuTime == SampleAt(memoryAt) && volumes.Length > 0 && cpuTime == SampleAt(volumes[0].Total.OccurredAt)
+            ? cpuTime : null;
         loading = false;
     }
 
@@ -161,20 +220,20 @@
 
     private void ReadUsage(ILookup<AgentMetricKind, HostMetricValue> byKind)
     {
-        (HostMetricValue Total, double Used)[] ram = Usage(byKind[AgentMetricKind.MemoryTotalBytes], byKind[AgentMetricKind.MemoryAvailableBytes]);
-        if (ram.FirstOrDefault() is { Total: { } total, Used: double used })
+        if (PairCapacity(byKind[AgentMetricKind.MemoryTotalBytes], byKind[AgentMetricKind.MemoryAvailableBytes])
+            .FirstOrDefault(item => item.Available.HasValue) is { Total: { } total, Available: double free })
         {
-            capacity = total.Value / 1_073_741_824;
-            memory = used / 1_073_741_824;
+            capacity = total.Value / GiB;
+            memory = (total.Value - free) / GiB;
             memoryAt = total.OccurredAt;
         }
-        (HostMetricValue Total, double Used)[] volumes = Usage(byKind[AgentMetricKind.VolumeTotalBytes], byKind[AgentMetricKind.VolumeAvailableBytes]);
-        if (volumes.OrderByDescending(item => item.Used / item.Total.Value).FirstOrDefault() is { Total: { } volumeSample, Used: double usedVolume })
-        {
-            disk = 100 * usedVolume / volumeSample.Value;
-            volume = volumeSample.Dimension;
-            diskAt = volumeSample.OccurredAt;
-        }
+        IEnumerable<HostMetricValue> totals = byKind[AgentMetricKind.VolumeTotalBytes];
+        if (totals.MaxBy(item => item.OccurredAt) is not { } latest) return;
+        // Only compare disks from the same collection. Older mounts may no longer exist.
+        bool InLatestSample(HostMetricValue item) => item.AgentId == latest.AgentId && item.OccurredAt == latest.OccurredAt;
+        volumes = PairCapacity(totals.Where(InLatestSample), byKind[AgentMetricKind.VolumeAvailableBytes].Where(InLatestSample))
+            .DistinctBy(item => item.Total.Dimension)
+            .OrderBy(item => item.Total.Dimension, StringComparer.Ordinal).ToArray();
     }
 
     private static string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null : $"{ConsoleText.Time(timestamp)} UTC";
@@ -185,15 +244,16 @@
     private string DeviceLink(string suffix, string? tab = null) => InventoryContext.Read(HttpContext.Request.Query).Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab }));
 
-    private static (HostMetricValue Total, double Used)[] Usage(IEnumerable<HostMetricValue> totals, IEnumerable<HostMetricValue> available)
+    private static IEnumerable<(HostMetricValue Total, double? Available)> PairCapacity(IEnumerable<HostMetricValue> totals, IEnumerable<HostMetricValue> available)
     {
         ILookup<(Guid Agent, string? Dimension, DateTimeOffset Time), HostMetricValue> indexed = available
             .ToLookup(item => (item.AgentId, item.Dimension, item.OccurredAt));
-        return totals.Where(item => item.Value > 0)
-            .Select(item => (Total: item, Available: indexed[(item.AgentId, item.Dimension, item.OccurredAt)].FirstOrDefault()))
-            .Where(pair => pair.Available is not null && pair.Available.Value <= pair.Total.Value)
-            .DistinctBy(pair => (pair.Total.AgentId, pair.Total.Dimension))
-            .Select(pair => (pair.Total, pair.Total.Value - pair.Available!.Value)).ToArray();
+        foreach (HostMetricValue total in totals)
+        {
+            if (total.Value <= 0) continue;
+            double? free = indexed[(total.AgentId, total.Dimension, total.OccurredAt)].FirstOrDefault()?.Value;
+            yield return (total, free >= 0 && free <= total.Value ? free : null);
+        }
     }
 
 }

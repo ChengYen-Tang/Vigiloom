@@ -4,13 +4,12 @@ using Vigiloom.Observability.Application.Telemetry.Stability;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Trace.V1;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
-/// <summary>Commits all accepted trace groups in one transaction and admits quota once.</summary>
+/// <summary>Commits all accepted trace groups in one transaction.</summary>
 internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContext> contexts, ICandidateObserver candidates, ITraceTimelineSink? timeline = null, DiagnosticBuffer? diagnostics = null)
 {
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
@@ -18,10 +17,10 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
     private const int MaximumSpans = 10_000;
     private sealed record Group(ResourceSpans Resource, ScopeSpans Scope, ResourceIdentity Identity);
 
-    internal async Task<ExportResult> WriteAsync(Guid authenticatedSourceId, ExportTraceServiceRequest request, CancellationToken token, byte[]? version = null)
+    internal async Task<ExportResult> WriteAsync(bool isSelf, ExportTraceServiceRequest request, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (authenticatedSourceId.Version != 7 || request.CalculateSize() > MaximumRequestBytes ||
+        if (request.CalculateSize() > MaximumRequestBytes ||
             request.ResourceSpans.Sum(x => (long)x.ScopeSpans.Count) > MaximumGroups ||
             request.ResourceSpans.Sum(x => x.ScopeSpans.Sum(y => (long)y.Spans.Count)) > MaximumSpans) return new(ExportStatus.Invalid, 0);
         long rejected = 0;
@@ -38,26 +37,18 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        foreach (ServiceKey? key in keys)
-        {
-            CandidateObservation observation = version is null
-                ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
-                : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
-            if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
-                return new(ExportStatus.Retry, 0, TimeSpan.FromMinutes(1));
-            if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        }
+        if (isSelf &&
+            await BatchAuthorization.ObserveAsync(candidates, keys, token) is { } failure)
+            return failure;
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
         System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
-        if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, isSelf, keys, token, diagnostics?.Options);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
         DateTimeOffset received = authorization.ReceivedAt;
-        List<TraceSource> quota = new();
         bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
@@ -71,17 +62,13 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (TraceIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != TraceIngestionStatus.Accepted)
             { rejected += group.Scope.Spans.Count; continue; }
             InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
-            if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
+            if (instance.Status == InstanceResolutionStatus.Busy) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
             accepted.Add((group, instance));
-            quota.Add(new(authenticatedSourceId, binding.ServiceId, group.Scope.Spans.Count));
         }
-        if (quota.Count > 0)
+        if (accepted.Count > 0)
         {
-            TraceAdmission? charge = await TraceAdmission.PrepareAsync(connection, transaction, quota, token);
-            if (charge is null) return new(ExportStatus.BatchTooLarge, 0);
-
             HashSet<(Guid ServiceId, ByteString TraceId)> retained = [];
             if (diagnostics is not null)
                 foreach ((Group group, InstanceResolution instance) in accepted)
@@ -121,8 +108,6 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                 foreach (((Guid serviceId, Guid? instanceId), List<Span> spans) in timelineSpans)
                     if (spans.Count > 0) await timeline.RecordAsync(serviceId, instanceId, spans, connection, transaction, token);
             await TraceIngestion.StoreSpansAsync(db, stored, traceContexts, received, token);
-            LogAdmissionResult admission = await charge.ChargeAsync(token);
-            if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
             await tx.CommitAsync(token);
         }
         if (diagnostics is not null && buffered.Count > 0)

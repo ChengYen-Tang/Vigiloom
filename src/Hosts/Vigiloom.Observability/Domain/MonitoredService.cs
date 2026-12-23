@@ -14,8 +14,9 @@ public sealed class MonitoredService
     {
         ArgumentNullException.ThrowIfNull(candidate);
         Id = Guid.CreateVersion7();
+        MetricSeriesScope = Id;
         CandidateId = candidate.Id;
-        SourceId = candidate.SourceId;
+        IsSelf = candidate.IsSelf;
         ServiceKey = candidate.ServiceKey;
         ServiceNamespace = candidate.ServiceNamespace;
         Environment = candidate.Environment;
@@ -24,17 +25,31 @@ public sealed class MonitoredService
     }
 
     /// <summary>Creates an observation record for an identity approved by the resource service.</summary>
-    public static MonitoredService FromResource(Guid id, Guid sourceId, string serviceKey, string environment, string displayName,
+    public static MonitoredService FromResource(Guid id, bool isSelf, string serviceKey, string environment, string displayName,
         DateTimeOffset approvedAt, string? serviceNamespace = null)
     {
         if (id.Version != 7) throw new ArgumentException("A version 7 service ID is required.", nameof(id));
-        ServiceCandidate candidate = new(sourceId, serviceKey, environment, displayName, approvedAt, serviceNamespace);
-        return new MonitoredService(candidate, approvedAt) { Id = id, CandidateId = null };
+        ServiceCandidate candidate = new(isSelf, serviceKey, environment, displayName, approvedAt, serviceNamespace);
+        return new MonitoredService(candidate, approvedAt) { Id = id, MetricSeriesScope = id, CandidateId = null };
     }
 
     public Guid Id { get; private set; }
     public long RowId { get; private set; }
-    public Guid SourceId { get; private set; }
+    // Preserves the hash prefix of existing metric series across upgrades.
+    public Guid MetricSeriesScope { get; private set; }
+    public Guid? ReportKeyId { get; private set; }
+    public byte[]? ReportVerifier { get; private set; }
+
+    internal void SetReportKey(Guid id, byte[] verifier, DateTimeOffset now)
+    {
+        if (IsSelf || RevokedAt is not null || ArchivedAt is not null)
+            throw new InvalidOperationException("Reporting keys require an active external service.");
+        ReportKeyId = id;
+        ReportVerifier = verifier;
+        UpdatedAt = now.ToUniversalTime();
+    }
+
+    public bool IsSelf { get; private set; }
     public Guid? CandidateId { get; private set; }
     public string ServiceKey { get; private set; } = "";
     public string ServiceNamespace { get; private set; } = "";

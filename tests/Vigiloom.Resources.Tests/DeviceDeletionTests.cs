@@ -56,7 +56,7 @@ public sealed class DeviceDeletionTests(TestContext context)
             await links.SaveChangesAsync(token);
             string version = Convert.ToBase64String(device.Version);
             DeviceDeletion Deletion(OutboxWriter writer) => new(contexts, new ResourceWork(new EventOutbox(writer)), TimeProvider.System);
-            DeviceDeletion deletion = Deletion(new OutboxWriter([new TestTemporalOutboxHandler()]));
+            DeviceDeletion deletion = Deletion(new OutboxWriter([new TestEventOutboxHandler()]));
             Assert.AreEqual(DeviceResultStatus.Conflict, await deletion.DeleteAsync(device.Id, Convert.ToBase64String(new byte[8]), actor, token));
             await Assert.ThrowsAsync<ArgumentException>(() => Deletion(new OutboxWriter([])).DeleteAsync(device.Id, version, actor, token));
             Assert.IsTrue(await db.Agents.AnyAsync(x => x.Id == agent.Id, token));

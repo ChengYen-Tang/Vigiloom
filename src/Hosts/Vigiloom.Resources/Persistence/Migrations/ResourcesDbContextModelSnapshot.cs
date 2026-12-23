@@ -17,7 +17,7 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220071222_RemoveDevicePublicationTemplates";
+    public override string LastMigrationId => "20261221155033_ApplicationReporting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -250,6 +250,9 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("FirstSeen")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("IsSelf")
+                    .HasColumnType("bit");
+
                 b.Property<DateTimeOffset>("LastSeen")
                     .HasColumnType("datetimeoffset");
 
@@ -279,9 +282,6 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("varbinary(256)")
                     .HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", true);
 
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("uniqueidentifier");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -296,8 +296,7 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
 
                 SqlServerIndexBuilderExtensions.IsClustered(index);
 
-                b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
-                    .IsUnique();
+                b.HasIndex("IsSelf", "ServiceNamespaceBytes", "ServiceKey", "Environment");
 
                 b.ToTable("ApplicationCandidates", "resources");
             });
@@ -331,6 +330,9 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                     .UseCollation("Latin1_General_100_BIN2");
 
                 b.Property<bool>("IsPublic")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("IsSelf")
                     .HasColumnType("bit");
 
                 b.Property<string>("PublicPolicyVersion")
@@ -369,9 +371,6 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("varbinary(256)")
                     .HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", true);
 
-                b.Property<Guid>("SourceId")
-                    .HasColumnType("uniqueidentifier");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -396,8 +395,7 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("IsPublic", "DisplayName", "RowId");
 
-                b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
-                    .IsUnique();
+                b.HasIndex("IsSelf", "ServiceNamespaceBytes", "ServiceKey", "Environment");
 
                 b.ToTable("ApplicationServices", "resources", t =>
                     {

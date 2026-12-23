@@ -3,7 +3,6 @@ extern alias ObservabilityHost;
 extern alias SecurityHost;
 extern alias NetworkHost;
 
-using Vigiloom.Operations.LogAdmission;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Net.Http.Json;
@@ -17,8 +16,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
@@ -58,7 +55,6 @@ public sealed class OperationsMigrationTests(TestContext context)
             sourceServices.AddModuleSqlServer<SecurityAnalysisDbContext>(source.ConnectionString, "security");
             sourceServices.AddModuleSqlServer<NetworkDbContext>(source.ConnectionString, "network");
             sourceServices.AddModuleSqlServer<OperationsDbContext>(source.ConnectionString, "operations");
-            sourceServices.AddModuleSqlServer<LogAdmissionDbContext>(source.ConnectionString, "logquota");
             sourceServices.AddModuleSqlServer<SchedulingDbContext>(source.ConnectionString, "scheduling");
             using ServiceProvider sourceProvider = sourceServices.BuildServiceProvider();
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>(), token);
@@ -67,23 +63,31 @@ public sealed class OperationsMigrationTests(TestContext context)
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<NetworkDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
             await MigrateAsync(sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
             ServiceCollection targetServices = new();
             targetServices.AddModuleSqlServer<OperationsDbContext>(target.ConnectionString, "operations");
-            targetServices.AddModuleSqlServer<LogAdmissionDbContext>(target.ConnectionString, "logquota");
             targetServices.AddModuleSqlServer<CentralLogsDbContext>(target.ConnectionString, "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
             targetServices.AddModuleSqlServer<SchedulingDbContext>(target.ConnectionString, "scheduling");
             using ServiceProvider targetProvider = targetServices.BuildServiceProvider();
-            await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>(), token);
-            await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>(), token);
+            await using (OperationsDbContext targetDb = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
+            {
+                await targetDb.Database.MigrateAsync("20261220023939_IndexHostLogOwnership", token);
+                await targetDb.Database.ExecuteSqlRawAsync("CREATE SCHEMA logquota", token);
+                await targetDb.Database.ExecuteSqlRawAsync("""
+                    CREATE TABLE logquota.Buckets (Id int);
+                    CREATE TABLE logquota.Policies (Id int);
+                    CREATE TABLE logquota.TraceBuckets (Id int);
+                    CREATE TABLE logquota.TracePolicies (Id int);
+                    CREATE TABLE logquota.__EFMigrationsHistory (Id int);
+                    """, token);
+                await targetDb.Database.MigrateAsync(token);
+                Assert.AreEqual(0, await targetDb.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.schemas WHERE name = N'logquota'").SingleAsync(token));
+            }
             await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
             await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            LogQuotaAdministration sourceQuota = new(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            Assert.IsNotNull(await sourceQuota.UpdateAsync(new LogQuotaValues(7, 14, 120, 240), "", Guid.CreateVersion7(),
-                (_, _, _, _) => Task.CompletedTask, token));
             Notification notification = new() { MessageId = Guid.CreateVersion7(), Source = "test", Title = "Alert", Detail = "details", OccurredAt = now };
             EphemeralDataProtectionProvider protection = new();
             LineGroup group = new() { ExternalId = "group", Approved = true, LastSeenAt = now };
@@ -126,9 +130,10 @@ public sealed class OperationsMigrationTests(TestContext context)
             Guid sigmaWork = Guid.CreateVersion7(); Guid iocWork = Guid.CreateVersion7(); Guid finishedWork = Guid.CreateVersion7();
             Guid eventMessage = Guid.CreateVersion7();
             string workPayload = JsonSerializer.Serialize(new HostLogDispatch(agentId, device.Id, 0, [eventMessage]));
+            string legacyPayload = JsonSerializer.Serialize(new { Work = new ServiceWork(HostLogDispatch.MessageType, workPayload, sigmaWork.ToString("D")) });
             await using (SchedulingDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token))
             {
-                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, N'temporal.service-work', {legacyPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
                 await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET LeaseId = {Guid.CreateVersion7()}, LeaseUntil = {now.AddMinutes(1)} WHERE MessageId = {iocWork}", token);
             }
             Guid scopeId = Guid.CreateVersion7();
@@ -170,13 +175,12 @@ public sealed class OperationsMigrationTests(TestContext context)
                 await db.Database.ExecuteSqlAsync($"INSERT INTO agent.AgentAudits (DeviceId,AgentId,ActorId,Action,OccurredAt,PreviousPackageId) VALUES ({device.Id},{agentId},{null},'AgentEnrolled',{now.AddSeconds(-2)},{null}), ({device.Id},{agentId},{legacyActor},'VersionAssignmentCancelled',{now.AddSeconds(-1)},{oldPackage})", token);
                 await db.Database.ExecuteSqlAsync($"INSERT INTO agent.YaraScans (Id,DeviceId,CompletedAt,FilePath,Outcome) VALUES ({Guid.CreateVersion7()},{device.Id},{now},'C:/sample',1)", token);
             }
-            ServiceSource telemetrySource = new("source", new byte[32], now);
-            MonitoredService application = new(new ServiceCandidate(telemetrySource.Id, "orders", "production", "Orders", now), now);
+            MonitoredService application = new(new ServiceCandidate(false, "orders", "production", "Orders", now), now);
             OldContext logContext = new() { ServiceId = application.Id, ResourcePayload = [1], ScopePayload = [2], ResourceSchemaUrl = "resource", ScopeSchemaUrl = "scope" };
             ObservabilityHost::Vigiloom.Observability.Domain.Health.HealthTarget healthTarget = new(application.Id, null, "https://example.com/health", 30, 5, 1, 1, now);
             await using (ServiceObservabilityDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
             {
-                db.Sources.Add(telemetrySource); db.Services.Add(application);
+                db.Services.Add(application);
                 db.LogRecords.Add(new OldRecord { ServiceId = application.Id, Context = logContext, OccurredAt = now, ReceivedAt = now, RecordPayload = [3] });
                 ObservabilityHost::Vigiloom.Observability.Domain.Telemetry.TraceContext traceContext = new()
                     { ServiceId = application.Id, ResourcePayload = [1], ScopePayload = [2], ResourceSchemaUrl = "resource", ScopeSchemaUrl = "scope" };
@@ -186,7 +190,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 db.HealthTargets.Add(healthTarget);
                 db.HealthSchedules.Add(new ObservabilityHost::Vigiloom.Observability.Domain.Health.HealthSchedule(healthTarget.Id, true, now));
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, SourceVersion, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
             }
             Guid auditActor = Guid.CreateVersion7(); Guid auditGroup = Guid.CreateVersion7();
             PingAlert pingAlert = new() { DeviceId = device.Id, Target = "server.example", OpenedAt = now.AddMinutes(-1), RecoveredAt = now };
@@ -236,8 +240,6 @@ public sealed class OperationsMigrationTests(TestContext context)
             Assert.AreEqual(application.Id, copied.ServiceId);
             Assert.AreSequenceEqual(new byte[] { 3 }, copied.RecordPayload);
             Assert.AreSequenceEqual(new byte[] { 1 }, copied.Context.ResourcePayload);
-            LogQuotaAdministration targetQuota = new(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
-            Assert.AreEqual(120, (await targetQuota.GetAsync(token)).Values.GlobalRate);
             await using (OperationsDbContext db = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
             {
                 Assert.IsTrue(await db.Set<Notification>().AnyAsync(x => x.Id == notification.Id && x.Title == "Alert", token));
@@ -288,13 +290,13 @@ public sealed class OperationsMigrationTests(TestContext context)
                 Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {delivery.Id} AND MessageType = 'line.push.v1'").SingleAsync(token));
                 Assert.AreEqual(3, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
                 string migrated = await db.Database.SqlQuery<string>($"SELECT Payload AS [Value] FROM scheduling.Outbox WHERE MessageId = {sigmaWork}").SingleAsync(token);
-                TemporalWorkRequest? request = JsonSerializer.Deserialize<TemporalWorkRequest>(migrated);
-                Assert.AreEqual("vigiloom.security.logs", request!.TaskQueue);
-                Assert.AreEqual(HostLogDispatch.MessageType, request.Work.Kind);
-                Assert.AreEqual(workPayload, request.Work.Payload);
-                Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {iocWork} AND MessageType = {TemporalOutboxHandler.Type} AND State = 0 AND LeaseId IS NULL").SingleAsync(token));
+                Vigiloom.Infrastructure.Messaging.ServiceEvent? request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(migrated);
+                Assert.AreEqual(sigmaWork, request!.Id);
+                Assert.AreEqual(HostLogDispatch.MessageType, request.Kind);
+                Assert.AreEqual(workPayload, request.Payload);
+                Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {iocWork} AND MessageType = {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type} AND State = 0 AND LeaseId IS NULL").SingleAsync(token));
                 Assert.AreEqual(0, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {finishedWork}").SingleAsync(token));
-                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {TemporalOutboxHandler.Type}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type}", token);
             }
             FakePush push = new();
             using HttpClient http = new(push);
@@ -303,7 +305,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:Operations"] = target.ConnectionString,
-                    ["Temporal:Address"] = "127.0.0.1:1"
+
                 }));
                 web.ConfigureTestServices(services =>
                 {

@@ -69,6 +69,26 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         ArraySegment<TimelineRow> page = new(rows, 0, Math.Min(50, rows.Length));
         long[] ids = page.Where(x => x.Entry.Source == "service-log" && x.LocalLogRowId is not null).Select(x => x.LocalLogRowId!.Value).ToArray();
         EventTimelineEntry[] items = page.Select(x => x.Entry).ToArray();
+        long[] hostIds = page.Where(x => x.Entry.Source == "host-log" && x.Entry.Link.Length == 0 && x.LocalLogRowId.HasValue)
+            .Select(x => x.LocalLogRowId!.Value).ToArray();
+        if (hostIds.Length > 0)
+        {
+            await using CentralLogsDbContext logDb = await logs.CreateDbContextAsync(token);
+            Dictionary<long, HostDetails> details = await logDb.HostLogs.AsNoTracking().Where(x => hostIds.Contains(x.RowId))
+                .Select(x => new HostDetails(x.RowId, x.AgentId, x.MessageId, x.Summary))
+                .ToDictionaryAsync(x => x.RowId, token);
+            for (int i = 0; i < page.Count; i++)
+            {
+                EventTimelineEntry entry = items[i];
+                if (entry.Source != "host-log" || entry.Link.Length != 0 || page[i].LocalLogRowId is not long id ||
+                    !details.TryGetValue(id, out HostDetails? log)) continue;
+                items[i] = entry with
+                {
+                    Evidence = entry.Evidence.Length == 0 ? log.Summary ?? "" : entry.Evidence,
+                    Link = $"/devices/{entry.ResourceId:D}/host-logs/{log.AgentId:D}/{log.MessageId:D}"
+                };
+            }
+        }
         if (ids.Length > 0)
         {
             await using CentralLogsDbContext logDb = await logs.CreateDbContextAsync(token);
@@ -87,4 +107,6 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         }
         return new(items, query.Page, more && query.Page < 20, more && query.Page == 20);
     }
+
+    private sealed record HostDetails(long RowId, Guid AgentId, Guid MessageId, string? Summary);
 }

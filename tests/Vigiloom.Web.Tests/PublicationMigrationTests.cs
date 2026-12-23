@@ -26,20 +26,20 @@ public sealed class PublicationMigrationTests(TestContext context)
         DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
         DateTimeOffset oldTime = DateTimeOffset.UtcNow.AddDays(-1);
-        ServiceSource source = new("source", new byte[32], oldTime);
-        Guid publicId = Guid.CreateVersion7();
+        Guid legacyId = Guid.CreateVersion7();
+            Guid publicId = Guid.CreateVersion7();
         Guid privateId = Guid.CreateVersion7();
         await using ServiceObservabilityDbContext db = new(options);
         await db.GetService<IMigrator>().MigrateAsync("20261113160900_ServicePublication", token);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO [service].[Sources] ([Id], [Name], [Verifier], [CreatedAt], [UpdatedAt])
-            VALUES ({source.Id}, {"source"}, {new byte[32]}, {oldTime}, {oldTime})
+            VALUES ({legacyId}, {"source"}, {new byte[32]}, {oldTime}, {oldTime})
             """, token);
         foreach ((Guid id, string name, bool isPublic) in new[] { (publicId, "public", true), (privateId, "private", false) })
         {
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [service].[Services] ([Id], [SourceId], [ServiceKey], [ServiceNamespace], [Environment], [DisplayName], [ApprovedAt], [CreatedAt], [UpdatedAt], [IsPublic], [PublicDisplayName], [PublicPolicyVersion])
-                VALUES ({id}, {source.Id}, {name}, {""}, {"production"}, {name}, {oldTime}, {oldTime}, {oldTime}, {isPublic}, {"old alias"}, {PublicationPolicy.BaselineVersion})
+                VALUES ({id}, {legacyId}, {name}, {""}, {"production"}, {name}, {oldTime}, {oldTime}, {oldTime}, {isPublic}, {"old alias"}, {PublicationPolicy.BaselineVersion})
                 """, token);
         }
         SqlException oldGuard = await Assert.ThrowsAsync<SqlException>(() =>
@@ -93,11 +93,10 @@ public sealed class PublicationMigrationTests(TestContext context)
         await using (ServiceObservabilityDbContext services = new(serviceOptions))
         {
             await services.Database.MigrateAsync(token);
-            ServiceSource source = new("source", new byte[32], now);
-            ServiceCandidate candidate = new(source.Id, "key", "environment", "Service", now);
+            ServiceCandidate candidate = new(false, "key", "environment", "Service", now);
             MonitoredService service = new(candidate, now);
             service.SetPublication(true, PublicationPolicy.BaselineVersion, now);
-            services.Sources.Add(source); services.Candidates.Add(candidate); services.Services.Add(service);
+            services.Candidates.Add(candidate); services.Services.Add(service);
             await services.SaveChangesAsync(token);
             SqlException failure = await Assert.ThrowsAsync<SqlException>(() => services.GetService<IMigrator>().MigrateAsync("20261110212007_MetricRollupHistogramModes", token));
             Assert.AreEqual(51006, failure.Number);

@@ -35,13 +35,12 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             service.Archive(now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
                 Microsoft.Data.SqlClient.SqlException error = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.GetService<IMigrator>().MigrateAsync("20261114003446_ServicePublicationPeriod", token));
                 Assert.AreEqual(51000, error.Number);
                 Assert.Contains("Cannot roll back service archive", error.Message);
@@ -60,11 +59,10 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
             }
             Factory factory = new(options);
             ManagedServiceSummary? current = await new ServiceInstanceAdministration(factory, new OperationAuditWriter()).GetServiceAsync(service.Id, token);
@@ -78,7 +76,7 @@ public sealed class InstanceManagementTests(TestContext context)
             try
             {
                 await barrier.Locked.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
-                receive = ServiceReceptionAuthorization.LockAsync(receiver.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", cancel.Token);
+                receive = ServiceReceptionAuthorization.LockAsync(receiver.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", cancel.Token);
                 Assert.AreNotSame(receive, await Task.WhenAny(receive, Task.Delay(200, token)));
                 barrier.Release.TrySetResult();
                 Assert.AreEqual(ServiceCollectionStatus.Updated, await archive.WaitAsync(TimeSpan.FromSeconds(10), token));
@@ -101,12 +99,11 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow.AddMinutes(-1);
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             service.SetPublication(true, Vigiloom.Contracts.Publishing.PublicationPolicy.BaselineVersion, now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service);
+                db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
             Factory factory = new(options);
@@ -139,7 +136,7 @@ public sealed class InstanceManagementTests(TestContext context)
                 MonitoredService stored = await db.Services.SingleAsync(x => x.Id == service.Id, token);
                 Assert.IsFalse(stored.IsPublic);
                 Assert.IsNull(stored.PublicSince);
-                Assert.IsNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", token));
+                Assert.IsNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", token));
             }
             Assert.AreEqual(ServiceCollectionStatus.Updated, await admin.SetArchivedAsync(service.Id, archived.Version, false, actor, token));
             ManagedServiceSummary? restored = await list.GetServiceAsync(service.Id, token);
@@ -166,14 +163,13 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
             Guid service = Guid.CreateVersion7();
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104014140_ServiceCollectionVersion", token);
                 // Seed the historical schema explicitly; the current EF model has newer columns.
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service},{source.Id},{"api"},{"prod"},{"API"},{now},{now},{now},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({service},{"legacy"},{new byte[32]},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service},{service},{"api"},{"prod"},{"API"},{now},{now},{now},{false})", token);
                 await db.Database.MigrateAsync(token);
             }
             await using (ServiceObservabilityDbContext db = new(options))
@@ -202,9 +198,8 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow.AddMinutes(-1);
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
-            MonitoredService other = new(new ServiceCandidate(source.Id, "billing", "prod", "Billing", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
+            MonitoredService other = new(new ServiceCandidate(false, "billing", "prod", "Billing", now), now);
             HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 30, 5, 3, 2, now);
             target.SetEnabled(true, now);
             HealthSchedule schedule = new(target.Id, true, now);
@@ -212,7 +207,7 @@ public sealed class InstanceManagementTests(TestContext context)
             schedule.SetEvaluation(1, evidence, 1, 2, evidence, evidence);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.AddRange(service, other);
+                db.Services.AddRange(service, other);
                 db.HealthTargets.Add(target); db.HealthSchedules.Add(schedule);
                 db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 1, 1, evidence));
                 await db.SaveChangesAsync(token);
@@ -241,26 +236,19 @@ public sealed class InstanceManagementTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
             await using (IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
             {
-                Assert.IsNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", token));
-                Assert.IsNotNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "billing", "prod", token));
+                Assert.IsNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", token));
+                Assert.IsNotNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), other.Id, "billing", "prod", token));
             }
             ManagedServiceSummary? stopped = (await list.ListServicesAsync(1, token)).Single(x => x.Id == service.Id);
             Assert.AreEqual(ServiceCollectionStatus.Updated, await admin.SetStoppedAsync(service.Id, stopped.Version, false, actor, token));
             await using (ServiceObservabilityDbContext db = new(options))
             await using (IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
             {
-                ServiceReceptionBinding? binding = await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", token);
+                ServiceReceptionBinding? binding = await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", token);
                 Assert.IsNotNull(binding); Assert.IsGreaterThan(now, binding.ApprovedAt);
             }
             ManagedServiceSummary active = (await list.ListServicesAsync(1, token)).Single(x => x.Id == service.Id);
             Assert.AreEqual(ServiceCollectionStatus.Updated, await admin.SetStoppedAsync(service.Id, active.Version, true, actor, token));
-            await using (ServiceObservabilityDbContext db = new(options))
-            {
-                ServiceSource storedSource = await db.Sources.SingleAsync(x => x.Id == source.Id, token);
-                storedSource.Revoke(DateTimeOffset.UtcNow); await db.SaveChangesAsync(token);
-            }
-            stopped = (await list.ListServicesAsync(1, token)).Single(x => x.Id == service.Id);
-            Assert.AreEqual(ServiceCollectionStatus.SourceUnavailable, await admin.SetStoppedAsync(service.Id, stopped.Version, false, actor, token));
             OperationAuditQueryService audit = new(new OperationsFactory(operations));
             Assert.HasCount(3, (await audit.QueryServiceCollectionsAsync(new(now.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1)), token)).Items);
         }, context.CancellationToken);
@@ -273,16 +261,21 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             Guid id = Guid.CreateVersion7();
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104010918_ServiceInstances", token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{source.Id},{"orders"},{"prod"},{"Orders"},{now},{now},{now},{false})", token);
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{source.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({service.Id},{"legacy"},{new byte[32]},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.Id},{"orders"},{"prod"},{"Orders"},{now},{now},{now},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{service.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA logquota", token);
+                await db.Database.ExecuteSqlRawAsync("CREATE TABLE logquota.TraceBuckets (Id int)", token);
                 await db.Database.MigrateAsync(token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("""
+                    SELECT COUNT(*) AS [Value] FROM sys.tables
+                    WHERE schema_id = SCHEMA_ID(N'logquota') OR object_id = OBJECT_ID(N'service.InstancePolicies')
+                    """).SingleAsync(token));
             }
             await using ServiceObservabilityDbContext verify = new(options);
             ServiceInstance existing = await verify.Instances.AsNoTracking().SingleAsync(token);
@@ -301,14 +294,13 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             Guid instanceId;
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+                db.Services.Add(service); await db.SaveChangesAsync(token);
                 await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-                InstanceResolution? resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", "node", token);
+                InstanceResolution? resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", "node", token);
                 instanceId = resolved.InstanceId!.Value;
                 await tx.CommitAsync(token);
                 HealthTarget target = new(service.Id, instanceId, "http://127.0.0.1/health", 30, 5, 3, 2, now);
@@ -325,7 +317,7 @@ public sealed class InstanceManagementTests(TestContext context)
             using CancellationTokenSource concurrency = CancellationTokenSource.CreateLinkedTokenSource(token);
             await using ServiceObservabilityDbContext receiving = new(options);
             await using IDbContextTransaction receiveTx = await receiving.Database.BeginTransactionAsync(token);
-            Assert.IsNotNull(await ServiceReceptionAuthorization.LockAsync(receiving.Database.GetDbConnection(), receiveTx.GetDbTransaction(), source.Id, "orders", "prod", token));
+            Assert.IsNotNull(await ServiceReceptionAuthorization.LockAsync(receiving.Database.GetDbConnection(), receiveTx.GetDbTransaction(), service.Id, "orders", "prod", token));
             Task<InstanceChangeStatus> retirement = admin.SetRetiredAsync(instanceId, item.Version, true, actor, concurrency.Token);
             Task? reception = null;
             Task? revoke = null;
@@ -334,16 +326,17 @@ public sealed class InstanceManagementTests(TestContext context)
             try
             {
                 await barrier.Locked.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
-                Task<InstanceResolution> resolveTask = ServiceInstanceResolver.ResolveAsync(receiving.Database.GetDbConnection(), receiveTx.GetDbTransaction(), source.Id, "orders", "prod", "node", concurrency.Token);
+                Task<InstanceResolution> resolveTask = ServiceInstanceResolver.ResolveAsync(receiving.Database.GetDbConnection(), receiveTx.GetDbTransaction(), service.Id, "orders", "prod", "node", concurrency.Token);
                 reception = resolveTask;
-                Task<bool> revokeTask = new SourceAdministration(factory, new OperationAuditWriter()).RevokeAsync(source.Id, actor, concurrency.Token);
+                Task<ServiceCollectionStatus> revokeTask = new ServiceCollectionAdministration(factory, new OperationAuditWriter())
+                    .SetStoppedAsync(service.Id, Convert.ToBase64String(service.Version), true, actor, concurrency.Token);
                 revoke = revokeTask;
                 barrier.Release.TrySetResult();
                 Assert.AreEqual(InstanceChangeStatus.Updated, await retirement.WaitAsync(TimeSpan.FromSeconds(10), token));
                 _ = await resolveTask.WaitAsync(TimeSpan.FromSeconds(10), token);
                 await receiveTx.CommitAsync(token);
                 committed = true;
-                Assert.IsTrue(await revokeTask.WaitAsync(TimeSpan.FromSeconds(10), token));
+                Assert.AreEqual(ServiceCollectionStatus.Updated, await revokeTask.WaitAsync(TimeSpan.FromSeconds(10), token));
             }
             catch (Exception ex) { failure = ex; throw; }
             finally
@@ -366,7 +359,7 @@ public sealed class InstanceManagementTests(TestContext context)
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Management_PolicyAndRetirementAreVersionedAndAuditedAtomically() =>
+    public Task Management_RetirementIsVersionedAndAuditedAtomically() =>
         Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -374,31 +367,20 @@ public sealed class InstanceManagementTests(TestContext context)
             DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source);
+
                 db.Services.Add(service);
                 await db.SaveChangesAsync(token);
             }
             Factory factory = new(options);
             Guid actor = Guid.CreateVersion7();
-            InstancePolicyAdministration failingPolicy = new(factory, TimeProvider.System, new FailAudit());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => failingPolicy.UpdateAsync(new(2, 5, ""), actor, token));
-            InstancePolicyAdministration policies = new(factory, TimeProvider.System, new OperationAuditWriter());
-            InstancePolicySnapshot initial = await policies.GetAsync(token);
-            Assert.AreEqual(1000, initial.PerService);
-            InstancePolicySnapshot? saved = await policies.UpdateAsync(new(2, 5, initial.Version), actor, token);
-            Assert.IsNotNull(saved);
-            Assert.IsNull(await policies.UpdateAsync(new(3, 6, initial.Version), actor, token));
-            Assert.AreEqual(2, (await policies.GetAsync(token)).PerService);
-
             Guid instanceId;
             await using (ServiceObservabilityDbContext db = new(options))
             await using (IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
             {
-                InstanceResolution? resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", "node", token);
+                InstanceResolution? resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", "node", token);
                 Assert.AreEqual(InstanceResolutionStatus.Resolved, resolved.Status);
                 instanceId = resolved.InstanceId!.Value;
                 await tx.CommitAsync(token);
@@ -416,12 +398,11 @@ public sealed class InstanceManagementTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
             await using (IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
             {
-                InstanceResolution resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), source.Id, "orders", "prod", "node", token);
+                InstanceResolution resolved = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), service.Id, "orders", "prod", "node", token);
                 Assert.AreEqual(instanceId, resolved.InstanceId);
             }
             OperationAuditQueryService audit = new(new OperationsFactory(operations));
             OperationAuditQuery query = new(now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
-            Assert.HasCount(1, (await audit.QueryInstancePoliciesAsync(query, token)).Items);
             Assert.HasCount(2, (await audit.QueryServiceInstancesAsync(query, token)).Items);
         }, context.CancellationToken);
 
@@ -432,17 +413,16 @@ public sealed class InstanceManagementTests(TestContext context)
         {
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
             await using ServiceObservabilityDbContext db = new(options);
-            db.Sources.Add(source);
+
             db.Services.Add(service);
             await db.SaveChangesAsync(token);
             async Task<Guid> RegisterAsync(string name)
             {
                 await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
                 InstanceResolution? result = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                    source.Id, "orders", "prod", name, token);
+                    service.Id, "orders", "prod", name, token);
                 await tx.CommitAsync(token);
                 return result.InstanceId!.Value;
             }
@@ -521,10 +501,9 @@ public sealed class InstanceManagementTests(TestContext context)
             Factory factory = new(options);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300 - 1200);
-            ServiceSource source = new("test", new byte[32], start);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", start), start);
             await using ServiceObservabilityDbContext db = new(options);
-            db.Sources.Add(source);
+
             db.Services.Add(service);
             await db.SaveChangesAsync(token);
             MetricIngestion ingest = new(factory);
@@ -560,7 +539,7 @@ public sealed class InstanceManagementTests(TestContext context)
                     resource.Resource.Attributes.Add(new KeyValue { Key = key, Value = new AnyValue { StringValue = value } });
                 NumberDataPoint point = new() { TimeUnixNano = (ulong)start.AddSeconds(seconds).ToUnixTimeMilliseconds() * 1_000_000, AsInt = seconds };
                 Metric metric = new() { Name = "load", Gauge = new Gauge { DataPoints = { point } } };
-                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token));
             }
             LogContext Context() => new() { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
             LogRecord Log(Guid id, LogContext metadata) => new() { ServiceId = service.Id, InstanceId = id, Context = metadata, ReceivedAt = now, OccurredAt = now, RecordPayload = [] };

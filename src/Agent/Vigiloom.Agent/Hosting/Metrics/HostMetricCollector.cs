@@ -50,6 +50,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         List<AgentMetricPoint>? points = new();
         List<string>? unavailable = new();
         Dictionary<string, string>? failureSources = new(StringComparer.Ordinal);
+        // A successful first counter read establishes a baseline, but cannot produce a rate.
+        bool cpuBaseline = false;
         if (OperatingSystem.IsLinux())
         {
             token.ThrowIfCancellationRequested();
@@ -61,6 +63,7 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
                 if (cpus is null) { previousCpu = null; unavailable.Add("cpu"); }
                 else
                 {
+                    cpuBaseline = previousCpu is null;
                     if (previousCpu is not null)
                     {
                         TimeSpan elapsed = clock.GetElapsedTime(previousCpuTimestamp, timestamp);
@@ -122,7 +125,7 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
                 }
                 else
                 {
-                    if (disks.Truncated || previousDisks is null) unavailable.Add("disk_io");
+                    if (disks.Truncated) unavailable.Add("disk_io");
                     if (previousDisks is not null)
                     {
                         TimeSpan elapsed = clock.GetElapsedTime(previousDiskTimestamp, timestamp);
@@ -175,6 +178,7 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             try
             {
                 WindowsCpuTicks? cpu = WindowsCpuReader.Read();
+                cpuBaseline = cpu is not null && previousWindowsCpu is null;
                 DateTimeOffset now = clock.GetUtcNow();
                 long timestamp = clock.GetTimestamp();
                 if (!points.Any(x => x.Kind == AgentMetricKind.CpuTotalPercent) && cpu is { } current && previousWindowsCpu is { } old &&
@@ -224,14 +228,14 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         }
         else { unavailable.Add("cpu"); unavailable.Add("memory"); failureSources["cpu"] = failureSources["memory"] = AgentMetricUnavailableSource.Unsupported; }
 
-        if (!points.Any(x => x.Kind == AgentMetricKind.CpuTotalPercent) && !unavailable.Contains("cpu")) unavailable.Add("cpu");
+        if (!cpuBaseline && !points.Any(x => x.Kind == AgentMetricKind.CpuTotalPercent) && !unavailable.Contains("cpu")) unavailable.Add("cpu");
 
         token.ThrowIfCancellationRequested();
         try
         {
             NetworkSample snapshot = network.Sample(maximumInterval);
             DateTimeOffset now = clock.GetUtcNow();
-            if (snapshot.Truncated || snapshot.UnavailableInterfaces > 0) unavailable.Add("network");
+            if (snapshot.Incomplete) unavailable.Add("network");
             foreach (NetworkRate? item in snapshot.Interfaces)
             {
                 if (string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 256 || item.Id.Any(char.IsControl))
@@ -250,8 +254,6 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             network.Reset();
             MarkFailure(unavailable, failureSources, "network", ex);
         }
-        if (!points.Any(x => x.Kind is AgentMetricKind.NetworkReceivedBytesPerSecond or AgentMetricKind.NetworkSentBytesPerSecond) &&
-            !unavailable.Contains("network")) unavailable.Add("network");
         token.ThrowIfCancellationRequested();
         try
         {

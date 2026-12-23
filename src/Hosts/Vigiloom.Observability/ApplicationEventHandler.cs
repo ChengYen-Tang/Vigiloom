@@ -9,18 +9,24 @@ using System.Net.Http.Json;
 using Vigiloom.Contracts.Services;
 using System.Security.Cryptography;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Observability;
 
 /// <summary>Applies resource-service changes to the transitional observation database.</summary>
 public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabilityDbContext> contexts,
-    IHttpClientFactory clients, ApplicationStateProjection projection) : IServiceWorkHandler
+    IHttpClientFactory clients, ApplicationStateProjection projection, EventOutbox events) : IServiceWorkHandler
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
-        HttpClient resources = clients.CreateClient("resources");
+        using HttpClient resources = clients.CreateClient("resources");
         switch (work.Kind)
         {
+            case nameof(ApplicationDeleted):
+                ApplicationDeleted deleted = JsonSerializer.Deserialize<ApplicationDeleted>(work.Payload)
+                    ?? throw new InvalidOperationException("Missing application deletion.");
+                await ApplicationDeletion.ApplyAsync(contexts, events, deleted.ServiceId, cancellationToken);
+                break;
             case nameof(ApplicationApproved):
                 await Handle(JsonSerializer.Deserialize<ApplicationApproved>(work.Payload) ?? throw new InvalidOperationException("Missing application work."), contexts, resources, projection, cancellationToken);
                 break;
@@ -44,14 +50,13 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
-            .SingleOrDefaultAsync(token);
-        if (source is null) throw new InvalidOperationException("Application source is not yet available.");
         MonitoredService? existing = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
             .SingleOrDefaultAsync(token);
         if (existing is null)
         {
-            MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.SourceId, message.ServiceKey,
+            // An approval may arrive after a permanent deletion. Check ownership under the same local lock.
+            if (await LoadAsync(resources, message.ServiceId, token) is null) return;
+            MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.IsSelf, message.ServiceKey,
                 message.Environment, message.DisplayName, message.ApprovedAt, message.ServiceNamespace);
             // A delayed approval must not reopen collection before current resource state is checked.
             service.Revoke(message.ApprovedAt);

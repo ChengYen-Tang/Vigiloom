@@ -55,9 +55,9 @@ public sealed class InternalApiTests
             Group group = new("Applications", now);
             Group self = new("Self", now);
             Device hostDevice = new("QA host", "qa.test", true, now);
-            ApplicationService selfService = new(source, "self", "prod", "Self", "", now);
+            ApplicationService selfService = new(true, "self", "prod", "Self", "", now);
             ApplicationService[] services = Enumerable.Range(0, 301).Select(index =>
-                new ApplicationService(source, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
+                new ApplicationService(false, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
             await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
@@ -321,13 +321,7 @@ public sealed class InternalApiTests
     [TestMethod]
     public async Task ReturnsEnabledTargetsAndCurrentAgentEligibility()
     {
-        string? temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
-        if (string.IsNullOrWhiteSpace(temporal)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL for the Temporal integration test.");
         string suffix = Guid.CreateVersion7().ToString("N");
-        string networkQueue = "vigiloom-test-network-" + suffix;
-        string agentQueue = "vigiloom-test-agent-" + suffix;
-        string auditQueue = "vigiloom-test-audit-" + suffix;
-        string observabilityQueue = "vigiloom-test-observation-" + suffix;
         string packagePath = Path.Combine(AppContext.BaseDirectory, "vigiloom-resource-flow-" + suffix);
         byte[] packageBytes = Encoding.UTF8.GetBytes("agent package");
         string archiveHash = Convert.ToHexStringLower(SHA256.HashData(packageBytes));
@@ -341,11 +335,6 @@ public sealed class InternalApiTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
-                builder.UseSetting("Temporal:Address", temporal);
-                builder.UseSetting("Work:NetworkQueue", networkQueue);
-                builder.UseSetting("Work:AgentQueue", agentQueue);
-                builder.UseSetting("Work:AuditQueue", auditQueue);
-                builder.UseSetting("Work:ObservabilityQueue", observabilityQueue);
                 builder.UseSetting("Vigiloom:AgentPackages:CachePath", packagePath);
                 builder.ConfigureTestServices(services =>
                 {
@@ -359,8 +348,7 @@ public sealed class InternalApiTests
                     services.AddHttpClient(nameof(IdentityCookieValidator)).ConfigurePrimaryHttpMessageHandler(() => identityHandler);
                 });
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                    new Dictionary<string, string?> { ["ConnectionStrings:Resources"] = database.ConnectionString, ["Temporal:Address"] = temporal,
-                        ["Work:NetworkQueue"] = networkQueue, ["Work:AgentQueue"] = agentQueue }));
+                    new Dictionary<string, string?> { ["ConnectionStrings:Resources"] = database.ConnectionString }));
             });
             DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
@@ -424,6 +412,12 @@ public sealed class InternalApiTests
             string credential = AgentCredentials.Encode("vla", agentId, machineSecret);
             using HttpResponseMessage authenticated = await client.PostAsJsonAsync("/internal/v1/agents/authenticate", new AgentCredentialCommand(credential), token);
             Assert.AreEqual(agentId, (await authenticated.Content.ReadFromJsonAsync<RegisteredAgentIdentity>(cancellationToken: token))?.AgentId);
+            using HttpResponseMessage streamed = await client.PostAsJsonAsync("/internal/v1/agent-packages/download-progress",
+                new { Version = "1.2.3", RuntimeIdentifier = "win-x64" }, token);
+            streamed.EnsureSuccessStatusCode();
+            string progress = await streamed.Content.ReadAsStringAsync(token);
+            Assert.Contains("\"phase\":\"package\",\"percent\":100", progress);
+            Assert.Contains("\"phase\":\"packageOnly\"", progress);
             using HttpResponseMessage downloaded = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64" }, token);
             Assert.AreEqual(HttpStatusCode.NoContent, downloaded.StatusCode);
             using HttpResponseMessage compatible = await client.PostAsJsonAsync("/internal/v1/agent-packages/download", new { Version = "1.2.3", RuntimeIdentifier = "win-x64-compat" }, token);
@@ -533,6 +527,10 @@ public sealed class InternalApiTests
 
     private sealed class LegacyCpuHost : IHostAgentVersion
     {
+        public Task<FleetObservations> ReadFleetAsync(FleetLookup lookup, CancellationToken token) =>
+            Task.FromResult(new FleetObservations(lookup.Agents.Select(id =>
+                new FleetRuntime(id, "1.0.0", "win-x64", AgentCpuFeatures.Standard, DateTimeOffset.UtcNow, 30, 0)).ToArray(), []));
+
         public Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token) =>
             Task.FromResult<AgentVersionObservation?>(new("1.0.0", "win-x64-compat", DateTimeOffset.UtcNow, null)
                 { CpuFeatures = AgentCpuFeatures.Standard & ~AgentCpuFeatures.Popcnt });

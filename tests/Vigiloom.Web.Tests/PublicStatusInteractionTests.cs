@@ -1,7 +1,7 @@
+using Vigiloom.Infrastructure.Clients.Network;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Vigiloom.Contracts.Network;
-using Vigiloom.Web.Network;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -80,7 +80,7 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/?group={status.GroupId:D}").ToString());
             await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
             await Assertions.Expect(page.Locator(".split .overview-trend")).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator(".overview-resources")).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "群組監控對象" })).ToHaveCountAsync(0);
             await page.GetByRole(AriaRole.Link, new() { Name = "群組趨勢" }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/workspace/trends?group={status.GroupId:D}").ToString());
             await Assertions.Expect(page.Locator(".trend-summary")).ToBeVisibleAsync();

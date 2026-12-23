@@ -7,6 +7,10 @@ namespace Vigiloom.Operations.Persistence;
 public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> options) : DbContext(options)
 {
     public DbSet<HostLog> HostLogs => Set<HostLog>();
+    public DbSet<EventLayout> EventLayouts => Set<EventLayout>();
+
+    [DbFunction("ExpandWindowsEvent", "logs")]
+    public static string ExpandWindowsEvent(string pattern, string values) => throw new NotSupportedException();
     public DbSet<HostLogSecurityReference> HostLogSecurityReferences => Set<HostLogSecurityReference>();
     public DbSet<LogContext> LogContexts => Set<LogContext>();
     public DbSet<LogRecord> LogRecords => Set<LogRecord>();
@@ -14,6 +18,13 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("logs");
+        modelBuilder.Entity<EventLayout>(layout =>
+        {
+            layout.HasKey(x => x.RowId).IsClustered();
+            layout.Property(x => x.RowId).UseIdentityColumn();
+            layout.Property(x => x.Digest).HasColumnType("char(64)");
+            layout.HasIndex(x => x.Digest).IsUnique();
+        });
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLog> host = modelBuilder.Entity<HostLog>();
         host.ToTable("HostLogs", table => table.HasCheckConstraint("CK_CentralHostLogs_Gap", """
             ([GapReason] IS NULL AND [GapAffectedCount] IS NULL) OR
@@ -25,6 +36,15 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.Property(x => x.RowId).UseIdentityColumn();
         host.Property(x => x.SourceName).HasMaxLength(512).IsRequired();
         host.Property(x => x.Content).IsRequired();
+        // Bind Unicode parameters even when the database default code page is not UTF-8.
+        host.Property(x => x.EventValues).HasColumnType("varchar(max)").IsUnicode().UseCollation("Latin1_General_100_CI_AS_SC_UTF8");
+        host.HasOne(x => x.Layout).WithMany().HasForeignKey(x => x.LayoutId).OnDelete(DeleteBehavior.Restrict);
+        host.HasIndex(x => x.LayoutId).HasFilter("[LayoutId] IS NOT NULL");
+        host.ToTable(table => table.HasCheckConstraint("CK_HostLogs_Layout", """
+            ([LayoutId] IS NULL AND [EventValues] IS NULL) OR
+            ([EventValues] IS NOT NULL AND [GapReason] IS NULL AND DATALENGTH([Content]) = 0 AND
+            (([SourceKind] = 1 AND [LayoutId] IS NOT NULL) OR ([SourceKind] IN (2, 3) AND [LayoutId] IS NULL)))
+            """.Replace("\r\n", "\n", StringComparison.Ordinal)));
         host.Property(x => x.Provider).HasMaxLength(256);
         host.Property(x => x.Channel).HasMaxLength(512);
         host.Property(x => x.EventUser).HasMaxLength(256);

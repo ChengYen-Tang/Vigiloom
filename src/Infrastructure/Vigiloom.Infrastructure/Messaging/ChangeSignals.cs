@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Vigiloom.Infrastructure.Telemetry;
 
 namespace Vigiloom.Infrastructure.Messaging;
 
@@ -46,7 +48,7 @@ public static class ChangeSignalRegistration
                 ["", "service-discovery", "services" or "sources", ..] => ChangeArea.Resources,
                 ["", "admin", "publications", ..] => ChangeArea.Resources,
                 ["", "health-reports", ..] => ChangeArea.Application,
-                ["", "settings" or "admin" or "log-quota" or "trace-quota" or "accounts", ..] => ChangeArea.Settings,
+                ["", "settings" or "admin" or "accounts", ..] => ChangeArea.Settings,
                 _ => ChangeArea.None
             };
             if (area != ChangeArea.None) context.RequestServices.GetRequiredService<ChangeSignals>().Mark(area);
@@ -55,12 +57,16 @@ public static class ChangeSignalRegistration
     public static void AddChangeSignals(this IServiceCollection services, IConfiguration config, bool listen = false)
     {
         if (config.GetConnectionString("Garnet") is { Length: > 0 } address)
+        {
             services.TryAddSingleton<IConnectionMultiplexer>(_ =>
             {
                 ConfigurationOptions options = ConfigurationOptions.Parse(address);
                 options.AbortOnConnectFail = false;
                 return ConnectionMultiplexer.Connect(options);
             });
+            services.AddHealthChecks().AddCheck<DependencyReadiness.Cache>("garnet",
+                HealthStatus.Degraded, timeout: DependencyReadiness.Timeout);
+        }
         services.AddSingleton<ChangeSignals>();
         services.AddHostedService(provider => new Relay(provider.GetRequiredService<ChangeSignals>(),
             provider, listen, provider.GetRequiredService<ILogger<Relay>>()));

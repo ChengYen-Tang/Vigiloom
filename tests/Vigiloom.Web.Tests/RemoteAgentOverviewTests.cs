@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;

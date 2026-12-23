@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent.Inventory;
+using Vigiloom.Security.Domain.Inventory;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Inventory;
@@ -16,12 +17,17 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
 
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         // Read the process chunks first. PID alone cannot identify a process after PID reuse.
+        // An unreadable account or executable path does not invalidate the observed processes.
+        // Keep CurrentGeneration as the complete baseline for change detection.
         IQueryable<byte[]> payloads = from current in db.InventorySources.AsNoTracking()
-            join chunk in db.InventoryChunks.AsNoTracking() on
-                new { current.AgentId, current.Source, current.CurrentGeneration } equals
-                new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
             where current.DeviceId == deviceId && current.AgentId == agentId &&
                 (current.Source == source || source == InventorySource.HostListeners && current.Source == InventorySource.HostProcesses)
+            let generation = current.Source == InventorySource.HostProcesses &&
+                current.LastStatus == InventorySnapshotStatus.Partial && current.LastOutcome == InventoryOutcome.Partial
+                ? current.LastAttemptGeneration : current.CurrentGeneration
+            join chunk in db.InventoryChunks.AsNoTracking() on
+                new { current.AgentId, current.Source, generation } equals
+                new { chunk.AgentId, chunk.Source, generation = (long?)chunk.Generation }
             orderby current.Source == InventorySource.HostProcesses descending, chunk.ChunkIndex
             select chunk.Payload;
 
@@ -29,6 +35,7 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
         List<RuntimeRow> items = new(RuntimePage.PageSize);
         int total = 0, skip = (page - 1) * RuntimePage.PageSize;
         DateTimeOffset? observed = null;
+        bool partial = false;
         bool filtered = !string.IsNullOrEmpty(search) || state != null || protocol != null || port.HasValue;
         bool byPid = uint.TryParse(search, out uint pid);
         await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
@@ -46,6 +53,7 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
             }
 
             observed ??= chunk.ObservedAt;
+            partial = chunk.Outcome == InventoryOutcome.Partial;
             if (!filtered && total + chunk.Items.Count <= skip)
             {
                 total += chunk.Items.Count;
@@ -70,10 +78,10 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                 if (total++ < skip || items.Count == RuntimePage.PageSize) continue;
                 items.Add(new(name, processId, entry.ProcessStartedAt, entry.ServiceStatus, entry.StartupMode,
                     entry.Protocol, entry.Address, entry.Port));
-                if (!filtered && items.Count == RuntimePage.PageSize) return new(items, chunk.TotalItems, observed);
+                if (!filtered && items.Count == RuntimePage.PageSize) return new(items, chunk.TotalItems, observed) { IsPartial = partial };
             }
         }
-        return new(items, total, observed);
+        return new(items, total, observed) { IsPartial = partial };
     }
 
     private static string ServiceState(string? state) => state?.ToUpperInvariant() switch

@@ -29,7 +29,7 @@ public sealed class HealthSchedule
     public int StreakCount { get; private set; }
     public DateTimeOffset? StreakAt { get; private set; }
     public DateTimeOffset? LastEvaluatedAt { get; private set; }
-    public byte[]? SourceVersion { get; private set; }
+    public string? DependenciesJson { get; internal set; }
     public byte[]? ServiceVersion { get; private set; }
     public byte[]? InstanceVersion { get; private set; }
     public byte[]? TargetVersion { get; private set; }
@@ -44,14 +44,15 @@ public sealed class HealthSchedule
         Enabled = enabled;
         DueAt = now.ToUniversalTime();
         State = 0; EvidenceAt = null; Streak = 0; StreakCount = 0; StreakAt = null; LastEvaluatedAt = null;
-        SourceVersion = null; ServiceVersion = null; InstanceVersion = null; TargetVersion = null; NetworkVersion = null;
+        ServiceVersion = null; InstanceVersion = null; TargetVersion = null; NetworkVersion = null;
+        DependenciesJson = null;
     }
 
-    public void SetVersions(byte[] sourceVersion, byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[]? networkVersion)
+    public void SetVersions(byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[]? networkVersion)
     {
-        if (sourceVersion.Length != 8 || serviceVersion.Length != 8 || targetVersion.Length != 8 || (networkVersion is not null && networkVersion.Length != 8) ||
+        if (serviceVersion.Length != 8 || targetVersion.Length != 8 || (networkVersion is not null && networkVersion.Length != 8) ||
             (instanceVersion is not null && instanceVersion.Length != 8)) throw new ArgumentException("Invalid health authorization version.");
-        SourceVersion = sourceVersion; ServiceVersion = serviceVersion; InstanceVersion = instanceVersion;
+        ServiceVersion = serviceVersion; InstanceVersion = instanceVersion;
         TargetVersion = targetVersion; NetworkVersion = networkVersion;
     }
 

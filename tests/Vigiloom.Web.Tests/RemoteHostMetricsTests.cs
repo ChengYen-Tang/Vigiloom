@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Identity.Persistence;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
+using Vigiloom.Migrator;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
@@ -18,6 +18,18 @@ await RunAsync(args);
 
 static async Task RunAsync(string[] args)
 {
+    if (args is ["compact-host-logs" or "compact-host-timeline" or "restore-host-timeline"])
+    {
+        string connectionString = Environment.GetEnvironmentVariable("VIGILOOM_OPERATIONS_SQL_CONNECTION")
+            ?? throw new InvalidOperationException("Set VIGILOOM_OPERATIONS_SQL_CONNECTION.");
+        SqlTableDataMigration.ValidateTarget(connectionString);
+        PooledDbContextFactory<CentralLogsDbContext> logs = Factory<CentralLogsDbContext>(connectionString, "logs", "__EFMigrationsHistory_CentralLogs");
+        if (args[0] == "compact-host-logs")
+            await HostLogBackfill.CompactAsync(logs, CancellationToken.None);
+        else
+            await HostLogBackfill.ConvertTimelineAsync(logs, args[0] == "restore-host-timeline", CancellationToken.None);
+        return;
+    }
     if (args is ["fresh-install"])
     {
         foreach (string? initialService in new[] { "identity", "resources", "network", "host-observations", "observability", "operations", "security", "scheduling" })
@@ -73,7 +85,12 @@ switch (service)
         await RoleInitializer.InitializeAsync(identity, CancellationToken.None);
         break;
     case "resources":
-        await MigrateAsync<ResourcesDbContext>(target, "resources");
+        await using (ResourcesDbContext db = await Factory<ResourcesDbContext>(target, "resources", "__EFMigrationsHistory").CreateDbContextAsync())
+        {
+            await db.Database.OpenConnectionAsync();
+            await ApplicationOrigins.PrepareAsync((SqlConnection)db.Database.GetDbConnection());
+            await db.Database.MigrateAsync();
+        }
         await MigrateAsync<ResourceDeploymentLinksDbContext>(target, "resources", ResourceDeploymentLinksDbContext.MigrationHistory);
         if (source is not null) await ResourcesDataMigration.CopyAsync(source, target);
         break;
@@ -92,20 +109,20 @@ switch (service)
         else await HostMonitoringDataMigration.InitializeFreshAsync(host);
         break;
     case "observability":
+        await ApplicationOrigins.RequireResourcesFirstAsync(target);
         await MigrateAsync<ServiceObservabilityDbContext>(target, "service");
-        await MigrateAsync<LogAdmissionDbContext>(target, "logquota");
         if (source is not null) await ObservabilityDataMigration.CopyAsync(source, target);
         break;
     case "operations":
         await MigrateAsync<OperationsDbContext>(target, "operations");
-        await MigrateAsync<LogAdmissionDbContext>(target, "logquota");
         await MigrateAsync<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs");
-        if (source is not null) await OperationsDataMigration.CopyAsync(source, target, securityLogQueue: Environment.GetEnvironmentVariable("Work__SecurityLogQueue") ?? "vigiloom.security.logs");
+        if (source is not null) await OperationsDataMigration.CopyAsync(source, target);
         await HostLogBackfill.RunAsync(Factory<CentralLogsDbContext>(target, "logs", "__EFMigrationsHistory_CentralLogs"), CancellationToken.None);
         break;
     case "security":
         await MigrateAsync<SecurityAnalysisDbContext>(target, "security");
         if (source is not null) await SecurityDataMigration.CopyAsync(source, target, dedicated);
+        await MsrcArtifactBackfill.RunAsync(Factory<SecurityAnalysisDbContext>(target, "security"), CancellationToken.None);
         break;
     case "scheduling":
         SqlServerStorage? storage = new(target, SchedulingRegistration.StorageOptions(prepareSchema: true));

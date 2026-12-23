@@ -1,3 +1,5 @@
+@using Vigiloom.Infrastructure.Clients.Overview
+@using Vigiloom.Infrastructure.Clients.Applications
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Publishing
@@ -55,9 +57,10 @@
                 }
             </tbody>
         </table></div>
-        @if (Section.Items.Count < Section.Total || !CanReadPrivate)
+        @if (Kind is "devices" or "services" || Section.Items.Count < Section.Total)
         {
-            <a href="@QueryHelpers.AddQueryString(Kind == "services" ? "/services" : "/devices", "group", Group?.ToString("D") ?? "")">@T("查看完整清單", "查看完整清单", "Full inventory") ›</a>
+            string path = Kind == "services" ? "/services" : "/devices";
+            <a href="@(Group is Guid group ? QueryHelpers.AddQueryString(path, "group", group.ToString("D")) : path)">@T("查看完整清單", "查看完整清单", "Full inventory") ›</a>
         }
     }
 </WorkspaceDialog>

@@ -17,6 +17,25 @@ public sealed class WorkHistoryRetentionTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task UpgradeRequiresPendingLegacyDeliveriesToFinish() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using SchedulingDbContext db = new(options);
+            await db.Database.MigrateAsync("20261125180343_WorkReceipts", token);
+            Guid id = Guid.CreateVersion7();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts)
+                VALUES ({id}, N'temporal.service-work', N'pending', SYSUTCDATETIME(), SYSUTCDATETIME(), 0, 0)
+                """, token);
+            SqlException failure = await Assert.ThrowsExactlyAsync<SqlException>(() => db.Database.MigrateAsync(token));
+            Assert.AreEqual(51001, failure.Number);
+            Assert.AreEqual(1, await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET State = 2, CompletedAt = SYSUTCDATETIME() WHERE MessageId = {id} AND State = 0", token));
+            await db.Database.MigrateAsync(token);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task DispatcherClaimsDueAndExpiredWorkInAvailabilityOrder() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -147,7 +166,7 @@ public sealed class WorkHistoryRetentionTests
                     """;
                 foreach (string? name in new[] { "oldDone", "oldFailed", "pending", "leased", "newDone", "eventDone", "eventPending", "eventLeased", "eventNew", "line" })
                     setup.Parameters.AddWithValue("@" + name, Guid.CreateVersion7());
-                setup.Parameters.AddWithValue("@type", TemporalOutboxHandler.Type);
+                setup.Parameters.AddWithValue("@type", "temporal.service-work");
                 setup.Parameters.AddWithValue("@eventType", EventOutboxHandler.Type);
                 setup.Parameters.AddWithValue("@old", DateTimeOffset.UtcNow.AddDays(-10));
                 setup.Parameters.AddWithValue("@now", DateTimeOffset.UtcNow);

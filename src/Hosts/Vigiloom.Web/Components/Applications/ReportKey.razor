@@ -1,0 +1,112 @@
+@page "/services/{Id:guid}/report-key"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@attribute [ExcludeFromInteractiveRouting]
+@using Vigiloom.Web.Components.Management
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject ReportKeyManagement Keys
+@inject RemotePasswordLogin Login
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<SettingsDialog Title="@Title" CloseUrl="@Back">
+@if (unavailable)
+{
+    <p class="bad" role="alert">@Conflict</p>
+}
+else
+{
+    <h1 id="report-key">@Title</h1>
+    <section class="card settings-editor" aria-labelledby="report-key">
+        @if (secret is not null)
+        {
+            <label>@T("金鑰只顯示一次", "密钥只显示一次", "Key shown once")<textarea readonly rows="3">@secret</textarea></label>
+            <div class="actions">
+                <a class="button" href="@Back">@T("完成", "完成", "Done")</a>
+            </div>
+        }
+        else if (selected is { } application)
+        {
+            <strong>@application.Name</strong>
+            @if (error is not null) { <p class="bad" role="alert">@error</p> }
+            <form method="post" @formname="report-key" @onsubmit="RotateAsync" class="detail-stack">
+                <AntiforgeryToken />
+                <input type="hidden" name="version" value="@application.Version" />
+                <label>@T("管理員密碼", "管理员密码", "Administrator password")<input name="password" type="password" autocomplete="current-password" required maxlength="1024" /></label>
+                <div class="detail-note">
+                    @T("僅供主動健康回報及服務探索使用。產生後舊金鑰立即失效。", "仅供主动健康上报及服务发现使用。生成后旧密钥立即失效。", "For health reports and discovery only. Generating a key invalidates the previous key immediately.")
+                </div>
+                <div class="actions">
+                    <a class="button" href="@Back">@T("取消", "取消", "Cancel")</a>
+                    <button type="submit" class="button primary">@T("產生新金鑰", "生成新密钥", "Generate key")</button>
+                </div>
+            </form>
+        }
+        else { <p class="bad" role="alert">@Conflict</p> }
+    </section>
+}
+</SettingsDialog>
+
+@code {
+    private static string Title => T("主動回報金鑰", "主动上报密钥", "Reporting key");
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private ManagedServiceSummary? selected;
+    [Parameter] public Guid Id { get; set; }
+    private string? error;
+    private string? secret;
+    private bool unavailable;
+    [SupplyParameterFromQuery(Name = "back")] private string? ReturnPath { get; set; }
+    private string Back
+    {
+        get
+        {
+            string service = $"/services/{Id:D}";
+            if (ReturnPath is { } path && !path.Any(char.IsControl))
+            {
+                string page = path.Split('?', 2)[0];
+                if (page == "/services" || page == service || page == $"{service}/health" ||
+                    page == $"{service}/instances" || page == $"{service}/incident-evidence") return path;
+            }
+            return $"{service}/health?edit=true";
+        }
+    }
+    private static string Conflict => T("應用狀態已變更或無法產生金鑰。", "应用状态已变化或无法生成密钥。", "The application changed or cannot issue a reporting key.");
+
+    protected override async Task OnInitializedAsync()
+    {
+        HttpContext.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            selected = await Keys.GetAsync(Id, HttpContext.RequestAborted);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            unavailable = true;
+        }
+    }
+
+    private async Task RotateAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(token);
+        if (selected is not { } application || application.Version != form["version"].ToString())
+        {
+            error = Conflict;
+            return;
+        }
+        try
+        {
+            if (await Login.ConfirmAsync(HttpContext.User, form["password"].ToString(), token) is not Guid actor)
+            {
+                error = T("請確認管理員密碼。", "请确认管理员密码。", "Check your administrator password.");
+                return;
+            }
+            ReportKeyRotationResult result = await Keys.RotateAsync(application.Id, Convert.FromBase64String(application.Version), actor, token);
+            if (result.Status == ReportKeyRotationStatus.Rotated && !string.IsNullOrEmpty(result.Credential)) secret = result.Credential;
+            else error = Conflict;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+        {
+            error = T("無法確認輪替結果，請重新檢查應用。", "无法确认轮换结果，请重新检查应用。", "Could not confirm the rotation. Check the application again.");
+        }
+    }
+}

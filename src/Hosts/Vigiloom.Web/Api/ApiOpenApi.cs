@@ -115,12 +115,8 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                      path.StartsWith("/api/v1/service-instances", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-health/targets", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-health/networks", StringComparison.OrdinalIgnoreCase) ||
-                     path.Equals("/api/v1/service-reception", StringComparison.OrdinalIgnoreCase) ||
                      path.Equals("/api/v1/service-reception/collector-template", StringComparison.OrdinalIgnoreCase) ||
-                     path.Equals("/api/v1/service-reception/application-template", StringComparison.OrdinalIgnoreCase) ||
-                     path.StartsWith("/api/v1/service-reception/collector-observations/", StringComparison.OrdinalIgnoreCase) ||
-                     path.StartsWith("/api/v1/log-quota", StringComparison.OrdinalIgnoreCase) ||
-                     path.StartsWith("/api/v1/trace-quota", StringComparison.OrdinalIgnoreCase))
+                     path.Equals("/api/v1/service-reception/application-template", StringComparison.OrdinalIgnoreCase))
             {
                 OpenApiSecurityRequirement? requirement = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
                 if (!method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase)) requirement[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];

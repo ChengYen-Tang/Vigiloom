@@ -28,7 +28,7 @@ public sealed class ChartHarness : ComponentBase
 {
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
-        builder.AddMarkupContent(0, "<!DOCTYPE html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\"><base href=\"/\"></head><body>");
+        builder.AddMarkupContent(0, "<!DOCTYPE html><html lang=\"zh-TW\"><head><meta charset=\"utf-8\"><base href=\"/\"></head><body>");
         builder.OpenComponent<TimeSeriesChart>(1);
         builder.AddAttribute(2, nameof(TimeSeriesChart.Title), "延遲");
         builder.AddAttribute(3, nameof(TimeSeriesChart.Unit), "ms");

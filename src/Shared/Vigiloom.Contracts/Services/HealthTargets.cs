@@ -28,7 +28,10 @@ public enum HealthCheckObservationKind { Healthy = 1, Degraded = 2, Unhealthy = 
 /// <summary>A health status sent by an application to its configured push target.</summary>
 public sealed record PushHealthReport(Guid ReportId, DateTimeOffset ObservedAt, HealthCheckObservationKind State);
 /// <summary>The latest recorded probe, which is not by itself a current service-health verdict.</summary>
-public sealed record HealthCheckObservation(Guid TargetId, HealthCheckObservationKind Kind, DateTimeOffset ObservedAt, DateTimeOffset ReceivedAt);
+public sealed record HealthCheckObservation(Guid TargetId, HealthCheckObservationKind Kind, DateTimeOffset ObservedAt, DateTimeOffset ReceivedAt)
+{
+    public string? InstanceName { get; init; }
+}
 public sealed record HealthObservationPage(IReadOnlyList<HealthCheckObservation> Items, bool HasMore);
 
 /// <summary>Evaluated application health; unknown includes missing, expired or invalidated evidence.</summary>

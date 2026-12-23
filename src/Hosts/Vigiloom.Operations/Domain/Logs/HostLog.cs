@@ -30,6 +30,46 @@ public sealed class HostLog
     public DateTimeOffset? OccurredAt { get; private set; }
     public DateTimeOffset ReceivedAt { get; private set; }
     public string Content { get; private set; } = "";
+    public long? LayoutId { get; private set; }
+    public EventLayout? Layout { get; private set; }
+    public string? EventValues { get; private set; }
+
+    internal void Pack(EventLayout layout, string values)
+    {
+        Layout = layout;
+        EventValues = values;
+        Content = "";
+    }
+
+    // A serialized journal escapes control characters even inside binary field values.
+    internal const string Utf8Field = "{\"Encoding\":\"utf8\",\"Value\":\"";
+    internal const string BinaryField = "{\"Encoding\":\"base64\",\"Value\":\"";
+
+    internal void PackLinux()
+    {
+        if (GapReason.HasValue || Content.Length == 0) return;
+        string compact = Content;
+        if (SourceKind == AgentLogSourceKind.Journal)
+        {
+            if (compact.AsSpan().ContainsAny('\u001e', '\u001f')) return;
+            compact = compact.Replace(Utf8Field, "\u001f", StringComparison.Ordinal)
+                .Replace(BinaryField, "\u001e", StringComparison.Ordinal);
+        }
+        if (System.Text.Encoding.UTF8.GetByteCount(compact) >= Content.Length * 2) return;
+        EventValues = compact;
+        Content = "";
+    }
+
+    internal string OriginalContent => Restore(SourceKind, Content, Layout?.Pattern, EventValues);
+
+    internal static string Restore(AgentLogSourceKind kind, string content, string? pattern, string? values) =>
+        values is null ? content : kind switch
+        {
+            AgentLogSourceKind.Journal => values.Replace("\u001f", Utf8Field, StringComparison.Ordinal)
+                .Replace("\u001e", BinaryField, StringComparison.Ordinal),
+            AgentLogSourceKind.TextFile => values,
+            _ => WindowsEventLayout.Expand(pattern ?? throw new InvalidDataException("Missing log layout."), values)
+        };
     public string? Provider { get; private set; }
     public long? EventId { get; private set; }
     public string? Level { get; private set; }
@@ -45,7 +85,7 @@ public sealed class HostLog
 
     internal void Describe()
     {
-        LogDescription description = LogDescription.Read(SourceKind, Content, Provider, EventId);
+        LogDescription description = LogDescription.Read(SourceKind, OriginalContent, Provider, EventId);
         Channel = description.Channel;
         EventUser = description.User;
         EventProcess = description.Process;
@@ -55,7 +95,7 @@ public sealed class HostLog
     public bool Matches(AgentLogBatch batch, AgentLogRecord item) => SourceId == batch.SourceId &&
         SourceKind == batch.SourceKind && string.Equals(SourceName, batch.SourceName, StringComparison.Ordinal) &&
         ParserVersion == batch.ParserVersion && OccurredAt == item.OccurredAt &&
-        string.Equals(Content, item.Content, StringComparison.Ordinal) && string.Equals(Provider, item.Provider, StringComparison.Ordinal) &&
+        string.Equals(OriginalContent, item.Content, StringComparison.Ordinal) && string.Equals(Provider, item.Provider, StringComparison.Ordinal) &&
         EventId == item.EventId && string.Equals(Level, item.Level, StringComparison.Ordinal) &&
         string.Equals(User, item.User, StringComparison.Ordinal) && string.Equals(Process, item.Process, StringComparison.Ordinal) &&
         GapReason == item.Gap?.Reason && GapAffectedCount == item.Gap?.AffectedCount;

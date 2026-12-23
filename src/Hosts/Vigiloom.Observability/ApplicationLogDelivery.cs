@@ -7,11 +7,11 @@ namespace Vigiloom.Observability;
 
 internal sealed class ApplicationLogDelivery(HttpClient client) : IApplicationLogDelivery
 {
+    public Task<LogReceipt> SendSourcesAsync(ApplicationLogBatch[] batches, CancellationToken token) =>
+        SubmitAsync("internal/v1/application-logs/sources", batches, token);
+
     public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token) =>
         SubmitAsync("internal/v1/application-logs/grouped", batch, token);
-
-    public Task<LogReceipt> ReserveAsync(ApplicationLogReservation request, CancellationToken token) =>
-        SubmitAsync("internal/v1/application-logs/reservations", request, token);
 
     private async Task<LogReceipt> SubmitAsync<T>(string route, T request, CancellationToken token)
     {

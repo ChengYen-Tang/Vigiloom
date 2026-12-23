@@ -2,6 +2,7 @@ extern alias GatewayHost;
 extern alias IdentityHost;
 extern alias ResourcesHost;
 extern alias HostMonitoring;
+using Vigiloom.Infrastructure.Clients.Network;
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -39,7 +40,6 @@ using ResourcesHost::Vigiloom.Resources.AgentPackages;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Authentication;
-using Vigiloom.Web.Network;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -130,7 +130,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 builder.UseSetting("ConnectionStrings:HostMonitoring", hostDb.ConnectionString);
                 builder.UseSetting("Services:Resources:Url", resourcesAddress);
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.UseSetting("Temporal:Enabled", "false");
+                builder.UseSetting("RabbitMQ:Enabled", "false");
             });
             host.UseKestrel(0);
             host.StartServer();

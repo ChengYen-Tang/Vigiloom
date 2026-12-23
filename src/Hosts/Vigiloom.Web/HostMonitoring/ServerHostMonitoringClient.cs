@@ -1,3 +1,8 @@
+using Vigiloom.Infrastructure.Clients.Activity;
+using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Security;
+using Vigiloom.Infrastructure.Clients.Packages;
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using Vigiloom.Web.AgentVersions;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Security.Claims;
@@ -13,7 +18,7 @@ namespace Vigiloom.Web.HostMonitoring;
 
 internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
     IDeviceInventoryAgent ownership, InventoryAccess inventory, IHostMetricHistory metrics, IHostMetricThresholds thresholds, IHostLogHistory logs,
-    IntegrityAccess integrity, DetectionAccess detections, Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess retention, EventTimelineAudit audit) : IHostMonitoringClient, IHostPerformanceReader
+    IntegrityAccess integrity, DetectionAccess detections, TelemetryRetentionAccess retention, EventTimelineAudit audit) : IHostMonitoringClient, IHostPerformanceReader
 {
     public async Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token)
     {

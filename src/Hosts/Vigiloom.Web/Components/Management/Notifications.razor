@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Overview
 @page "/notifications"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using Vigiloom.Contracts.Notifications
@@ -42,7 +43,7 @@
                         <td data-label="@TargetLabel"><strong>@Target(item)</strong></td>
                         <td data-label="@EventLabel"><span class="status-mark @Tone(item.Title)">@item.Title</span></td>
                         <td>
-                            <details>
+                            <details data-live-detail="notification-@item.Id">
                                 <summary>@DetailsLabel</summary>
                                 <small>@T("來源", "来源", "Source") · @item.Source</small>
                                 <p class="log-text">@item.Detail</p>

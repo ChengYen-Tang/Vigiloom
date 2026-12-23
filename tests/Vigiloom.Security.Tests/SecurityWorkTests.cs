@@ -272,12 +272,6 @@ public sealed class SecurityWorkTests(TestContext context)
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class NoopHandler : IOutboxHandler
-    {
-        public string MessageType => TemporalOutboxHandler.Type;
-        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
-    }
-
     [TestMethod]
     public Task SecurityOwnedYaraWorkIsScopedToAgentAndCanBeCancelled() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

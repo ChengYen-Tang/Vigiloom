@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Applications;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -63,7 +64,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             calls.Add(path);
             object? value = path switch
             {
-                string target when target == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "API", "api", "", "prod", now, false, false, null, null, null, databaseTime),
+                string target when target == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "API", "api", "", "prod", now, false, null, null, null, databaseTime),
                 string target when target == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([], false),
                 string target when target == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0),
                 string target when target == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], 1, 1),
@@ -73,7 +74,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             };
             if (value is ServiceHealthHistory or ServiceHttpMetrics)
             {
-                Assert.AreEqual(databaseTime.AddMinutes(-30), DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString(), CultureInfo.InvariantCulture));
+                Assert.AreEqual(value is ServiceHealthHistory ? databaseTime.AddHours(-1) : databaseTime.AddMinutes(-30), DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString(), CultureInfo.InvariantCulture));
                 Assert.AreEqual(databaseTime, DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["to"].ToString(), CultureInfo.InvariantCulture));
             }
             return value is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
@@ -130,7 +131,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
         {
             object result;
             if (request.RequestUri!.AbsolutePath == $"/internal/v1/services/{id:D}")
-                result = new Vigiloom.Contracts.Services.ServiceDetails(id, "API", "api", "", "prod", start, false, false, null, null, null, end);
+                result = new Vigiloom.Contracts.Services.ServiceDetails(id, "API", "api", "", "prod", start, false, null, null, null, end);
             else if (request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/instances")
             {
                 Assert.AreEqual("2", QueryHelpers.ParseQuery(request.RequestUri.Query)["page"].ToString());

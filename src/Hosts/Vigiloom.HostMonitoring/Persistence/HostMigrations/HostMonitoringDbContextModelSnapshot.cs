@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261210063501_SeekExpiredHostMetrics";
+        public override string LastMigrationId => "20261222142100_CompressLogIdentities";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -833,12 +833,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     b.Property<int>("InboxLastDeletedCount")
                         .HasColumnType("int");
-
-                    b.Property<long?>("InboxReceiptCount")
-                        .HasColumnType("bigint");
-
-                    b.Property<long?>("InboxReceiptPayloadBytes")
-                        .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("LastBatchEnqueuedAt")
                         .HasColumnType("datetimeoffset");

@@ -2,7 +2,7 @@ using Vigiloom.Infrastructure.Scheduling.Outbox;
 
 namespace Vigiloom.Resources;
 
-/// <summary>Dispatches resource transactions to Temporal.</summary>
+/// <summary>Dispatches resource events to RabbitMQ.</summary>
 internal sealed class WorkDispatcher(IServiceScopeFactory scopes, ILogger<WorkDispatcher> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

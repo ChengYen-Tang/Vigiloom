@@ -21,10 +21,11 @@ public sealed class ApplicationLogStorageTests(TestContext context)
             const string before = "20261213113224_HostLogSearchFields";
             await db.Database.MigrateAsync(before, token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, Guid.CreateVersion7(),
-                AgentLogSourceKind.Journal, "test", 1, [new(Guid.CreateVersion7(), now, "host event", null, null, null, null, null)]);
-            db.HostLogs.Add(new HostLog(Guid.CreateVersion7(), batch, 0, now));
-            await db.SaveChangesAsync(token);
+            // Seed the previous schema without referencing columns introduced by later migrations.
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO logs.HostLogs (AgentId,BatchId,Ordinal,MessageId,SourceId,SourceKind,SourceName,ParserVersion,ReceivedAt,Content)
+                VALUES ({Guid.CreateVersion7()},{Guid.CreateVersion7()},0,{Guid.CreateVersion7()},{Guid.CreateVersion7()},2,N'test',1,{now},N'host event')
+                """, token);
             await db.Database.MigrateAsync(token);
             Assert.AreEqual("PAGE", await Compression());
             Assert.AreEqual("host event", await db.HostLogs.Select(x => x.Content).SingleAsync(token));

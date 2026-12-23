@@ -17,8 +17,6 @@ public sealed class HostInboxState
     public long InboxDeletedTotal { get; set; }
     public int InboxLastDeletedCount { get; set; }
     public DateTimeOffset? InboxLastDeletedAt { get; set; }
-    public long? InboxReceiptCount { get; set; }
-    public long? InboxReceiptPayloadBytes { get; set; }
     public AgentReplayIssue? LastReplayIssue { get; set; }
     public DateTimeOffset? LastReplayIssueAt { get; set; }
 

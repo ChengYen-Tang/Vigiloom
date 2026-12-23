@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Workspace;
@@ -5,18 +6,17 @@ using static Vigiloom.Web.Components.Layout.ConsoleText;
 
 namespace Vigiloom.Web.Components.Applications;
 
-internal readonly record struct ApplicationStatus(ServiceHealthStatus? Health, bool CollectionStopped = false, bool SourceRevoked = false)
+internal readonly record struct ApplicationStatus(ServiceHealthStatus? Health, bool CollectionStopped = false)
 {
-    internal ApplicationStatus(ApplicationWorkspaceData data) : this(data.Health, data.Detail.CollectionStopped, data.Detail.SourceRevoked) { }
+    internal ApplicationStatus(ApplicationWorkspaceData data) : this(data.Health, data.Detail.CollectionStopped) { }
 
-    internal bool Inactive => WorkspaceOverviewReader.IsInactive(CollectionStopped, SourceRevoked, Health?.UnknownReasons);
+    internal bool Inactive => WorkspaceOverviewReader.IsInactive(CollectionStopped, Health?.UnknownReasons);
     internal string Tone => Inactive ? "muted" : Color(Health?.State ?? ServiceHealthState.Unknown);
-    internal string Text => (CollectionStopped, SourceRevoked, Health?.UnknownReasons) switch
+    internal string Text => (CollectionStopped, Health?.UnknownReasons) switch
     {
-        (true, _, _) => T("收集已停止", "收集已停止", "Collection stopped"),
-        (_, true, _) => T("來源已撤銷", "来源已撤销", "Source revoked"),
-        (_, _, ServiceHealthUnknownReason.Disabled) => T("健康檢查已停用", "健康检查已停用", "Health checks disabled"),
-        (_, _, ServiceHealthUnknownReason.NotConfigured) => T("尚未設定健康檢查", "尚未设置健康检查", "No health check configured"),
+        (true, _) => T("收集已停止", "收集已停止", "Collection stopped"),
+        (_, ServiceHealthUnknownReason.Disabled) => T("健康檢查已停用", "健康检查已停用", "Health checks disabled"),
+        (_, ServiceHealthUnknownReason.NotConfigured) => T("尚未設定健康檢查", "尚未设置健康检查", "No health check configured"),
         _ => Label(Health?.State ?? ServiceHealthState.Unknown)
     };
 

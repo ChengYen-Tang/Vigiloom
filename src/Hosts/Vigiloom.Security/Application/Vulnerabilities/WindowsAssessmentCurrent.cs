@@ -72,7 +72,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
         var rows = await matching.OrderBy(x => x.finding.CurrentState == 0 ? 0 : x.finding.CurrentState == 3 ? 1 : x.finding.CurrentState == 5 ? 2 : x.finding.CurrentState == 4 ? 3 : 4)
             .ThenByDescending(x => x.Kev).ThenByDescending(x => x.Probability).ThenBy(x => x.finding.AdvisoryId).ThenBy(x => x.finding.Id)
             .Select(x => new { x.finding.Id, x.finding.PackageKey, x.finding.AdvisoryId, x.finding.CurrentState, x.finding.LastEvaluatedAt,
-                x.evaluation.Origin, x.evaluation.Reason, x.evaluation.BinaryVersion, x.evaluation.WindowsEvidence, x.Kev, x.Probability })
+                x.evaluation.Origin, x.evaluation.Reason, x.evaluation.BinaryVersion, WindowsEvidence = x.evaluation.WindowsEvidence!.Content, x.Kev, x.Probability })
             .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
         CurrentVulnerability[] items = rows.Take(PageSize).Select(x => new CurrentVulnerability(x.Id, x.PackageKey, x.AdvisoryId, x.CurrentState,
             x.Origin, x.Reason, x.LastEvaluatedAt, x.BinaryVersion, KnownExploited: kevRevision is null ? null : x.Kev,

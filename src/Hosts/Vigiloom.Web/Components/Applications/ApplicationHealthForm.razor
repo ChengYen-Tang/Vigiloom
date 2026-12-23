@@ -1,11 +1,17 @@
+@using Vigiloom.Infrastructure.Clients.Management
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
 @inject HealthAdmin Health
+@inject ReportKeyManagement Keys
 @inject NavigationManager Navigation
 
 <WorkspaceDialog TitleId="app-editor" Title="@Title" CloseUrl="@Close">
+    @if (canIssueKey)
+    {
+        <a class="button" href="@ReportKeyLink">@T("主動回報金鑰", "主动上报密钥", "Reporting key")</a>
+    }
     @if (message is not null) { <p class="bad" role="alert">@message</p> }
     @if (targets.Count > 1 || (targets.Count > 0 && target is null))
     {
@@ -75,6 +81,9 @@
     [SupplyParameterFromForm(FormName = "application-health")] private Entry Input { get; set; } = default!;
     private IReadOnlyList<HealthTargetSnapshot> targets = [];
     private HealthTargetSnapshot? target;
+    private string ReportKeyLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+        $"/services/{Id:D}/report-key", "back", new Uri(Navigation.Uri).PathAndQuery);
+    private bool canIssueKey;
     private string? message;
     private static string AddLabel => T("新增檢查", "新增检查", "Add check");
     private string Title => string.IsNullOrWhiteSpace(ServiceName)
@@ -96,6 +105,15 @@
             ? targets.FirstOrDefault(item => item.Id == id) ?? await Health.GetTargetAsync(id, token)
             : !NewCheck && targets.Count == 1 && HttpMethods.IsGet(HttpContext.Request.Method) ? targets[0] : null;
         if (target?.ServiceId != Id) target = null;
+        canIssueKey = false;
+        if (target?.Mode == HealthCollectionMode.Push || targets.Any(x => x.Mode == HealthCollectionMode.Push))
+        {
+            try { canIssueKey = await Keys.GetAsync(Id, token) is not null; }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !token.IsCancellationRequested)
+            {
+                message = T("暫時無法取得主動回報金鑰設定。", "暂时无法获取主动上报密钥设置。", "Reporting key settings are temporarily unavailable.");
+            }
+        }
         Input ??= target is null ? new() : new() { Endpoint = target.Endpoint, Mode = target.Mode, Version = target.Version,
             Enabled = target.Enabled, Interval = target.IntervalSeconds, Timeout = target.TimeoutSeconds, Failures = target.FailureThreshold, Recovery = target.RecoveryThreshold };
     }

@@ -43,6 +43,10 @@ public partial class SettingsDirectory
     {
         switch (path)
         {
+            case "/settings/agent-packages":
+                yield return (T("Agent 套件與更新", "Agent 软件包与更新", "Agent packages & updates"), path,
+                    "GitHub " + T("下載 安裝 批量 升級 套件庫 主機", "下载 安装 批量 升级 软件包库 主机", "download install bulk upgrade library hosts"));
+                break;
             case "/settings/agents":
                 foreach ((string key, string label) in AgentSettingsPage.Sections)
                 {
@@ -67,24 +71,20 @@ public partial class SettingsDirectory
                     string keywords = destination switch
                     {
                         "/settings/stability" => "CPU " + T("應用穩定性條件 記憶體 延遲 錯誤率 暫存", "应用稳定性条件 内存 延迟 错误率 暂存", "application stability memory latency error rate buffer"),
+                        "/settings/otlp-networks" => "OTLP IP CIDR " + T("來源 允許 網段 白名單", "来源 允许 网段 白名单", "source allowed networks allowlist"),
                         "/settings/telemetry-retention" => T("保存天數 指標 健康歷史", "保留天数 指标 健康历史", "days metrics health history"),
-                        _ => T("突發上限", "突发上限", "burst limit")
+                        _ => ""
                     };
                     yield return ($"{ObservabilityDialog.Title} · {label}", destination, keywords);
                 }
-                break;
-            case "/account/api-credentials":
-                yield return (T("API 憑證", "API 凭证", "API credentials"), path, "");
-                yield return (T("OTLP 憑證", "OTLP 凭证", "OTLP credentials"), $"{path}?otlp=true", "");
                 break;
         }
     }
 
     private string PanelLink(string path) => path switch
     {
-        "/account/change-password" => Account.AccountNavigation.WithReturnUrl(path, SettingsDialog.Home(Search)),
         "/security" => path,
-        "/devices/archived" => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "settingsSearch", Search ?? ""),
+        "/settings/agent-packages" or "/devices/archived" => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "settingsSearch", Search ?? ""),
         _ => SettingsDialog.Link(path, Search)
     };
 
@@ -96,7 +96,8 @@ public partial class SettingsDirectory
             (ScheduleDialog.PingTitle, "/settings/ping"),
             (ScheduleDialog.SpeedTitle, "/settings/speed"),
             (ObservabilityDialog.Title, "/settings/telemetry-retention"),
-            (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents")]),
+            (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents"),
+            (T("Agent 套件與更新", "Agent 软件包与更新", "Agent packages & updates"), "/settings/agent-packages")]),
         new("/security", T("事件與安全", "事件与安全", "Events and security"), [
             (T("告警與 LINE 通知", "告警与 LINE 通知", "Alerts and LINE notifications"), "/settings/line"),
             (T("安全監控", "安全监控", "Security monitoring"), "/security"),
@@ -107,9 +108,6 @@ public partial class SettingsDirectory
             (T("群組與成員", "群组与成员", "Groups and members"), "/groups"),
             (DeviceList.ArchiveTitle, "/devices/archived")]),
         new("account", T("帳號與接入", "账号与接入", "Accounts and access"), [
-            (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),
-            (T("API 與 OTLP 憑證", "API 与 OTLP 凭证", "API and OTLP credentials"), "/account/api-credentials"),
-            (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector"),
-            (T("修改密碼", "修改密码", "Change password"), "/account/change-password")])
+            (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage")]),
     ];
 }

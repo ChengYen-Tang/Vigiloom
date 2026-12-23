@@ -8,7 +8,7 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application;
 
-public enum ServiceCollectionStatus { Updated, NotFound, Conflict, SourceUnavailable }
+public enum ServiceCollectionStatus { Updated, NotFound, Conflict }
 
 public sealed class ServiceCollectionAdministration(IDbContextFactory<ServiceObservabilityDbContext> contexts,
     IOperationAuditWriter<OperationAudit> audit, IEnumerable<IHealthTransitionSink>? transitions = null)
@@ -23,16 +23,10 @@ public sealed class ServiceCollectionAdministration(IDbContextFactory<ServiceObs
         if (expected.Length != 8) return ServiceCollectionStatus.Conflict;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
-        if (sourceId is null) return ServiceCollectionStatus.NotFound;
-        // Reception and source revocation lock source before service; hold both until commit.
-        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}")
-            .SingleOrDefaultAsync(token);
         Domain.MonitoredService? service = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}")
             .SingleOrDefaultAsync(token);
-        if (service is null || source is null) return ServiceCollectionStatus.NotFound;
+        if (service is null) return ServiceCollectionStatus.NotFound;
         if (service.ArchivedAt is not null || !service.Version.AsSpan().SequenceEqual(expected) || (service.RevokedAt is not null) == stopped) return ServiceCollectionStatus.Conflict;
-        if (!stopped && source.RevokedAt is not null) return ServiceCollectionStatus.SourceUnavailable;
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         await HealthInvalidation.ServiceAsync(db, serviceId, now, token, transitions);
         if (stopped) service.Revoke(now); else service.Resume(now);

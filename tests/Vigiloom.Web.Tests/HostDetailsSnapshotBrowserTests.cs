@@ -1,5 +1,6 @@
 extern alias ResourcesHost;
 extern alias SecurityHost;
+using Vigiloom.Infrastructure.Clients.Activity;
 
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Hosting;
@@ -27,7 +28,8 @@ using Vigiloom.Contracts.Vulnerabilities;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Testing.SqlServer;
 
@@ -63,6 +65,20 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        ILocator disks = host.GetByRole(AriaRole.Table, new() { Name = "磁碟空間" }).Locator("tbody tr");
+        await Assertions.Expect(disks.Locator("th")).ToHaveTextAsync(new[] { "/", "/boot", "/data", "/mnt/long-volume-name-without-a-matching-sample" });
+        await Assertions.Expect(disks.First.Locator("meter")).ToHaveAttributeAsync("value", "20");
+        await Assertions.Expect(disks.First.Locator("strong")).ToHaveTextAsync("80.0 GiB");
+        await Assertions.Expect(disks.Nth(1).Locator("strong")).ToHaveTextAsync("0.0 MiB");
+        await Assertions.Expect(disks.Nth(1).Locator("td").Last).ToHaveTextAsync("96.0 MiB");
+        await Assertions.Expect(disks.Nth(2).Locator("meter")).ToHaveAttributeAsync("value", "60");
+        await Assertions.Expect(disks.Nth(2).Locator("strong")).ToHaveTextAsync("40.0 GiB");
+        await Assertions.Expect(disks.Last.Locator("meter")).ToHaveCountAsync(0);
+        await Assertions.Expect(disks.Last.Locator("strong")).ToHaveTextAsync("—");
+        await Assertions.Expect(disks.Last.Locator("td").Last).ToHaveTextAsync("100.0 GiB");
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await host.Locator(".host-disks").EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        await page.SetViewportSizeAsync(1280, 844);
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
             .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
@@ -86,6 +102,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         data.MetricsUnavailable = false;
         await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("部分資料未取得", new() { Exact = false })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
@@ -131,8 +148,16 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(tree).ToBeHiddenAsync();
         await host.Locator("#log-tree-switch").PressAsync("Space");
         await Assertions.Expect(tree).ToBeVisibleAsync();
+        ILocator windows = tree.Locator("details").Filter(new() { HasText = "Windows 記錄" });
+        await Assertions.Expect(windows).ToHaveJSPropertyAsync("open", true);
+        await windows.Locator("summary").ClickAsync();
         await host.Locator("label[for=log-tree-switch]").ClickAsync();
         await Assertions.Expect(tree).ToBeHiddenAsync();
+        data.LatestLog = "new log";
+        factory.Services.GetRequiredService<ChangeSignals>().Mark(ChangeArea.Resources);
+        await Assertions.Expect(host.GetByText("new log", new() { Exact = true })).ToBeVisibleAsync(new() { Timeout = 10000 });
+        await Assertions.Expect(windows).ToHaveJSPropertyAsync("open", false);
+        data.LatestLog = "latest log";
         (DateTimeOffset start, DateTimeOffset end) = data.LogRange;
         Assert.AreEqual(TimeSpan.FromHours(24), end - start);
         ILocator pages = host.Locator(".log-pages");
@@ -238,7 +263,7 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
+                services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
                 services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
             });
         });
@@ -282,7 +307,8 @@ public sealed class HostDetailsSnapshotBrowserTests
                 _ => throw new InvalidOperationException()
             };
             bool empty = query.ContainsKey("port") && query["port"] != "9000";
-            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow);
+            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow)
+                { IsPartial = query["source"] == "HostProcesses" };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
         }
     }
@@ -317,13 +343,27 @@ public sealed class HostDetailsSnapshotBrowserTests
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
         public bool MetricsUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
-            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null : [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
+            Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null :
+            [
+                new(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/data", 100L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/data", 40L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/", 100L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/", 80L << 30) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/boot", 96L << 20) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/boot", 0) { AgentId = agent },
+                new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/mnt/long-volume-name-without-a-matching-sample", 100L << 30) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/mnt/long-volume-name-without-a-matching-sample", 0) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeTotalBytes, "volume", "/removed", 100) { AgentId = agent },
+                new(now.AddMinutes(-1), now, AgentMetricKind.VolumeAvailableBytes, "volume", "/removed", 0) { AgentId = agent }
+            ]);
         public Task LogGate { get; set; } = Task.CompletedTask;
+        public string LatestLog { get; set; } = "latest log";
         public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
         {
             await LogGate.WaitAsync(token);
             LogRange = (from, until);
-            string text = filter?.Page == 3 ? "oldest log" : cursor is null ? "latest log" : "older log";
+            string text = filter?.Page == 3 ? "oldest log" : cursor is null ? LatestLog : "older log";
             return filter is { EventId: 1, Process: "agent.exe" }
                 ? new([new(agent, message, Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent, "System", 1, now, now, "",
                     "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)

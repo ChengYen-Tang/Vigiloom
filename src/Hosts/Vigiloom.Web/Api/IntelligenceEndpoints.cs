@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Security;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.HostMonitoring;

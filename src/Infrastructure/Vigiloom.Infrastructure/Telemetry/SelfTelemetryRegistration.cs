@@ -43,8 +43,9 @@ public static class SelfTelemetryRegistration
         builder.Services.AddHttpClient("Vigiloom.SelfHealth").AddServiceDiscovery();
         builder.Services.AddHostedService<SelfHealthReporter>();
         bool detailedMetrics = builder.Configuration.GetValue("Vigiloom:SelfTelemetry:DetailedMetrics", false);
-        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.None);
-        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.None);
+        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.Warning);
+        builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.Warning);
+        // Never feed exporter diagnostics back into the same exporter.
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("OpenTelemetry", LogLevel.None);
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(serviceName, serviceInstanceId: instance)

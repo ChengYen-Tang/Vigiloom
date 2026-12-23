@@ -10,11 +10,11 @@ namespace Vigiloom.Web.Authentication;
 internal sealed class CredentialManagement(RemoteCredentialManagement client, IOptions<IdentityOptions> options)
 {
     public Task<ApiCredentialPage> ListAsync(ClaimsPrincipal principal, int page, CancellationToken token,
-        CredentialFilter filter = CredentialFilter.All, Guid? selectedId = null) =>
-        client.ListAsync(new(Actor(principal), page, filter, selectedId), token);
+        CredentialFilter filter = CredentialFilter.All, Guid? selectedId = null, bool allOwners = false) =>
+        client.ListAsync(new(Actor(principal), page, filter, selectedId, allOwners), token);
 
-    public Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal principal, string name, bool canWrite, int days, string password, CancellationToken token) =>
-        client.IssueAsync(Actor(principal), name, canWrite, days, password, token);
+    public Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal principal, string name, bool canWrite, int days, string password, CancellationToken token, TokenUse uses = TokenUse.Api) =>
+        client.IssueAsync(Actor(principal), name, canWrite, days, password, token, uses);
 
     public Task<ApiCredentialStatus> RevokeAsync(ClaimsPrincipal principal, Guid id, string password, CancellationToken token) =>
         client.RevokeAsync(Actor(principal), id, password, token);
@@ -26,8 +26,8 @@ internal sealed class RemoteCredentialManagement(HttpClient client)
 {
     public Task<ApiCredentialPage> ListAsync(CredentialListRequest request, CancellationToken token) =>
         SendAsync<CredentialListRequest, ApiCredentialPage>("list", request, token);
-    public Task<ApiCredentialIssueResult> IssueAsync(IdentityActor actor, string name, bool canWrite, int days, string password, CancellationToken token) =>
-        SendAsync<CredentialIssueRequest, ApiCredentialIssueResult>("issue", new(actor, name, canWrite, days, password), token);
+    public Task<ApiCredentialIssueResult> IssueAsync(IdentityActor actor, string name, bool canWrite, int days, string password, CancellationToken token, TokenUse uses = TokenUse.Api) =>
+        SendAsync<CredentialIssueRequest, ApiCredentialIssueResult>("issue", new(actor, name, canWrite, days, password, uses), token);
     public Task<ApiCredentialStatus> RevokeAsync(IdentityActor actor, Guid id, string password, CancellationToken token) =>
         SendAsync<CredentialRevokeRequest, ApiCredentialStatus>("revoke", new(actor, id, password), token);
 

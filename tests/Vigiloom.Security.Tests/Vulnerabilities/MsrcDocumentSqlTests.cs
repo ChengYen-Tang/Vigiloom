@@ -30,6 +30,38 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 public sealed class MsrcDocumentSqlTests(TestContext context)
 {
     [TestMethod]
+    public Task ExistingAndNewDocumentsRoundTripAcrossCompressionAndDowngrade() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            byte[] first = Encoding.UTF8.GetBytes(new string('測', 4000));
+            byte[] second = Encoding.UTF8.GetBytes(new string('x', 9000));
+            byte[] digest = System.Security.Cryptography.SHA256.HashData(first);
+            db.MsrcArtifacts.Add(new MsrcArtifact { Content = first, Digest = digest });
+            db.MsrcArtifacts.Add(MsrcArtifact.Create(System.Security.Cryptography.SHA256.HashData(second), second, 0));
+            await db.SaveChangesAsync(token);
+            Factory factory = new(options);
+            await MsrcArtifactBackfill.RunAsync(factory, token);
+            await MsrcArtifactBackfill.RunAsync(factory, token);
+            MsrcArtifact[] docs = await db.MsrcArtifacts.AsNoTracking().OrderBy(x => x.RowId).ToArrayAsync(token);
+            foreach (MsrcArtifact doc in docs)
+            {
+                byte[] expected = doc.Digest.AsSpan().SequenceEqual(digest) ? first : second;
+                Assert.AreEqual(expected.Length, doc.OriginalLength);
+                Assert.IsLessThan(expected.Length, doc.Content.Length);
+                Assert.AreSequenceEqual(expected, await doc.ReadAsync(token));
+            }
+            await db.Database.MigrateAsync("20261220082730_YaraRuleLibrary", token);
+            byte[][] restored = await db.MsrcArtifacts.AsNoTracking().Select(x => x.Content).ToArrayAsync(token);
+            Assert.HasCount(2, restored);
+            Assert.Contains(x => x.AsSpan().SequenceEqual(first), restored);
+            Assert.Contains(x => x.AsSpan().SequenceEqual(second), restored);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task ProductLookup_PagesDistinctCvesAndRejectsChangedSource() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -214,7 +246,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(1, await db.VulnerabilityEvaluations.CountAsync(x => x.RunId == evaluation.RunId, token));
             Domain.Vulnerabilities.VulnerabilityEvaluation savedEvaluation = await db.VulnerabilityEvaluations.AsNoTracking().SingleAsync(x => x.RunId == evaluation.RunId, token);
             Assert.AreEqual((int)MatchState.Unknown, savedEvaluation.State);
-            Assert.IsNotNull(savedEvaluation.WindowsEvidence);
+            Assert.IsNotNull(savedEvaluation.WindowsEvidenceId);
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? current = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token);
             Assert.IsNotNull(current);
             Assert.AreEqual(Vigiloom.Contracts.Vulnerabilities.VulnerabilityCoverageStatus.Current, current.Status);
@@ -260,7 +292,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
                     FindingId = finding.Id, RunId = savedEvaluation.RunId, SourceId = source.Id, RevisionId = savedEvaluation.RevisionId,
                     AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = savedEvaluation.HostSnapshotId,
                     EvaluatedAt = now, MatcherVersion = savedEvaluation.MatcherVersion, Ecosystem = savedEvaluation.Ecosystem,
-                    Architecture = savedEvaluation.Architecture, State = savedEvaluation.State, WindowsEvidence = savedEvaluation.WindowsEvidence
+                    Architecture = savedEvaluation.Architecture, State = savedEvaluation.State, WindowsEvidenceId = savedEvaluation.WindowsEvidenceId
                 });
             }
             db.KevRecords.Add(new KevRecord { RevisionId = kevRevision.Id, CveId = "CVE-2025-4050", VendorProject = "test", Product = "test", VulnerabilityName = "test", Description = "test", RequiredAction = "test" });
@@ -284,6 +316,13 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? noRisk = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token, includeRisk: false);
             Assert.AreEqual("Unavailable", noRisk!.EpssStatus);
             Assert.IsTrue(noRisk.Items.All(x => x.KnownExploited is null && x.EpssProbability is null));
+            string originalEvidence = await db.VulnerabilityEvaluations.Where(x => x.RunId == savedEvaluation.RunId && x.FindingId == savedEvaluation.FindingId)
+                .Select(x => x.WindowsEvidence!.Content).SingleAsync(token);
+            await db.Database.MigrateAsync("20261222133512_CompressMsrcArtifacts", token);
+            Assert.AreEqual(53, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM security.VulnerabilityEvaluations WHERE WindowsEvidence = {originalEvidence}").SingleAsync(token));
+            await db.Database.MigrateAsync(token);
+            Assert.AreEqual(1, await db.VulnerabilityEvaluations.Where(x => x.WindowsEvidence!.Content == originalEvidence)
+                .Select(x => x.WindowsEvidenceId).Distinct().CountAsync(token));
             await db.VulnerabilityEvaluations.Where(x => added.Contains(x.FindingId)).ExecuteDeleteAsync(token);
             await db.VulnerabilityFindings.Where(x => added.Contains(x.Id)).ExecuteDeleteAsync(token);
             Contracts.Vulnerabilities.VulnerabilityHistoryPage? history = await new VulnerabilityHistory(factory).GetAsync(owner.DeviceId, currentItem.Id, now.AddDays(-1), now.AddDays(1), null, token);
@@ -523,7 +562,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(MsrcSnapshotStage.Mapping, (await db.IntelligenceRevisions.SingleAsync(token)).MappingVersion);
             MsrcArtifact artifact = await db.MsrcArtifacts.AsNoTracking().SingleAsync(token);
             MsrcProductIndex[] products = await db.MsrcProductIndexes.AsNoTracking().ToArrayAsync(token);
-            Application.Vulnerabilities.MsrcDocument document = MsrcCvrfReader.Read(artifact.Content, 64 * 1024 * 1024, 100_000);
+            Application.Vulnerabilities.MsrcDocument document = MsrcCvrfReader.Read(await artifact.ReadAsync(token), 64 * 1024 * 1024, 100_000);
             MsrcProductDiscoveryResult expectedProducts = MsrcProductDiscovery.Discover(document);
             Assert.AreEqual(expectedProducts.Candidates.Count, artifact.IndexedProductCount);
             Assert.AreEqual(expectedProducts.Complete, artifact.ProductIndexComplete);

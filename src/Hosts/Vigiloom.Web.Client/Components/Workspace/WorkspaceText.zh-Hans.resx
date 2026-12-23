@@ -150,9 +150,6 @@
   <data xml:space="preserve" name="收集已停止">
     <value>收集已停止</value>
   </data>
-  <data xml:space="preserve" name="來源已撤銷">
-    <value>来源已撤销</value>
-  </data>
   <data xml:space="preserve" name="健康檢查已停用">
     <value>健康检查已停用</value>
   </data>
@@ -219,4 +216,5 @@
   <data xml:space="preserve" name="修改密碼"><value>修改密码</value></data>
   <data xml:space="preserve" name="登入與安全"><value>登录与安全</value></data>
   <data xml:space="preserve" name="登出"><value>退出登录</value></data>
+  <data xml:space="preserve" name="個人存取權杖"><value>个人访问令牌</value></data>
 </root>

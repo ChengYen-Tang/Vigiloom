@@ -1,4 +1,5 @@
 extern alias ResourcesHost;
+using Vigiloom.Infrastructure.Clients.Overview;
 
 using System.Net;
 using AngleSharp.Dom;
@@ -95,7 +96,7 @@ public sealed class GroupManagementTests(TestContext context)
         await SetMemberAsync(editor + "&members=devices&membership=in", device.Device.Id, include: false);
         Assert.AreEqual(0, (await groups.GetAsync(group.Id, token))!.DeviceCount);
 
-        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
+        ApplicationCandidate candidate = new(false, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
         ApplicationService application = new(candidate, DateTimeOffset.UtcNow);
         await using (ResourcesDbContext db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
         {

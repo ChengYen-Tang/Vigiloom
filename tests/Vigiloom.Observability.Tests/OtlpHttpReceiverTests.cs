@@ -17,18 +17,18 @@ public sealed class OtlpHttpReceiverTests
 {
     public TestContext TestContext { get; set; } = null!;
     [TestMethod]
-    public async Task UsesAuthenticatedSourceAndAcknowledgesOnlyAfterExport()
+    public async Task UsesInternalSelfSourceAndAcknowledgesOnlyAfterExport()
     {
         Guid sourceId = Guid.CreateVersion7();
         DefaultHttpContext context = Context(sourceId);
         bool called = false;
         IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
-            (AuthenticatedSource actual, ExportLogsServiceRequest _, CancellationToken _) =>
+            (bool actual, ExportLogsServiceRequest _, CancellationToken _) =>
             {
                 called = true;
-                Assert.AreEqual(sourceId, actual.SourceId);
+                Assert.IsTrue(actual);
                 return Task.FromResult(new ExportResult(ExportStatus.Retry, 0, TimeSpan.FromSeconds(2)));
-            }, _ => new ExportLogsServiceResponse(), CancellationToken.None);
+            }, _ => new ExportLogsServiceResponse(), CancellationToken.None, isSelf: true);
         await result.ExecuteAsync(context);
         Assert.IsTrue(called);
         Assert.AreEqual(503, context.Response.StatusCode);
@@ -39,16 +39,6 @@ public sealed class OtlpHttpReceiverTests
     public async Task QueuesWithinCapacityAndRejectsOverflowWithoutCallingExport()
     {
         bool called = false;
-        Task<ExportResult> Export(AuthenticatedSource source, ExportLogsServiceRequest request, CancellationToken token)
-        {
-            called = true;
-            return Task.FromResult(new ExportResult(ExportStatus.Complete, 0));
-        }
-        DefaultHttpContext anonymous = Context(null);
-        IResult denied = await OtlpHttpReceiver.ReceiveAsync(anonymous, ExportLogsServiceRequest.Parser,
-            Export, _ => new ExportLogsServiceResponse(), CancellationToken.None);
-        await denied.ExecuteAsync(anonymous);
-        Assert.AreEqual(401, anonymous.Response.StatusCode);
         using OtlpConcurrency concurrency = new(permitLimit: 1, queueLimit: 1);
         using RateLimitLease active = await concurrency.AcquireAsync(TestContext.CancellationToken);
         DefaultHttpContext waiting = Context(Guid.CreateVersion7());
@@ -67,7 +57,7 @@ public sealed class OtlpHttpReceiverTests
     }
 
     [TestMethod]
-    public async Task PassesServiceNamespaceToAuthenticatedExport()
+    public async Task PassesServiceNamespaceWithoutTakingSourceFromClaims()
     {
         DefaultHttpContext? context = Context(Guid.CreateVersion7());
         Resource resource = new();
@@ -77,8 +67,9 @@ public sealed class OtlpHttpReceiverTests
         context.Request.Body = new MemoryStream(request.ToByteArray());
         bool seen = false;
         IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
-            (AuthenticatedSource _, ExportLogsServiceRequest actual, CancellationToken _) =>
+            (bool source, ExportLogsServiceRequest actual, CancellationToken _) =>
             {
+                Assert.IsFalse(source);
                 seen = actual.ResourceLogs[0].Resource.Attributes[0].Value.StringValue == "payments";
                 return Task.FromResult(new ExportResult(ExportStatus.Complete, 0));
             }, _ => new ExportLogsServiceResponse(), TestContext.CancellationToken);

@@ -19,18 +19,16 @@ internal sealed class ReceptionRejectionDiagnostics(
 {
     private readonly Bucket[] buckets = [new(), new(), new()];
 
-    internal void Record(ReceptionRejectionKind kind, ReceptionIngress ingress, Guid? authenticatedSourceId = null)
+    internal void Record(ReceptionRejectionKind kind, ReceptionIngress ingress)
     {
         int index = (int)kind - 1;
         if ((uint)index >= buckets.Length) throw new ArgumentOutOfRangeException(nameof(kind));
         if (ingress is not (ReceptionIngress.Discovery or ReceptionIngress.Otlp)) throw new ArgumentOutOfRangeException(nameof(ingress));
-        if (kind == ReceptionRejectionKind.CredentialRejected && authenticatedSourceId is not null) throw new ArgumentException("Unverified credentials cannot identify a source.", nameof(authenticatedSourceId));
         Bucket? bucket = buckets[index];
         lock (bucket)
         {
             if (bucket.Count < long.MaxValue) bucket.Count++;
             bucket.ExampleIngress = ingress;
-            bucket.ExampleSourceId = authenticatedSourceId;
         }
     }
 
@@ -46,15 +44,12 @@ internal sealed class ReceptionRejectionDiagnostics(
         {
             long delta;
             byte ingress;
-            Guid? sourceId;
             Bucket? bucket = buckets[i];
             lock (bucket)
             {
                 delta = bucket.Count;
                 ingress = (byte)bucket.ExampleIngress;
-                sourceId = bucket.ExampleSourceId;
                 bucket.Count = 0;
-                bucket.ExampleSourceId = null;
             }
             if (delta == 0) continue;
             try
@@ -68,7 +63,7 @@ internal sealed class ReceptionRejectionDiagnostics(
                     SET [ObservedCount] = CASE WHEN [ObservedCount] > 9223372036854775807 - {delta} THEN 9223372036854775807 ELSE [ObservedCount] + {delta} END,
                         [FirstRecordedAt] = COALESCE([FirstRecordedAt], TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),
                         [LastRecordedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
-                        [ExampleIngress] = {ingress}, [ExampleSourceId] = {sourceId}
+                        [ExampleIngress] = {ingress}
                     WHERE [Kind] = {kind}
                     """, deadline.Token);
                 if (affected != 1) logger.LogWarning("Reception rejection summary row is missing for kind {Kind}", kind);
@@ -85,6 +80,5 @@ internal sealed class ReceptionRejectionDiagnostics(
     {
         public long Count;
         public ReceptionIngress ExampleIngress;
-        public Guid? ExampleSourceId;
     }
 }

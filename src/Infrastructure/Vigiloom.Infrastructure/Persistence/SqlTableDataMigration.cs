@@ -82,6 +82,9 @@ public static class SqlTableDataMigration
             string sourceTable = quote.QuoteIdentifier(table.SourceSchema) + "." + quote.QuoteIdentifier(table.SourceTable);
             string targetTable = quote.QuoteIdentifier(table.TargetSchema) + "." + quote.QuoteIdentifier(table.TargetTable);
             string projection = string.Join(", ", columns.Select(quote.QuoteIdentifier));
+            if (table.SourceSchema == "service" && table.SourceTable is "Candidates" or "Services" &&
+                await LegacyApplicationTables.HasSourceIdAsync(source, token))
+                (projection, sourceTable) = LegacyApplicationTables.Select(columns, quote, sourceTable);
             string filter = table.FilterColumn is null ? "" : $" WHERE {quote.QuoteIdentifier(table.FilterColumn)} = @filter";
             await using SqlCommand command = new($"SELECT {projection} FROM {sourceTable}{filter}", source);
             if (table.FilterColumn is not null) command.Parameters.AddWithValue("@filter", table.FilterValue ?? throw new InvalidOperationException("A filter value is required."));

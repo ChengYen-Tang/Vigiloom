@@ -1,3 +1,7 @@
+@using Vigiloom.Web.Components.Management
+@using Vigiloom.Web.Client.AgentPackages
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Infrastructure.Clients.Packages
 @page "/devices/agent-install"
 @page "/devices/agent/install"
 @page "/settings/agent-packages"
@@ -5,23 +9,23 @@
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Devices
 @using Vigiloom.Contracts.Resources
-@using Vigiloom.Web.HostMonitoring
-@using Vigiloom.Web.Events
-@using Vigiloom.Web.Components.Events
 @using Vigiloom.Web.Workspace
 @using Vigiloom.Web.AgentPackages
 @inject IAgentPackageQuery Packages
 @inject RemoteAgentReleases Releases
-@inject IServiceProvider Services
 @inject NavigationManager Navigation
 @inject ILogger<AgentInstall> Logger
 
 @if (!IsLibraryBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
-@if (Library)
+@if (Dialog)
 {
     <WorkspaceDialog Title="@Title" CloseUrl="@LibraryBack" Size="wide">
         <Background>
-            @if (Location.Device is Guid device)
+            @if (Location.SettingsSearch is string search)
+            {
+                <SettingsDirectory Search="@search" />
+            }
+            else if (Location.Device is Guid device)
             {
                 <DeviceWorkspace Id="device" Group="Location.Group" Tab="agent" IsDialogBackground="true" />
             }
@@ -41,16 +45,24 @@ else
 @code {
     private RenderFragment InstallerContent => @<div class="workspace-dialog-form">
     <div class="heading">
-        <div><small><a href="/devices">@T("設備與主機", "设备与主机", "Devices & hosts")</a> / Agent</small><h1>@Title</h1></div>
-        @if (!Library)
+        <div>
+            @if (Location.SettingsSearch is string search)
+            {
+                <small><a href="@SettingsDialog.Home(search)">@SettingsDirectory.Title</a> / Agent</small>
+            }
+            else { <small><a href="/devices">@T("設備與主機", "设备与主机", "Devices & hosts")</a> / Agent</small> }
+            <h1>@Title</h1>
+        </div>
+        @if (!Library && !Fleet)
         {
             <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", true)">@T("移除指引", "移除指南", "Uninstall")</a>
         }
     </div>
     <nav class="tabs" aria-label="Agent">
-        <a href="/devices/agent-install" aria-current="@(!Library && View != "status" ? "page" : null)">@T("安裝", "安装", "Install")</a>
-        <a href="@(Library ? (Location with { Releases = null }).Url() : "/settings/agent-packages")" aria-current="@(Library ? "page" : null)">@T("套件庫", "软件包库", "Package library")</a>
-        <a href="/devices/agent-install?view=status" aria-current="@(View == "status" ? "page" : null)">@T("Agent 狀態", "Agent 状态", "Agent status")</a>
+        <a href="/devices/agent-install" aria-current="@(!Library && !Fleet ? "page" : null)">@T("安裝", "安装", "Install")</a>
+        <a href="@((Location with { Releases = null }).Url())" aria-current="@(Library ? "page" : null)">@T("套件庫", "软件包库", "Package library")</a>
+        <a href="@Tab("status")" aria-current="@(Fleet && View == "status" ? "page" : null)">@T("主機與更新", "主机与更新", "Hosts & updates")</a>
+        <a href="@Tab("history")" aria-current="@(Fleet && View == "history" ? "page" : null)">@T("更新紀錄", "更新记录", "Update history")</a>
     </nav>
     @if (loading) { <LoadingPanel /> }
     else { @PanelContent }
@@ -71,7 +83,7 @@ else
                 @if (releases?.Items.Count == 0) { <p class="muted">@T("本頁沒有發布版本", "本页没有发布版本", "No releases on this page")</p> }
                 @foreach (AgentRelease release in releases?.Items ?? [])
                 {
-                    <details>
+                    <details data-live-detail="release-@release.Version">
                         <summary>@release.Version@if (release.Preview) { <small> · @T("預覽版", "预览版", "Preview")</small> }</summary>
                         <ul class="list">
                         @foreach (AgentReleaseAsset asset in release.Assets)
@@ -83,7 +95,17 @@ else
                                 }
                                 else
                                 {
-                                    <form method="post" action="@Location.Url("/settings/agent-packages/download")">
+                                    <form method="post" class="package-transfer" action="@Location.Url("/settings/agent-packages/download")" data-download
+                                        data-starting="@T("正在連線至 GitHub…", "正在连接 GitHub…", "Connecting to GitHub…")"
+                                        data-package="@T("下載更新包", "下载更新包", "Downloading update")"
+                                        data-installer="@T("下載安裝包", "下载安装包", "Downloading installer")"
+                                        data-verifying="@T("正在驗證檔案…", "正在验证文件…", "Verifying file…")"
+                                        data-done="@T("已下載", "已下载", "Downloaded")"
+                                        data-package-only="@T("更新包已下載，安裝包未取得", "更新包已下载，安装包未获取", "Update saved, installer unavailable")"
+                                        data-failed="@T("未確認下載完成", "未确认下载完成", "Download not confirmed")"
+                                        data-retry="@T("重試", "重试", "Retry")">
+                                        <output aria-live="polite"></output>
+                                        <progress hidden max="100" aria-label="@CpuEdition.Package(asset.RuntimeIdentifier)"></progress>
                                         <AntiforgeryToken /><input type="hidden" name="version" value="@release.Version" /><input type="hidden" name="runtimeIdentifier" value="@asset.RuntimeIdentifier" />
                                         <button class="button" type="submit">@T("下載至平台", "下载至平台", "Cache on platform")</button>
                                     </form>
@@ -112,6 +134,7 @@ else
                             <span>@item.Version · @CpuEdition.Package(item.RuntimeIdentifier)</span>
                             @if (item.Cached)
                             {
+                                <a class="button primary" href="@QueryHelpers.AddQueryString(Tab("status"), "version", item.Version)">@T("選擇主機", "选择主机", "Select hosts")</a>
                                 <form method="post" action="@Location.Url($"/settings/agent-packages/{item.Id:D}/remove")">
                                     <AntiforgeryToken /><button class="button" type="submit">@T("從套件庫移除", "从软件包库移除", "Remove cached package")</button>
                                 </form>
@@ -124,7 +147,7 @@ else
             </section>
         }
     }
-    else if (View != "status")
+    else if (!Fleet)
     {
         <div class="split equal">
             <section class="card">
@@ -149,7 +172,7 @@ else
                                 <option value="compat" selected="@compatibility">@CpuEdition.Compatibility</option>
                             </select>
                         </label>
-                        <details><summary>@T("如何選擇 CPU 版本？", "如何选择 CPU 版本？", "Which CPU edition?")</summary><small>@CpuEdition.Requirements</small></details>
+                        <details data-live-detail="cpu-guide"><summary>@T("如何選擇 CPU 版本？", "如何选择 CPU 版本？", "Which CPU edition?")</summary><small>@CpuEdition.Requirements</small></details>
                         <label>@T("版本", "版本", "Version")
                             <select name="version">@foreach (string version in installable.Select(item => item.Version).Distinct())
                             { <option value="@version" selected="@(version == effectiveVersion)">@version</option> }</select>
@@ -165,7 +188,9 @@ else
                         }
                         else
                         {
-                            <form method="post" action="@url"><AntiforgeryToken /><button class="button primary" type="submit">@T("將安裝包下載至平台", "将安装包下载至平台", "Cache installer")</button></form>
+                            <form method="post" action="@url" data-cache-installer="@T("正在下載安裝包…", "正在下载安装包…", "Downloading installer…")">
+                                <AntiforgeryToken /><button class="button primary" type="submit">@T("將安裝包下載至平台", "将安装包下载至平台", "Cache installer")</button>
+                            </form>
                         }
                     }
                     else { <p class="muted">@T("套件庫沒有符合此平台、架構、CPU 相容性與版本的套件。", "软件包库没有匹配此平台、架构、CPU 兼容性与版本的软件包。", "No package matches this platform, architecture, CPU edition and version.")</p> }
@@ -191,14 +216,9 @@ else
             @if (catalog.HasMore) { <a class="button" href="@PackagePageLink(catalog.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
         </nav>
     }
-    @if (!Library && View == "status")
+    @if (Fleet)
     {
-        <section class="card">
-            <h2>@T("最近回報的主機", "最近上报的主机", "Recently reporting hosts")</h2>
-            @if (statusError is not null) { <p class="muted">@statusError</p> }
-            else if (agents.Count == 0) { <p class="muted">@T("尚無 Agent 回報", "暂无 Agent 上报", "No Agent reports yet")</p> }
-            else { <RecentAgents Hosts="agents" /> }
-        </section>
+        <AgentFleet @rendermode="InteractiveAuto" History="@(View == "history")" InitialVersion="@Version" />
     }
     @if (Uninstall && !IsLibraryBackground && !Library)
     {
@@ -229,10 +249,8 @@ else
     private AgentPackageView[] installable = [];
     private AgentReleasePage? releases;
     private AgentPackageView? selected;
-    private IReadOnlyList<RecentAgent> agents = [];
     private HashSet<(string Version, string Runtime, string Hash, long Size)> cached = [];
     private string? error;
-    private string? statusError;
     private AgentPackageNavigation Location => AgentPackageNavigation.Read(HttpContext.Request.Query);
     private string? Notice => (Download, Remove, Cached) switch
     {
@@ -243,9 +261,13 @@ else
             T("無法完成套件操作", "无法完成软件包操作", "Could not complete the package operation"),
         _ => null
     };
-    private bool Library => !IsLibraryBackground && new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
-    private string LibraryBack => Location.ReturnUrl ?? "/devices/agent-install";
-    private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : View == "status" ? T("Agent 狀態", "Agent 状态", "Agent status") : T("安裝 Agent", "安装 Agent", "Install Agent");
+    private bool Fleet => !IsLibraryBackground && View is "status" or "history";
+    private bool Library => Dialog && !Fleet;
+    private string Tab(string view) => QueryHelpers.AddQueryString((Location with { Releases = null, Page = null })
+        .Url(Dialog ? "/settings/agent-packages" : "/devices/agent-install"), "view", view);
+    private bool Dialog => !IsLibraryBackground && new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
+    private string LibraryBack => Location.SettingsSearch is string search ? SettingsDialog.Home(search) : Location.ReturnUrl ?? "/devices/agent-install";
+    private string Title => Fleet || Library ? T("Agent 套件與更新", "Agent 软件包与更新", "Agent packages & updates") : T("安裝 Agent", "安装 Agent", "Install Agent");
 
     private bool loading = true;
     protected override async Task OnParametersSetAsync()
@@ -257,7 +279,7 @@ else
     private async Task ReadAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        if (Library || View != "status")
+        if (!Fleet)
         {
             try
             {
@@ -290,26 +312,11 @@ else
                 Logger.LogWarning(exception, "Could not read the Agent package or release list.");
                 error = T("暫時無法取得套件資料", "暂时无法取得软件包数据", "Package information is temporarily unavailable");
             }
-            return;
-        }
-        try
-        {
-            AgentConnectionStatus[] statuses = await Services.GetRequiredService<RemoteAgentStatus>().RecentAsync(token);
-            ResourceNames names = await Services.GetRequiredService<RemoteResourceNames>()
-                .ReadAsync(statuses.Select(status => (status.DeviceId, "device")), token);
-            agents = statuses.Select(status => new RecentAgent(status.DeviceId,
-                names.Devices.GetValueOrDefault(status.DeviceId) ?? TimelineText.Unknown(status.DeviceId), status)).ToArray();
-        }
-        catch (Exception exception) when (!token.IsCancellationRequested)
-        {
-            Logger.LogWarning(exception, "Could not read recent Agent status.");
-            statusError = ReportUnavailable;
         }
     }
 
     private static string PlatformOf(AgentPackageView package) => package.RuntimeIdentifier.StartsWith("linux-", StringComparison.Ordinal) ? "Linux" : "Windows";
     private static string ArchitectureOf(AgentPackageView package) => AgentPlatform.BaseRid(package.RuntimeIdentifier)[^3..];
 
-    private static string ReportUnavailable => T("暫時無法取得 Agent 狀態", "暂时无法取得 Agent 状态", "Agent status is temporarily unavailable");
     private string PackagePageLink(int page) => (Location with { Page = page }).Url(Library ? "/settings/agent-packages" : "/devices/agent-install");
 }

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Platform;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -8,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Operations;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;

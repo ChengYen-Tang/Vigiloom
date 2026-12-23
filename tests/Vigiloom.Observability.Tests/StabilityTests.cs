@@ -14,7 +14,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry.Proto.Metrics.V1;
 using StackExchange.Redis;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain;
@@ -29,6 +28,31 @@ namespace Vigiloom.Observability.Tests;
 [TestClass]
 public sealed class StabilityTests(TestContext context)
 {
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task IncidentPayloadsSurviveCompressionAndDowngrade() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            await using ServiceObservabilityDbContext db = new(options);
+            const string previous = "20261221170030_RemoveInstanceLimitsAndAdmission";
+            await db.Database.MigrateAsync(previous, token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            MonitoredService service = await AddServiceAsync(db, now.AddMinutes(-5), token);
+            byte[] payload = new byte[8192];
+            await db.Database.ExecuteSqlAsync($"INSERT INTO service.IncidentEvidence (ServiceId,Minute,Signal,Payload) VALUES ({service.Id},{now},1,{payload})", token);
+            await db.Database.MigrateAsync(token);
+            db.IncidentEvidence.Add(new IncidentEvidence { ServiceId = service.Id, Minute = now, Signal = 2, Payload = payload });
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(2, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM service.IncidentEvidence WHERE DATALENGTH(Payload)<8192").SingleAsync(token));
+            foreach (IncidentEvidence row in await db.IncidentEvidence.AsNoTracking().ToArrayAsync(token))
+                Assert.AreSequenceEqual(payload, row.Payload);
+            await db.Database.MigrateAsync(previous, token);
+            Assert.AreEqual(2, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM service.IncidentEvidence WHERE Payload = {payload}").SingleAsync(token));
+        }, context.CancellationToken);
+
     [TestMethod]
     [TestCategory("Integration")]
     public async Task SharedBufferRecordsLatestReceptionForEachServiceAndSignal()
@@ -104,7 +128,7 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, now.AddDays(-9), token);
+            MonitoredService service = await AddServiceAsync(db, now.AddDays(-9), token);
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(now.AddMinutes(-5));
             ResourceMetrics resource = new() { Resource = new() };
             ScopeMetrics scope = new() { Scope = new() { Name = "http" } };
@@ -121,7 +145,7 @@ public sealed class StabilityTests(TestContext context)
                 point.ExplicitBounds.Add(2);
                 point.BucketCounts.Add([count, 0]);
                 MetricIngestion.MetricGroup group = new(3, metric, [new(point, point.TimeUnixNano, start)]);
-                await StabilityMetricWriter.RecordAsync(db, source.Id, service.Id, null, resource, scope, group, now, new(), token);
+                await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, null, resource, scope, group, now, new(), token);
                 await db.SaveChangesAsync(token);
             }
             StabilityMetric measured = await db.StabilityMetrics.AsNoTracking().SingleAsync(token);
@@ -174,7 +198,7 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-6));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-1), token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-1), token);
             MetricExport first = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(firstConnection, new()));
             MetricExport second = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(secondConnection, new()));
             await ExportAsync(first, ResourceFor("node", minute, 1));
@@ -228,7 +252,7 @@ public sealed class StabilityTests(TestContext context)
             async Task ExportAsync(MetricExport exporter, ResourceMetrics resource)
             {
                 ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
-                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(source.Id, request, token)).Status);
+                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(false, request, token)).Status);
             }
         }, context.CancellationToken);
     }
@@ -247,7 +271,7 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-4));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-1), token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-1), token);
             MetricExport exporter = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(redis, new()));
             await ExportAsync(ResourceFor("node", minute, 1));
 
@@ -277,7 +301,7 @@ public sealed class StabilityTests(TestContext context)
             async Task ExportAsync(ResourceMetrics resource)
             {
                 ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
-                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(source.Id, request, token)).Status);
+                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(false, request, token)).Status);
             }
         }, context.CancellationToken);
     }
@@ -300,8 +324,8 @@ public sealed class StabilityTests(TestContext context)
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-3));
             DateTimeOffset old = new(minute.UtcDateTime.Date.AddDays(-4).AddHours(12));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, old.AddMinutes(-5), token, self);
-            Guid? instance = self ? await AddInstanceAsync(db, source.Id, "self-node", token) : null;
+            MonitoredService service = await AddServiceAsync(db, old.AddMinutes(-5), token, self);
+            Guid? instance = self ? await AddInstanceAsync(db, service.Id, "self-node", token) : null;
             HealthTarget target = new(service.Id, instance, "http://health.example/ready", 30, 5, 3, 2, old);
             byte state = self ? (byte)EvaluatedHealth.Unknown : (byte)EvaluatedHealth.Unhealthy;
             byte reason = self ? HealthIntervalHistory.MissingEvidence : (byte)0;
@@ -409,12 +433,12 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-3));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
             ExportMetricsServiceRequest request = new() { ResourceMetrics = {
                 ResourceFor("node-a", minute, 120), ResourceFor("node-b", minute, 120)
             } };
             MetricExport legacy = new(factory, new RecordingCandidateObserver());
-            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(false, request, token)).Status);
             Assert.AreEqual(240, await db.MetricPoints.CountAsync(token));
             const string legacyUsage = """
                 SELECT COALESCE(SUM([used_page_count]), 0) AS [Value] FROM sys.dm_db_partition_stats
@@ -430,8 +454,8 @@ public sealed class StabilityTests(TestContext context)
             MetricExport sender = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(first, policy));
             DiagnosticBuffer otherBuffer = new(second, policy);
             MetricExport receiver = new(factory, new RecordingCandidateObserver(), otherBuffer);
-            Assert.AreEqual(ExportStatus.Complete, (await sender.WriteAsync(source.Id, request, token)).Status);
-            Assert.AreEqual(ExportStatus.Complete, (await receiver.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await sender.WriteAsync(false, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await receiver.WriteAsync(false, request, token)).Status);
             Assert.AreEqual(240, await db.MetricPoints.CountAsync(token));
             Assert.AreEqual(2, await db.StabilityMetrics.CountAsync(token));
             Assert.AreEqual(2, await db.StabilityMetricCursors.CountAsync(token));
@@ -456,7 +480,7 @@ public sealed class StabilityTests(TestContext context)
             ExportMetricsServiceRequest earlier = new() { ResourceMetrics = {
                 ResourceFor("node-a", previousMinute, 25), ResourceFor("node-b", previousMinute, 25)
             } };
-            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(source.Id, earlier, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(false, earlier, token)).Status);
             ServiceHttpMetrics combined = await new StabilityReader(factory).ReadRangeAsync(service.Id, previousMinute,
                 minute.AddMinutes(1), new HttpMetricRangeReader(factory), token);
             Assert.AreEqual(290L, combined.RequestCount);
@@ -482,14 +506,14 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset first = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-5));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, first.AddMinutes(-5), token);
+            MonitoredService service = await AddServiceAsync(db, first.AddMinutes(-5), token);
             ResourceMetrics older = ResourceFor("old", first, 5);
             ResourceMetrics newer = ResourceFor("new", first.AddMinutes(1), 10);
             ExportMetricsServiceRequest request = new();
             ResourceMetrics[] ordered = newestFirst ? [newer, older] : [older, newer];
             request.ResourceMetrics.Add(ordered);
             MetricExport export = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(redis, new()));
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             Assert.AreEqual(first, await db.StabilityServiceStates.Select(x => x.FirstHttpMinute).SingleAsync(token));
             ServiceHttpMetrics? result = await new StabilityReader(factory).ReadAsync(service.Id, first, first.AddMinutes(2), token);
             Assert.IsNotNull(result);
@@ -508,9 +532,9 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset day = new(DateTime.UtcNow.Date.AddDays(-4));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, day.AddDays(-1), token);
-            Guid first = await AddInstanceAsync(db, source.Id, "first", token);
-            Guid second = await AddInstanceAsync(db, source.Id, "second", token);
+            MonitoredService service = await AddServiceAsync(db, day.AddDays(-1), token);
+            Guid first = await AddInstanceAsync(db, service.Id, "first", token);
+            Guid second = await AddInstanceAsync(db, service.Id, "second", token);
             for (int index = 0; index <= 1000; index++)
             {
                 DateTimeOffset minute = day.AddMinutes(index);
@@ -539,9 +563,9 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-5));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
-            Guid archiveNode = await AddInstanceAsync(db, source.Id, "archive-node", token);
-            Guid legacyNode = await AddInstanceAsync(db, source.Id, "legacy-node", token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid archiveNode = await AddInstanceAsync(db, service.Id, "archive-node", token);
+            Guid legacyNode = await AddInstanceAsync(db, service.Id, "legacy-node", token);
             ByteString trace = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 16).ToArray());
             string traceHex = Convert.ToHexStringLower(trace.Span);
             ScopeLogs scope = new();
@@ -614,9 +638,9 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-5));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
-            Guid firstInstance = await AddInstanceAsync(db, source.Id, "node-a", token);
-            Guid secondInstance = await AddInstanceAsync(db, source.Id, "node-b", token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid firstInstance = await AddInstanceAsync(db, service.Id, "node-a", token);
+            Guid secondInstance = await AddInstanceAsync(db, service.Id, "node-b", token);
             byte[] originalVersion = service.Version;
             StabilityMetric first = new() { ServiceId = service.Id, InstanceId = firstInstance, Start = minute, Requests = 15 };
             db.StabilityMetrics.Add(first);
@@ -674,12 +698,12 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-4));
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
-            Guid instance = await AddInstanceAsync(db, source.Id, "node", token);
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid instance = await AddInstanceAsync(db, service.Id, "node", token);
             db.StabilityMetrics.Add(new() { ServiceId = service.Id, InstanceId = instance, Start = minute, PeakCpu = 0.9 });
             if (hasPreviouslyEvaluatedPeer)
             {
-                Guid peer = await AddInstanceAsync(db, source.Id, "peer", token);
+                Guid peer = await AddInstanceAsync(db, service.Id, "peer", token);
                 db.StabilityMetrics.Add(new() { ServiceId = service.Id, InstanceId = peer, Start = minute.AddMinutes(1), PeakCpu = 0.5 });
             }
             await db.SaveChangesAsync(token);
@@ -721,16 +745,16 @@ public sealed class StabilityTests(TestContext context)
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset day = new(DateTime.UtcNow.Date.AddDays(-4));
             DateTimeOffset cutover = day.AddHours(12);
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, day.AddDays(-1), token);
-            Guid instance = await AddInstanceAsync(db, source.Id, "node", token);
+            MonitoredService service = await AddServiceAsync(db, day.AddDays(-1), token);
+            Guid instance = await AddInstanceAsync(db, service.Id, "node", token);
             MetricExport legacy = new(factory, new RecordingCandidateObserver());
             ExportMetricsServiceRequest before = new() { ResourceMetrics = { ResourceFor("node", cutover.AddMinutes(-1), 5) } };
-            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(source.Id, before, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(false, before, token)).Status);
             ResourceMetrics resource = ResourceFor("node", cutover, 10);
             ScopeMetrics scope = Assert.ContainsSingle(resource.ScopeMetrics);
             Assert.IsTrue(MetricIngestion.TryPrepare(resource, scope, Assert.ContainsSingle(scope.Metrics), out MetricIngestion.MetricGroup? data));
             Assert.IsNotNull(data);
-            await StabilityMetricWriter.RecordAsync(db, source.Id, service.Id, instance, resource, scope, data, cutover.AddMinutes(1), new(), token);
+            await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, instance, resource, scope, data, cutover.AddMinutes(1), new(), token);
             await db.SaveChangesAsync(token);
 
             ResourceMetrics delayed = ResourceFor("node", cutover.AddMinutes(-1), 5);
@@ -739,7 +763,7 @@ public sealed class StabilityTests(TestContext context)
             Assert.IsTrue(MetricIngestion.TryPrepare(delayed, delayedScope, Assert.ContainsSingle(delayedScope.Metrics),
                 out MetricIngestion.MetricGroup? delayedData));
             Assert.IsNotNull(delayedData);
-            await StabilityMetricWriter.RecordAsync(db, source.Id, service.Id, instance, delayed, delayedScope, delayedData,
+            await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, instance, delayed, delayedScope, delayedData,
                 cutover.AddMinutes(2), new(), token);
             await db.SaveChangesAsync(token);
             Assert.AreEqual(cutover, await db.StabilityServiceStates.AsNoTracking().Select(x => x.FirstHttpMinute).SingleAsync(token));
@@ -765,14 +789,10 @@ public sealed class StabilityTests(TestContext context)
             using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint!);
             Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options);
-            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>()
-                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            await using (LogAdmissionDbContext quota = new(quotaOptions))
-                await quota.Database.MigrateAsync(token);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, now.AddMinutes(-5), token);
+            MonitoredService service = await AddServiceAsync(db, now.AddMinutes(-5), token);
             ulong start = (ulong)now.AddSeconds(-10).ToUnixTimeMilliseconds() * 1_000_000;
             Span SpanFor(byte trace, byte span, ulong duration) => new()
             {
@@ -794,7 +814,7 @@ public sealed class StabilityTests(TestContext context)
             DiagnosticBuffer buffer = new(redis, new());
             TraceEvidenceDelivery timeline = new();
             TraceExport export = new(factory, new RecordingCandidateObserver(), timeline, buffer);
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(false, request, token)).Status);
             DiagnosticMinute capture = await buffer.ReadMinuteAsync(service.Id, now, token);
             if (capture.Batches.Count == 0) capture = await buffer.ReadMinuteAsync(service.Id, now.AddMinutes(1), token);
             DiagnosticBatch packed = Assert.ContainsSingle(capture.Batches);
@@ -889,14 +909,13 @@ public sealed class StabilityTests(TestContext context)
         }
     }
 
-    private static async Task<(ServiceSource, MonitoredService)> AddServiceAsync(ServiceObservabilityDbContext db,
+    private static async Task<MonitoredService> AddServiceAsync(ServiceObservabilityDbContext db,
         DateTimeOffset start, CancellationToken token, bool self = false)
     {
-        ServiceSource source = self ? ServiceSource.CreateSelf(start) : new("stability", new byte[32], start);
-        MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
-        db.AddRange(source, service);
+        MonitoredService service = new(new ServiceCandidate(self, "orders", "prod", "Orders", start), start);
+        db.Services.Add(service);
         await db.SaveChangesAsync(token);
-        return (source, service);
+        return service;
     }
 
     private sealed class Factory(DbContextOptions<ServiceObservabilityDbContext> options) : IDbContextFactory<ServiceObservabilityDbContext>

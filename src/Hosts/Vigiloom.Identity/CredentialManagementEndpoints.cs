@@ -13,24 +13,24 @@ internal static class CredentialManagementEndpoints
     public static void MapCredentialManagementEndpoints(this WebApplication app)
     {
         app.MapPost("/internal/identity/credentials/list", async (CredentialListRequest request, HttpContext context,
-            AdministratorActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
+            AccountActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (!Enum.IsDefined(request.Filter)) return Results.BadRequest();
-            return Results.Ok(await credentials.ListAsync(actor, request.Page, token, request.Filter, request.SelectedId));
+            return Results.Ok(await credentials.ListAsync(actor, request.Page, token, request.Filter, request.SelectedId, request.AllOwners));
         });
         app.MapPost("/internal/identity/credentials/issue", async (CredentialIssueRequest request, HttpContext context,
-            AdministratorActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
+            AccountActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            return Results.Ok(await credentials.IssueAsync(actor, request.Name, request.CanWrite, request.Days, request.Password, token));
+            return Results.Ok(await credentials.IssueAsync(actor, request.Name, request.CanWrite, request.Days, request.Password, token, request.Uses));
         });
         app.MapPost("/internal/identity/credentials/revoke", async (CredentialRevokeRequest request, HttpContext context,
-            AdministratorActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
+            AccountActorValidator actors, ApiCredentials credentials, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);

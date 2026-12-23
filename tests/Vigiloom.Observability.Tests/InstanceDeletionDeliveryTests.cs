@@ -7,7 +7,6 @@ using Microsoft.Extensions.Configuration;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Messaging;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
@@ -51,26 +50,23 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await using OperationsDbContext operations = new(Options<OperationsDbContext>("operations"));
             DbContextOptions<CentralLogsDbContext> logsOptions = Options<CentralLogsDbContext>("logs", "__EFMigrationsHistory_CentralLogs");
             await using CentralLogsDbContext logs = new(logsOptions);
-            await using LogAdmissionDbContext quota = new(Options<LogAdmissionDbContext>("logquota"));
             await db.Database.MigrateAsync(token);
             await resources.Database.MigrateAsync(token);
             await links.Database.MigrateAsync(token);
             await scheduling.Database.MigrateAsync(token);
             await operations.Database.MigrateAsync(token);
             await logs.Database.MigrateAsync(token);
-            await quota.Database.MigrateAsync(token);
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Guid actor = Guid.CreateVersion7();
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
-            db.Sources.Add(source);
+            MonitoredService service = new(new ServiceCandidate(false, "orders", "prod", "Orders", now), now);
+
             db.Services.Add(service);
             await db.SaveChangesAsync(token);
             await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
             {
                 await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-                    source.Id, "orders", "prod", "old", token);
+                    service.Id, "orders", "prod", "old", token);
                 await transaction.CommitAsync(token);
             }
             ServiceInstance instance = await db.Instances.AsNoTracking().SingleAsync(token);
@@ -88,7 +84,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await links.SaveChangesAsync(token);
             TimelineWriter timeline = new();
             ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), timeline);
-            ApplicationLogSubmission Report(Guid id) => new(source.Id, service.Id, id, [], [], "", "",
+            ApplicationLogSubmission Report(Guid id) => new(service.Id, service.Id, id, [], [], "", "",
                 [new(now, false, false, null, null, [1])]);
             ApplicationLogSubmission[] mixed = [Report(instance.Id), Report(other.ServiceInstanceId)];
             Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveBatchAsync(mixed, token)).Status);
@@ -126,7 +122,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             LineDelivery sharedDelivery = Delivery(0, 3);
             operations.Set<LineDelivery>().AddRange(Delivery(0, 1), Delivery(0, 2), sharedDelivery);
             await operations.SaveChangesAsync(token);
-            OutboxWriter writer = new([new Fixtures.NoopTemporalOutboxHandler()]);
+            OutboxWriter writer = new([new Fixtures.NoopEventOutboxHandler()]);
             ServiceInstanceAdministration admin = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(observations),
                 new EventAuditWriter(writer));
             EventOutbox failing = new(new OutboxWriter([]));

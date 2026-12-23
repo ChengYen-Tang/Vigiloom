@@ -31,8 +31,7 @@ public sealed class ServiceDiscoveryApiTests(TestContext context)
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
 
-            await VerifyAsync("sources", new { Name = "Billing" });
-            await VerifyAsync("services", new RegisterApplicationInput(Guid.CreateVersion7(), "orders", "production", "Orders", ""));
+            await VerifyAsync("services", new RegisterApplicationInput( "orders", "production", "Orders", ""));
 
             async Task VerifyAsync<TRequest>(string route, TRequest input)
             {

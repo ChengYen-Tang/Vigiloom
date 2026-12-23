@@ -1,10 +1,9 @@
+@using Vigiloom.Infrastructure.Clients.Management
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
-@using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Resources
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
-@inject SourceManagement Sources
 @inject ApplicationRegistrationClient Registration
 @inject HealthAdmin Health
 @inject NavigationManager Navigation
@@ -18,23 +17,13 @@
         <EditForm Model="Input" FormName="app-add" method="post" OnValidSubmit="AddAsync" class="form-grid">
             <DataAnnotationsValidator />
             <label>@T("顯示名稱", "显示名称", "Display name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
-            <label>@T("遙測來源", "遥测来源", "Telemetry source")
-                <InputSelect @bind-Value="Input.Source" required>
-                    <option value="">@T("選擇遙測來源", "选择遥测来源", "Select a telemetry source")</option>
-                    @foreach (ServiceSourceSummary source in sources) { <option value="@source.Id">@source.Name</option> }
-                </InputSelect>
-            </label>
-            @if (sources.Count == 0)
-            {
-                <a href="@QueryHelpers.AddQueryString("/settings/collector?issue=true", "applicationReturn", QueryHelpers.AddQueryString(Close, "add", "true"))">@T("新增遙測來源", "新增遥测来源", "Add telemetry source")</a>
-            }
             <div class="application-identity">
                 <label>@T("服務名稱", "服务名称", "Service name")
                     <InputText @bind-Value="Input.Key" required maxlength="128" />
                     <small>service.name</small>
                 </label>
                 <label>@T("部署環境", "部署环境", "Environment")
-                    <InputText @bind-Value="Input.Environment" required maxlength="128" />
+                    <InputText @bind-Value="Input.Environment" required maxlength="64" />
                     <small>deployment.environment.name</small>
                 </label>
                 <label>@T("命名空間（選填）", "命名空间（选填）", "Namespace (optional)")
@@ -45,7 +34,7 @@
             <div class="application-health-fields">
                 <HealthModeFields Mode="Input.Mode" Endpoint="@Input.Endpoint" Optional="true" />
             </div>
-            <div><button type="submit" disabled="@(sources.Count == 0)" class="button primary">@T("加入", "加入", "Add")</button></div>
+            <div><button type="submit" class="button primary">@T("加入", "加入", "Add")</button></div>
         </EditForm>
     }
 </WorkspaceDialog>
@@ -54,19 +43,15 @@
     [Parameter, EditorRequired] public string Close { get; set; } = "/services";
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "app-add")] private Entry Input { get; set; } = default!;
-    private IReadOnlyList<ServiceSourceSummary> sources = [];
     private string? notice;
     private Guid? saved;
 
-    protected override async Task OnParametersSetAsync()
-    {
-        Input ??= new();
-        sources = await Sources.ActiveAsync(HttpContext.RequestAborted);
-    }
+
+    protected override void OnParametersSet() => Input ??= new();
 
     private async Task AddAsync()
     {
-        if (Input.Source is not { Version: 7 } source || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
         string endpoint = Input.Mode == HealthCollectionMode.Push ? "" : (Input.Endpoint?.Trim() ?? "");
         if (endpoint.Length > 0 && (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) ||
             uri is not { Scheme: "http" or "https", Host.Length: > 0, UserInfo.Length: 0, Fragment.Length: 0 }))
@@ -77,7 +62,7 @@
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
-            RegisterApplicationResult application = await Registration.RegisterAsync(new(source, Input.Key.Trim(), Input.Environment.Trim(),
+            RegisterApplicationResult application = await Registration.RegisterAsync(new(Input.Key.Trim(), Input.Environment.Trim(),
                 Input.Name.Trim(), Input.Namespace?.Trim() ?? "", actor), token);
             saved = application.ServiceId;
             if (!application.Created || endpoint.Length == 0 && Input.Mode != HealthCollectionMode.Push)
@@ -95,6 +80,10 @@
             if (result.Status == HealthTargetStatus.Saved) Navigation.NavigateTo($"/services/{application.ServiceId:D}", forceLoad: true);
             else notice = T("服務已加入，健康檢查未儲存。", "服务已加入，健康检查未保存。", "Application added. Health check could not be saved.");
         }
+        catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Conflict && saved is null)
+        {
+            notice = T("請確認服務名稱、環境與命名空間是否重複。", "请确认服务名称、环境与命名空间是否重复。", "Check for a duplicate service name, environment and namespace.");
+        }
         catch (HttpRequestException exception)
         {
             Logger.LogWarning("Application registration returned {StatusCode}.", exception.StatusCode);
@@ -107,10 +96,9 @@
     private sealed class Entry
     {
         [Required, StringLength(128)] public string Name { get; set; } = "";
-        [Required] public Guid? Source { get; set; }
         [Required, StringLength(128)] public string Key { get; set; } = "";
         [StringLength(128)] public string? Namespace { get; set; }
-        [Required, StringLength(128)] public string Environment { get; set; } = "";
+        [Required, StringLength(64)] public string Environment { get; set; } = "";
         [StringLength(2048)] public string? Endpoint { get; set; }
         [EnumDataType(typeof(HealthCollectionMode))] public HealthCollectionMode Mode { get; set; }
     }

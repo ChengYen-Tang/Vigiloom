@@ -10,8 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Hosting;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 
 namespace Vigiloom.Web.Tests;
@@ -60,7 +59,7 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
             })));
         using HttpClient startup = resources.CreateClient();
         IHttpClientFactory clients = resources.Services.GetRequiredService<IHttpClientFactory>();
-        foreach (string? name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion", "ObservationSourceVerifier" })
+        foreach (string? name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion" })
         {
             using HttpClient client = clients.CreateClient(name);
             Assert.AreEqual("host", await client.GetStringAsync("http://test-host/probe", context.CancellationToken));
@@ -79,7 +78,6 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
         using WebApplicationFactory<OperationsHost::Program> host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
         {
             web.UseSetting("Hangfire:Enabled", "false");
-            web.UseSetting("Temporal:EnableOperationsWorker", "false");
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Operations"] = "Server=localhost;Database=unused;Integrated Security=true;Encrypt=false",
@@ -97,4 +95,3 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
         Assert.AreEqual("identity", await client.GetStringAsync("/probe", context.CancellationToken));
     }
 }
-

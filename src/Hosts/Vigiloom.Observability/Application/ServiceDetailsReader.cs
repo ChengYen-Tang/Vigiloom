@@ -23,7 +23,6 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         ServiceDetails? result = await db.Services.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new ServiceDetails(x.Id, x.DisplayName, x.ServiceKey, x.ServiceNamespace, x.Environment, x.ApprovedAt, x.RevokedAt != null,
-                db.Sources.Any(source => source.Id == x.SourceId && source.RevokedAt != null),
                 db.LogRecords.Where(log => log.ServiceId == x.Id).Max(log => (DateTimeOffset?)log.ReceivedAt),
                 db.MetricPoints.Where(metric => metric.ServiceId == x.Id).Max(metric => (DateTimeOffset?)metric.ReceivedAt),
                 db.TraceSpans.Where(span => span.ServiceId == x.Id).Max(span => (DateTimeOffset?)span.ReceivedAt), default))
@@ -63,7 +62,14 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
             .OrderBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize + 1)
             .Select(x => new ServiceInstanceDetails(x.Id, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt != null))
             .ToArrayAsync(token);
-        IReadOnlyDictionary<Guid, ServiceHealthState>? states = (await new HealthStatusReader(contexts).ReadManyAsync([id], token)).GetValueOrDefault(id)?.InstanceStates;
-        return new ServiceInstancePage(rows.Take(PageSize).Select(x => x with { Health = states?.GetValueOrDefault(x.Id) }).ToArray(), rows.Length > PageSize);
+        HealthStatusReader.OverviewStatus? status = (await new HealthStatusReader(contexts)
+            .ReadManyAsync([id], token, includeDependencies: true)).GetValueOrDefault(id);
+        return new ServiceInstancePage(rows.Take(PageSize).Select(item =>
+        {
+            ServiceInstanceDetails result = item with { Health = status?.InstanceStates?.GetValueOrDefault(item.Id) };
+            if (!item.Retired && status?.Dependencies?.TryGetValue(item.Id, out (DateTimeOffset At, DependencyCheck[] Checks) snapshot) == true)
+                result = result with { Dependencies = snapshot.Checks, CheckedAt = snapshot.At };
+            return result;
+        }).ToArray(), rows.Length > PageSize);
     }
 }

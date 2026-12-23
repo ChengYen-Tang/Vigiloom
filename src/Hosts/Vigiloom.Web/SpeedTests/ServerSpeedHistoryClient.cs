@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Network;
 using Microsoft.AspNetCore.Components.Authorization;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Web.Authentication;

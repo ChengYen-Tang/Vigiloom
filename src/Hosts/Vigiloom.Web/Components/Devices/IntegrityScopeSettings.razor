@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Security
 @page "/devices/{Id:guid}/integrity-scopes"
 @page "/devices/{Id:guid}/integrity-scopes/{ScopeId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]

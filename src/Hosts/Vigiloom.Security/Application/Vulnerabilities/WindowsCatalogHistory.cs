@@ -22,7 +22,8 @@ internal static class WindowsCatalogHistory
             FROM security.VulnerabilityCoverage c
             JOIN security.VulnerabilityFindings f ON f.DeviceId = c.DeviceId AND f.SourceId = c.SourceId AND f.LastRunId = c.RunId
             JOIN security.VulnerabilityEvaluations e ON e.FindingId = f.Id AND e.RunId = COALESCE(f.LastEvidenceRunId, f.LastRunId)
-            CROSS APPLY OPENJSON(CASE WHEN ISJSON(e.WindowsEvidence) = 1 THEN e.WindowsEvidence END, '$.CatalogReferences')
+            JOIN security.WindowsFindingEvidence w ON w.RowId = e.WindowsEvidenceId
+            CROSS APPLY OPENJSON(CASE WHEN ISJSON(w.Content) = 1 THEN w.Content END, '$.CatalogReferences')
                 WITH (InstalledKb nvarchar(64), SupersededKb nvarchar(64), UpdateId uniqueidentifier, ObservedAt datetimeoffset) r
             WHERE c.DeviceId = {owner.DeviceId} AND c.SourceId = {sourceId} AND f.PackageKey = {product}
               AND e.AgentId = {owner.AgentId} AND e.DeviceGeneration = {owner.DeviceGeneration}

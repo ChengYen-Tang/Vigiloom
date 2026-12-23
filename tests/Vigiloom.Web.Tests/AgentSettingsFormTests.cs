@@ -1,3 +1,6 @@
+using Vigiloom.Infrastructure.Clients.Packages;
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
+using Vigiloom.Infrastructure.Clients.Network;
 using System.Net;
 using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
@@ -10,7 +13,7 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -49,9 +52,9 @@ public sealed class AgentSettingsFormTests(TestContext context)
                     services.AddSingleton<IAgentMetricSettings>(metrics);
                     services.RemoveAll<IAgentQueueCapacitySettings>();
                     services.AddSingleton<IAgentQueueCapacitySettings>(capacity);
-                    services.AddHttpClient<Network.RemotePingStatusReader>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
-                    services.AddHttpClient<HostMonitoring.RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
-                    services.AddHttpClient<AgentVersions.RemoteAgentOwnership>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
+                    services.AddHttpClient<RemotePingStatusReader>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
+                    services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
+                    services.AddHttpClient<RemoteAgentOwnership>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceResponse(deviceId));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => inventory);
                 });

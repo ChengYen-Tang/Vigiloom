@@ -15,6 +15,7 @@
     <Project Path="src/Hosts/Vigiloom.Gateway/Vigiloom.Gateway.csproj" />
     <Project Path="src/Hosts/Vigiloom.Identity/Vigiloom.Identity.csproj" />
     <Project Path="src/Hosts/Vigiloom.Migrator/Vigiloom.Migrator.csproj" />
+    <Project Path="src/Hosts/Vigiloom.Mcp/Vigiloom.Mcp.csproj" />
     <Project Path="src/Hosts/Vigiloom.Resources/Vigiloom.Resources.csproj" />
     <Project Path="src/Hosts/Vigiloom.Web.Client/Vigiloom.Web.Client.csproj" />
     <Project Path="src/Hosts/Vigiloom.Web/Vigiloom.Web.csproj" />
@@ -39,6 +40,7 @@
     <Project Path="tools/Vigiloom.Testing.AgentHost/Vigiloom.Testing.AgentHost.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Vigiloom.Mcp.Tests/Vigiloom.Mcp.Tests.csproj" />
     <Project Path="tests/Vigiloom.Gateway.Tests/Vigiloom.Gateway.Tests.csproj" />
     <Project Path="tests/Vigiloom.HostMonitoring.Tests/Vigiloom.HostMonitoring.Tests.csproj" />
     <Project Path="tests/Vigiloom.Migrator.Tests/Vigiloom.Migrator.Tests.csproj" />
@@ -51,7 +53,6 @@
     <Project Path="tests/Vigiloom.Contracts.Tests/Vigiloom.Contracts.Tests.csproj" />
     <Project Path="tests/Vigiloom.Infrastructure.Tests/Vigiloom.Infrastructure.Tests.csproj" />
     <Project Path="tests/Vigiloom.Identity.Tests/Vigiloom.Identity.Tests.csproj" />
-    <Project Path="tests/Vigiloom.MessagingProbe/Vigiloom.MessagingProbe.csproj" />
     <Project Path="tests/Vigiloom.Network.Tests/Vigiloom.Network.Tests.csproj" />
     <Project Path="tests/Vigiloom.Resources.Tests/Vigiloom.Resources.Tests.csproj" />
     <Project Path="tests/Vigiloom.Observability.Tests/Vigiloom.Observability.Tests.csproj" />

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Applications;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -13,8 +14,7 @@ using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
-using Vigiloom.Web.Groups;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -144,7 +144,7 @@ public sealed class DeviceCreatePageTests(TestContext context)
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
-                services.AddHttpClient<Vigiloom.Web.Publishing.RemotePublicationManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
+                services.AddHttpClient<RemotePublicationManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups(devices.Group));
                 services.RemoveAll<IPingStatusReader>();

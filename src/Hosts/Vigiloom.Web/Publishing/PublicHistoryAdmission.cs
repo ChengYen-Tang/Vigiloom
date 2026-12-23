@@ -5,7 +5,8 @@ internal sealed class PublicHistoryAdmission : IDisposable
 {
     public PublicHistoryAdmission() : this(TimeSpan.FromSeconds(15), TimeProvider.System) { }
     internal PublicHistoryAdmission(TimeSpan timeout, TimeProvider clock) => (Timeout, Clock) = (timeout, clock);
-    internal SemaphoreSlim Gate { get; } = new(2, 2);
+    internal const int Capacity = 2;
+    internal SemaphoreSlim Gate { get; } = new(Capacity, Capacity);
     internal TimeSpan Timeout { get; }
     internal TimeProvider Clock { get; }
     internal async Task<T?> ReadAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken token) where T : class

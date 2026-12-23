@@ -269,7 +269,11 @@ internal static class IntelligenceModel
         msrc.HasIndex(x => new { x.RevisionId, x.DocumentId }).IsUnique();
         msrc.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MsrcArtifact> msrcArtifact = model.Entity<MsrcArtifact>();
-        msrcArtifact.ToTable("MsrcArtifacts", t => t.HasCheckConstraint("CK_MsrcArtifacts_Content", "DATALENGTH([Content]) BETWEEN 1 AND 67108864"));
+        msrcArtifact.ToTable("MsrcArtifacts", t =>
+        {
+            t.HasCheckConstraint("CK_MsrcArtifacts_Content", "DATALENGTH([Content]) BETWEEN 1 AND 67108864");
+            t.HasCheckConstraint("CK_MsrcArtifacts_OriginalLength", "[OriginalLength] IS NULL OR [OriginalLength] BETWEEN 1 AND 67108864");
+        });
         msrcArtifact.HasKey(x => x.RowId).IsClustered();
         msrcArtifact.Property(x => x.RowId).UseIdentityColumn();
         msrcArtifact.Property(x => x.Digest).HasColumnType("binary(32)").IsRequired();

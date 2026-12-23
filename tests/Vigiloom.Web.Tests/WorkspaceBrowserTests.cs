@@ -87,6 +87,24 @@ public sealed class WorkspaceBrowserTests
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
             await OpenAccountMenuAsync(page);
+            await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "修改密碼", Exact = true })).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "個人存取權杖" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "建立 PAT" }).ClickAsync();
+            ILocator patDialog = page.Locator("dialog[open]");
+            await patDialog.Locator("input[name='Input.Name']").FillAsync("local test");
+            await patDialog.GetByLabel("API", new() { Exact = true }).CheckAsync();
+            await patDialog.GetByLabel("MCP", new() { Exact = true }).CheckAsync();
+            await patDialog.Locator("select[name='Input.CanWrite']").SelectOptionAsync("true");
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } patFolder)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(patFolder, "pat-create.png") });
+            await patDialog.Locator("input[type=password]").FillAsync("Strong-Password-123");
+            await patDialog.GetByRole(AriaRole.Button, new() { Name = "建立 PAT" }).ClickAsync();
+            await Assertions.Expect(patDialog.Locator("textarea[readonly]")).ToBeVisibleAsync();
+            await patDialog.GetByRole(AriaRole.Link, new() { Name = "完成" }).ClickAsync();
+            await Assertions.Expect(patDialog.Locator("tbody")).ToContainTextAsync("API + MCP · 管理員");
+            await patDialog.Locator("[data-dialog-close]").First.ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
+            await OpenAccountMenuAsync(page);
             const string startScript = "**/start*.js";
             TaskCompletionSource startRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -120,6 +138,8 @@ public sealed class WorkspaceBrowserTests
             await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
 
             await page.Locator(".rail a[href='/settings']").ClickAsync();
+            await Assertions.Expect(page.Locator(".settings-sections")).ToContainTextAsync("使用者與角色");
+            await Assertions.Expect(page.Locator(".settings-sections a[href*='/account/change-password']")).ToHaveCountAsync(0);
             await page.SetViewportSizeAsync(390, 844);
             await page.GetByRole(AriaRole.Searchbox, new() { Name = "設定名稱" }).FillAsync("角色");
             await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
@@ -305,21 +325,32 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 });
-            DateTimeOffset latestCookieExpiration = DateTimeOffset.UtcNow + cookieLifetime;
+            async Task<DateTimeOffset> BrowserTicketExpiryAsync()
+            {
+                string value = (await context.CookiesAsync()).Single(item => item.Name == cookie.Cookie.Name).Value;
+                return cookie.TicketDataFormat.Unprotect(value)?.Properties.ExpiresUtc
+                    ?? throw new AssertFailedException("The browser has no readable application ticket with an expiry.");
+            }
+
+            DateTimeOffset originalExpiry = await BrowserTicketExpiryAsync();
+            // Keep the original account component open so live updates don't replace it during the wait.
+            await OpenAccountMenuAsync(page);
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
             if (renew)
             {
                 // Another tab makes an authenticated HTTP request while the original circuit stays open.
-                await Task.Delay(cookieLifetime / 2 + TimeSpan.FromSeconds(1), token);
+                TimeSpan untilRenewal = originalExpiry - cookieLifetime / 2 + TimeSpan.FromSeconds(1) - DateTimeOffset.UtcNow;
+                if (untilRenewal > TimeSpan.Zero) await Task.Delay(untilRenewal, token);
                 await using IAPIResponse response = await context.APIRequest.GetAsync(baseAddress + "/api/v1/workspace/identity");
                 Assert.AreEqual(200, response.Status);
+                Assert.IsGreaterThan(originalExpiry, await BrowserTicketExpiryAsync());
             }
-            TimeSpan remaining = latestCookieExpiration - DateTimeOffset.UtcNow;
+            TimeSpan remaining = originalExpiry - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
             if (renew)
             {
-                await OpenAccountMenuAsync(page);
+                await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server");
                 IResponse check = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(),
                     baseAddress + "/api/v1/workspace/session");

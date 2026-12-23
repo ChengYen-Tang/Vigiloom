@@ -61,8 +61,7 @@ public sealed class MetricRollupStorageTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-5);
-            ServiceSource source = new("storage", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "storage", "prod", "Storage", now), start);
+            MonitoredService service = new(new ServiceCandidate(false, "storage", "prod", "Storage", now), start);
             MetricRollupWindow window = new()
             { ServiceId = service.Id, WindowStart = start, InputRevision = 1,
                 ProjectedRevision = 1, ProjectionVersion = 2, ProjectedAt = now, IsComplete = true, RawPruned = true };
@@ -70,7 +69,7 @@ public sealed class MetricRollupStorageTests(TestContext context)
             (byte[] Payload, int Version, int? OriginalLength) encoded = MetricRollupStorage.Encode(raw);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                db.Sources.Add(source); db.Services.Add(service); db.MetricRollupWindows.Add(window);
+                db.Services.Add(service); db.MetricRollupWindows.Add(window);
                 await db.SaveChangesAsync(token);
                 db.MetricRollupSeries.AddRange(
                     Series(window.RowId, service.Id, 0, 1, raw, null),

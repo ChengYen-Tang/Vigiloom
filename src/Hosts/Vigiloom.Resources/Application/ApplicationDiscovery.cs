@@ -14,11 +14,11 @@ public sealed class ApplicationDiscovery(IDbContextFactory<ResourcesDbContext> c
 {
     public async Task<ApplicationObservationStatus> ObserveAsync(ApplicationObservation observation, CancellationToken token)
     {
-        ApplicationCandidate proposed = new(observation.SourceId, observation.ServiceKey, observation.Environment,
+        ApplicationCandidate proposed = new(false, observation.ServiceKey, observation.Environment,
             observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UnixEpoch);
         byte[] namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        return await db.ApplicationServices.AsNoTracking().AnyAsync(s => s.SourceId == proposed.SourceId &&
+        return await db.ApplicationServices.AsNoTracking().AnyAsync(s => !s.IsSelf &&
             s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment, token)
             ? ApplicationObservationStatus.AlreadyApproved : ApplicationObservationStatus.Recorded;
     }

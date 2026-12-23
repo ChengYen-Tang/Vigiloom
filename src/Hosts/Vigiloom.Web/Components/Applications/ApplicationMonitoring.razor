@@ -1,0 +1,71 @@
+@using Vigiloom.Infrastructure.Clients.Management
+@using Vigiloom.Infrastructure.Clients.Applications
+@using Vigiloom.Web.Services
+@using Vigiloom.Web.ServiceDetails
+@using Vigiloom.Contracts.Services
+@using Microsoft.AspNetCore.WebUtilities
+@inject HealthAdmin Health
+@inject ServiceQueries Queries
+
+@if (loading)
+{
+    <LoadingPanel />
+}
+else
+{
+    ApplicationStatus status = new(Workspace);
+    DateTimeOffset? latest = Workspace.LatestTelemetry;
+    <WorkspaceDialog TitleId="app-monitoring" Title="@Title" CloseUrl="@Close">
+        <div class="heading">
+            <strong>@Workspace.Detail.Name · @Workspace.Detail.Environment</strong>
+            <span class="status-mark @status.Tone">@status.Text</span>
+        </div>
+        <section class="detail-stack">
+            <h3>@T("遙測", "遥测", "Telemetry")</h3>
+            <dl class="detail-fields">
+                <div><dt>@T("最近遙測", "最近遥测", "Latest telemetry")</dt><dd>@(latest.HasValue ? ConsoleText.Time(latest) + " UTC" : T("未收到", "未收到", "Not received"))</dd></div>
+                <div><dt>@T("服務名稱", "服务名称", "Service name")</dt><dd>@Workspace.Detail.ServiceKey</dd></div>
+                @if (!string.IsNullOrEmpty(Workspace.Detail.ServiceNamespace))
+                {
+                    <div><dt>@T("命名空間", "命名空间", "Namespace")</dt><dd>@Workspace.Detail.ServiceNamespace</dd></div>
+                }
+                <div><dt>@T("實例", "实例", "Instances")</dt><dd>@(instanceNames.Length > 0 ? instanceNames : "—")</dd></div>
+            </dl>
+        </section>
+        <section class="detail-stack application-health-fields">
+            <div class="heading">
+                <h3>@T("健康檢查", "健康检查", "Health checks")</h3>
+                <a class="button" href="@QueryHelpers.AddQueryString(Close, "edit", "true")">@(targets.Count == 0 ? T("新增檢查", "新增检查", "Add check") : T("編輯健康檢查", "编辑健康检查", "Edit health checks"))</a>
+            </div>
+            @if (targets.Count == 0) { <p class="muted">@T("尚未設定健康檢查", "尚未设置健康检查", "No health check configured")</p> }
+            @foreach (HealthTargetSnapshot target in targets)
+            {
+                <div class="heading" @key="target.Id">
+                    <span class="application-target">@HealthModeFields.ModeName(target.Mode)
+                        @if (target.Mode == HealthCollectionMode.Http) { <small>@target.Endpoint</small> }
+                    </span>
+                    <small>@(target.Enabled ? T("已啟用", "已启用", "Enabled") : T("已停用", "已停用", "Disabled"))</small>
+                </div>
+            }
+        </section>
+    </WorkspaceDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public ApplicationWorkspaceData Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool loading = true;
+    private static string Title => T("健康與遙測", "健康与遥测", "Health & telemetry");
+    private IReadOnlyList<HealthTargetSnapshot> targets = [];
+    private string instanceNames = "";
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        loading = false;
+        targets = await Health.ListTargetsAsync(Workspace.Detail.Id, 1, token);
+        ServiceInstancePage? instances = Workspace.Instances ?? await Queries.InstancesAsync(Workspace.Detail.Id, 1, token);
+        instanceNames = string.Join(" · ", instances?.Items.Where(item => !item.Retired).Select(item => item.Name) ?? []);
+        if (instances?.HasMore == true) instanceNames += "…";
+    }
+}

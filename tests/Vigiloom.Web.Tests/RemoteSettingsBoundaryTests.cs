@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Security;
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Web.AgentVersions;

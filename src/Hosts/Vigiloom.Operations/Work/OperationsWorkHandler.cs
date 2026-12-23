@@ -12,7 +12,7 @@ using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations.Work;
 
-/// <summary>Persists Operations work and its Temporal delivery receipt in one transaction.</summary>
+/// <summary>Persists Operations work and its delivery receipt in one transaction.</summary>
 public sealed class OperationsWorkHandler(IConfiguration configuration, NotificationWriter notifications, OperationAuditWriter audits,
     TimelineWriter timeline, ChangeSignals? changes = null) : IServiceWorkHandler
 {
@@ -27,6 +27,12 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
                 DeviceDeleted deleted = JsonSerializer.Deserialize<DeviceDeleted>(item.Payload)
                     ?? throw new InvalidOperationException("Missing device deletion.");
                 await DeviceHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
+            }
+            else if (item.Kind == nameof(ApplicationHistoryDeleted))
+            {
+                ApplicationHistoryDeleted deleted = JsonSerializer.Deserialize<ApplicationHistoryDeleted>(item.Payload)
+                    ?? throw new InvalidOperationException("Missing application deletion.");
+                await ApplicationHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
             }
             else if (item.Kind == nameof(ServiceInstanceDeleted))
             {

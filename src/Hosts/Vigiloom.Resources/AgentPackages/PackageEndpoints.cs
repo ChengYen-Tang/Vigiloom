@@ -9,8 +9,37 @@ internal static class PackageEndpoints
     {
         api.MapGet("/agent-packages", async (int? page, PackageCatalog catalog, CancellationToken token) =>
             page is < 1 or > 20000 ? Results.BadRequest() : Results.Ok(await catalog.ListAsync(page ?? 1, token)));
+        api.MapPost("/agent-packages/fleet", async (FleetQuery query, AgentAssignments assignments, CancellationToken token) =>
+            query.Offset < 0 ? Results.BadRequest() : Results.Ok(await assignments.ReadFleetAsync(query, token)));
+        api.MapPost("/agent-packages/assign", async (FleetCommand request, AgentAssignments assignments, CancellationToken token) =>
+            request.Changes is not { Length: > 0 } ? Results.BadRequest() : Results.Ok(await assignments.AssignFleetAsync(request, token)));
         api.MapPost("/agent-packages/versions", async (string[] versions, PackageCatalog catalog, CancellationToken token) =>
             Results.Ok(await catalog.GetVersionsAsync(versions, token)));
+        api.MapPost("/agent-packages/download-progress", (DownloadPackage request, PackageCatalog catalog,
+            AgentInstallerStore installers, ILogger<PackageCatalog> logger, CancellationToken token) =>
+            Results.Stream(async output =>
+            {
+                async Task Report(string phase, int percent)
+                {
+                    await System.Text.Json.JsonSerializer.SerializeAsync(output, new { phase, percent }, cancellationToken: token);
+                    await output.WriteAsync("\n"u8.ToArray(), token);
+                    await output.FlushAsync(token);
+                }
+
+                await Report("starting", 0);
+                try
+                {
+                    bool saved = await catalog.DownloadAsync(request.Version, request.RuntimeIdentifier, token,
+                        (installer, percent) => Report(installer ? "installer" : "package", percent));
+                    await Report(!saved ? "failed" : installers.IsCached(request.Version, request.RuntimeIdentifier)
+                        ? "done" : "packageOnly", 100);
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    logger.LogWarning(error, "Agent package download failed.");
+                    await Report("failed", 0);
+                }
+            }, "application/x-ndjson"));
         api.MapPost("/agent-packages/download", async (DownloadPackage request, PackageCatalog catalog, CancellationToken token) =>
         {
             try { return await catalog.DownloadAsync(request.Version, request.RuntimeIdentifier, token) ? Results.NoContent() : Results.NotFound(); }

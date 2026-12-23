@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Clients.Overview;
 using Microsoft.AspNetCore.Components.Authorization;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Web.Authentication;

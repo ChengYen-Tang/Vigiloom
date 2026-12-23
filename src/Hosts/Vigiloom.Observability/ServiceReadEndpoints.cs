@@ -63,12 +63,17 @@ internal static class ServiceReadEndpoints
             return Results.Ok(await reader.EvidenceAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token));
         }).Produces<ServiceEvidencePage<ServiceIncidentEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Read retained incident evidence");
-        group.MapGet("/health-observations", async (Guid id, HealthObservationReader reader, HttpContext context, CancellationToken token, int page = 1) =>
+        group.MapGet("/health-observations", async (Guid id, HealthObservationReader reader, HttpContext context,
+            CancellationToken token, int page = 1, DateTimeOffset? from = null, DateTimeOffset? to = null) =>
         {
-            if (id.Version != 7 || page is < 1 or > 1000) return Results.BadRequest();
+            if (id.Version != 7 || page < 1) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(await reader.PageAsync(id, page, token));
-        }).Produces<HealthObservationPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read latest health check observations");
+            if (from is null && to is null)
+                return page > 1000 ? Results.BadRequest() : Results.Ok(await reader.PageAsync(id, page, token));
+            if (from is not { } start || to is not { } end || start >= end || end - start > TimeSpan.FromDays(7) || page > int.MaxValue / 50)
+                return Results.BadRequest();
+            return Results.Ok(await reader.HistoryAsync(id, start.ToUniversalTime(), end.ToUniversalTime(), page, token));
+        }).Produces<HealthObservationPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read latest checks per target or individual checks within a time window");
     }
 
     private static async Task<IResult> DetailAsync(Guid id, ServiceDetailsReader reader, HttpContext context, CancellationToken token)

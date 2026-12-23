@@ -1,14 +1,14 @@
 # Vigiloom central platform package
 
 Each service has its own Linux x64 TAR.GZ and Windows x64 ZIP, with a SHA-256
-checksum for each archive. Starting with Server 0.1.0-preview.3, the downloadable
+checksum for each archive. The downloadable
 service packages use ReadyToRun (R2R). Docker images use a separate publish
 output without R2R for the service assemblies. Blazor browser code remains
 WebAssembly.
 
 The separate `vigiloom-deployment-<version>.tar.gz`
 contains `compose.microservices.yaml` and deployment configuration. Compose
-starts the services, RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
+starts the services, RabbitMQ and Garnet. Garnet is an in-memory cache available
 to services at `garnet:6379` through `ConnectionStrings:Garnet`.
 SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
@@ -31,22 +31,32 @@ images using `VIGILOOM_IMAGE_TAG`. The release's `container.env.example`
 includes the corresponding version tag.
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, Temporal database password, and
+SQL connections, Gateway options, setup token, and
 `VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
 After initialization, change RabbitMQ credentials in the broker before updating `.env`.
-During an upgrade from Temporal-based event delivery, keep the existing Temporal
-database and workers running so previously queued events can finish. New events
-use RabbitMQ; Temporal continues to run tracked jobs.
+RabbitMQ delivers events between services.
 Protect `.env`, certificates and the persistent data folder.
-The Web and Resources services share the Agent package directory; all service
-instances share the Data Protection key ring and application name.
+Web and Resources share the Agent package directory. Services using Data
+Protection share the key ring and application name.
 
 Set `VIGILOOM_GATEWAY_AUTO_CERTIFICATE=true` to enable HTTPS with a certificate
 that Gateway creates when missing and renews when expired. Set it to `false`
-for HTTP. To reuse a certificate from an earlier deployment, copy its PFX to
+for HTTP. To supply your own certificate, place its PFX at
 `data/keys/gateway.pfx` and retain its `VIGILOOM_TLS_CERT_PASSWORD`.
 
-For a new installation, create empty databases and run:
+Create the eight databases named in `container.env.example` and grant the
+migration account permission to create and update the schema. Enable snapshot
+isolation on the host database and read-committed snapshot isolation on both
+the host and network databases. With the example database names, run the
+following before starting any services.
+
+```sql
+ALTER DATABASE [VigiloomHost] SET ALLOW_SNAPSHOT_ISOLATION ON;
+ALTER DATABASE [VigiloomHost] SET READ_COMMITTED_SNAPSHOT ON;
+ALTER DATABASE [VigiloomNetwork] SET READ_COMMITTED_SNAPSHOT ON;
+```
+
+From the extracted deployment directory, run the following commands.
 
 ```sh
 docker compose -f compose.microservices.yaml --profile setup pull
@@ -55,13 +65,6 @@ vigiloom_uid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -
 vigiloom_gid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -T --entrypoint id vigiloom-web -g)
 sudo chown -R "$vigiloom_uid:$vigiloom_gid" data/keys data/packages
 docker compose -f compose.microservices.yaml --profile setup run --rm migrator fresh-install
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-identity
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-resources
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-network
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-host-observations
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-observability
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-security
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-operations
 docker compose -f compose.microservices.yaml up -d
 ```
 
@@ -72,18 +75,17 @@ Open Gateway's `/account/setup` and create the first administrator using
 the setup token. Remove the token from `.env` and recreate both `vigiloom-web`
 and `vigiloom-identity`. Gateway is the only service with a published port.
 
-For the first migration from a single-database installation, stop writers,
-back up the database and persistent files, then use the corresponding
-`migrate-*` commands with empty destination databases. For later upgrades of
-an already split deployment, run the Migrator with `fresh-install` to apply
-migrations to the platform and each existing service database;
-these commands apply migrations without copying the old data again. Preserve
-the platform database. Before upgrading from a release that included the
-legacy Worker, stop the existing deployment and its orphaned containers with
-`docker compose -f compose.microservices.yaml down --remove-orphans`.
+The Migrator's `fresh-install` command applies pending migrations to all
+eight databases in order. For updates, back up persistent data and stop all
+writers before running it. Restart the services only after it exits successfully.
 
-The full fresh-install Compose startup has been checked with isolated SQL
-databases. Upgrades and backup restoration still require deployment validation.
+The deployment includes `vigiloom-mcp`. Connect to `/mcp` on the Gateway with
+a personal access token that allows MCP. The MCP service checks Identity
+readiness and uses the platform APIs. It needs no additional database.
+
+After setup, select **Self** in **Overview** and check each instance under
+**Applications → Instances**. Expand **Dependencies** where available and
+check the UTC observation time.
 
 ## Self monitoring on Windows and in clusters
 

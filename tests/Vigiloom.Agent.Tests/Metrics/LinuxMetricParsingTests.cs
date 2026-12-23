@@ -23,6 +23,27 @@ public sealed class LinuxMetricParsingTests
         Assert.IsNull(DiskReader.Parse([line]));
 
     [TestMethod]
+    public void WslSystemMountsDoNotCountAsDisksOrCollectionFailures()
+    {
+        MountCandidates result = VolumeReader.ParseMounts(
+        [
+            "1 0 8:80 / / rw,relatime - ext4 /dev/sdf rw",
+            "2 1 0:30 / /mnt/wslg rw - tmpfs none rw",
+            "3 2 8:80 / /mnt/wslg/distro ro,relatime shared:42 - ext4 /dev/sdf rw",
+            "4 2 0:31 /usr/share/doc /mnt/wslg/doc rw - overlay none rw",
+            "5 2 0:31 /etc/versions.txt /mnt/wslg/versions.txt rw - overlay none rw",
+            "6 1 0:32 / /usr/lib/wsl/lib rw - overlay none rw",
+            "7 1 0:33 / /usr/lib/modules/6.18-microsoft-standard-WSL2 rw - overlay none rw",
+            "8 1 8:16 /6.18-microsoft-standard-WSL2/linux-headers /usr/src/linux-headers-6.18-microsoft-standard-WSL2 ro,relatime - ext4 /dev/sdb ro",
+            "9 1 8:32 / /mnt/wslg-backup ro,relatime - ext4 /dev/sdc ro",
+            "10 1 0:34 / /srv/data rw - overlay none rw"
+        ]);
+
+        Assert.AreSequenceEqual(["/", "/mnt/wslg-backup", "/srv/data"], result.Mounts);
+        Assert.AreEqual(0, result.InvalidMounts);
+    }
+
+    [TestMethod]
     public void MountInfoDecodesEscapesAndExcludesCoveredLocalMounts()
     {
         MountCandidates result = VolumeReader.ParseMounts(

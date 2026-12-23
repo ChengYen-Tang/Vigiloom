@@ -37,7 +37,7 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         }
         catch (RedisException error) when (!token.IsCancellationRequested)
         {
-            // SQL has already accepted the export. Retrying the entire request would charge the quota again.
+            // SQL has already accepted the export. Retrying the entire request could duplicate persisted data.
             logger?.LogWarning("Recent diagnostic data was not buffered: {ErrorType}", error.GetType().Name);
         }
     }

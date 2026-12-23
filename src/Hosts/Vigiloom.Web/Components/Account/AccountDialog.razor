@@ -5,7 +5,7 @@
 @using Vigiloom.Web.Components.Management
 @using Vigiloom.Web.Components.Pages
 
-<WorkspaceDialog Title="@Title" CloseUrl="@Destination">
+<WorkspaceDialog Title="@Title" CloseUrl="@(CloseUrl ?? Destination)" Size="@Size">
     <Background>
         @switch (path)
         {
@@ -55,6 +55,8 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string? CloseUrl { get; set; }
+    [Parameter] public string? Size { get; set; }
     [Parameter] public string? ReturnUrl { get; set; }
     private Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = new();
     private string path = "";

@@ -53,7 +53,11 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
         if (removed < batchSize)
         {
             IQueryable<long> rows = OldEvaluations(db, cutoff).OrderBy(x => x.EvaluatedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
-            removed += await OldEvaluations(db, cutoff).Where(x => rows.Contains(x.RowId)).ExecuteDeleteAsync(token);
+            int deleted = await OldEvaluations(db, cutoff).Where(x => rows.Contains(x.RowId)).ExecuteDeleteAsync(token);
+            removed += deleted;
+            if (deleted != 0)
+                await db.Set<WindowsFindingEvidence>().Where(x => !db.VulnerabilityEvaluations.Any(e => e.WindowsEvidenceId == x.RowId))
+                    .ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {

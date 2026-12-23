@@ -10,6 +10,11 @@ using Vigiloom.Resources.Persistence;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Devices;
+using Vigiloom.Resources.Application;
+using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
+using Vigiloom.Infrastructure.Scheduling.Persistence;
 
 namespace Vigiloom.Resources.Tests;
 
@@ -49,6 +54,66 @@ public sealed class PackageCatalogTests
     }
 
     [TestMethod]
+    public Task FleetSelectionPagesAndChecksEachAssignment() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            IServiceCollection services = new ServiceCollection().AddDbContextFactory<ResourcesDbContext>(options =>
+                options.UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<ResourcesDbContext> contexts = provider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Group group = new("Lab", now);
+            await using (SchedulingDbContext scheduling = new(new DbContextOptionsBuilder<SchedulingDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options))
+                await scheduling.Database.MigrateAsync(token);
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Groups.Add(group);
+                for (int j = 0; j < 28; j++)
+                {
+                    Device device = new($"Lab-{j}", $"lab-{j}.example", true, now.AddSeconds(-j));
+                    db.Devices.Add(device);
+                    db.Agents.Add(new RegisteredAgent { Id = Guid.CreateVersion7(), DeviceId = device.Id, Verifier = new byte[32], CreatedAt = now.AddSeconds(-j) });
+                    if (j != 27) db.DeviceGroups.Add(new DeviceGroup(group.Id, device.Id));
+                }
+                await db.SaveChangesAsync(token);
+            }
+            string path = Path.Combine(AppContext.BaseDirectory, "fleet-" + Guid.CreateVersion7().ToString("N"));
+            try
+            {
+                byte[] contents = Encoding.UTF8.GetBytes("agent package");
+                ReleaseHandler source = new(contents, Convert.ToHexStringLower(SHA256.HashData(contents)));
+                using HttpClient client = new(source) { BaseAddress = new Uri("https://api.github.com/") };
+                PackageLibraryTransport files = new(path);
+                PackageCatalog catalog = new(contexts, new GitHubAgentReleases(client), files, new PackageUsage());
+                Assert.IsTrue(await catalog.DownloadAsync("1.2.3", "win-x64", token));
+                ResourceWork work = new(new EventOutbox(new OutboxWriter([new TestEventOutboxHandler()])));
+                AgentAssignments assignments = new(contexts, files, work, TimeProvider.System, new HostVersion());
+                FleetQuery query = new(false, 0, group.Id, "Lab", "win-", "1.0.0", AgentConnectionState.Online);
+                FleetPage first = await assignments.ReadFleetAsync(query, token);
+                Assert.HasCount(25, first.Rows);
+                Assert.AreEqual(25, first.NextOffset);
+                FleetPage last = await assignments.ReadFleetAsync(query with { Offset = first.NextOffset!.Value }, token);
+                Assert.HasCount(2, last.Rows);
+                Assert.IsNull(last.NextOffset);
+                Assert.HasCount(27, first.Rows.Concat(last.Rows).Select(x => x.AgentId).Distinct());
+                Assert.IsEmpty((await assignments.ReadFleetAsync(query with { Platform = "linux-" }, token)).Rows);
+                Guid package = first.Packages.Single().Id;
+                FleetCommand command = new(Guid.CreateVersion7(), [new(first.Rows[0].AgentId, package, ""),
+                    new(first.Rows[1].AgentId, package, "invalid"), new(last.Rows[0].AgentId, package, "")]);
+                FleetOutcome[] results = await assignments.AssignFleetAsync(command, token);
+                Assert.AreEqual(2, results.Count(x => x.Result == VersionAssignmentResult.Saved));
+                Assert.AreEqual(VersionAssignmentResult.Conflict, results[1].Result);
+                Assert.IsTrue((await assignments.AssignFleetAsync(command, token)).All(x => x.Result == VersionAssignmentResult.Conflict));
+                FleetPage history = await assignments.ReadFleetAsync(new(true, 0), token);
+                Assert.HasCount(2, history.Rows);
+                Assert.IsTrue(history.Rows.All(x => x.Target == "1.2.3" && x.Current));
+            }
+            finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public async Task LegacyInstallerIsNotOfferedAsAutomaticRegistration()
     {
         string path = Path.Combine(Path.GetTempPath(), "vigiloom-installer-" + Guid.CreateVersion7().ToString("N"));
@@ -84,7 +149,14 @@ public sealed class PackageCatalogTests
                 PackageUsage? usage = new() { InUse = true };
                 PackageLibraryTransport files = new(path);
                 PackageCatalog catalog = new(contexts, new GitHubAgentReleases(client), files, usage);
-                Assert.IsTrue(await catalog.DownloadAsync("1.2.3", "win-x64", token));
+                List<int> progress = [];
+                Assert.IsTrue(await catalog.DownloadAsync("1.2.3", "win-x64", token, (installer, percent) =>
+                {
+                    Assert.IsFalse(installer);
+                    progress.Add(percent);
+                    return Task.CompletedTask;
+                }));
+                Assert.AreEqual(100, progress.Last());
                 Assert.IsTrue(await catalog.DownloadAsync("1.2.3", "win-x64", token));
                 AgentPackageView item = (await catalog.ListAsync(1, token)).Items.Single();
                 Assert.AreEqual("1.2.3", item.Version);
@@ -190,6 +262,10 @@ public sealed class PackageCatalogTests
 
     private sealed class HostVersion : IHostAgentVersion
     {
+        public Task<FleetObservations> ReadFleetAsync(FleetLookup lookup, CancellationToken token) =>
+            Task.FromResult(new FleetObservations(lookup.Agents.Select(id =>
+                new FleetRuntime(id, "1.0.0", "win-x64", AgentCpuFeatures.Standard, DateTimeOffset.UtcNow, 30, 0)).ToArray(), []));
+
         public Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token) =>
             Task.FromResult<AgentVersionObservation?>(new("1.0.0", "win-x64", DateTimeOffset.UtcNow, null));
     }

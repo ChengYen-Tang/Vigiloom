@@ -144,7 +144,7 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task PerformanceSamplesMatchEachSeparateMetricPage() =>
+    public Task PerformanceReadsMetricPagesAndAllVolumesInLatestSnapshot() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
@@ -156,8 +156,7 @@ public sealed class HostMetricBehaviorTests(TestContext context)
             Guid secondAgent = Guid.CreateVersion7();
             Guid otherAgent = Guid.CreateVersion7();
             Guid batch = Guid.CreateVersion7();
-            AgentMetricKind[] kinds = [AgentMetricKind.CpuTotalPercent, AgentMetricKind.MemoryTotalBytes, AgentMetricKind.MemoryAvailableBytes,
-                AgentMetricKind.VolumeTotalBytes, AgentMetricKind.VolumeAvailableBytes];
+            AgentMetricKind[] kinds = [AgentMetricKind.CpuTotalPercent, AgentMetricKind.MemoryTotalBytes, AgentMetricKind.MemoryAvailableBytes];
             await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 db.InboxStates.AddRange(new HostInboxState { Id = firstAgent, DeviceId = device, DeviceGeneration = 1 },
@@ -169,15 +168,24 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 Add(firstAgent, 210, until, AgentMetricKind.CpuTotalPercent);
                 Add(firstAgent, 211, from, AgentMetricKind.CpuCorePercent);
                 Add(otherAgent, 212, from.AddSeconds(290), AgentMetricKind.CpuTotalPercent);
+                Add(firstAgent, 213, from, AgentMetricKind.VolumeTotalBytes, "/removed");
+                Add(firstAgent, 214, from, AgentMetricKind.VolumeAvailableBytes, "/removed");
+                for (int i = 0; i < 201; i++)
+                {
+                    Add(secondAgent, 215 + i * 2, from.AddMinutes(1), AgentMetricKind.VolumeAvailableBytes, $"/disk{i}");
+                    Add(secondAgent, 216 + i * 2, from.AddMinutes(1), AgentMetricKind.VolumeTotalBytes, $"/disk{i}");
+                }
                 await db.SaveChangesAsync(token);
 
-                void Add(Guid agent, int ordinal, DateTimeOffset at, AgentMetricKind kind) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
-                    new(Guid.CreateVersion7(), at, kind, "perf", null, ordinal), until));
+                void Add(Guid agent, int ordinal, DateTimeOffset at, AgentMetricKind kind, string? dimension = null) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
+                    new(Guid.CreateVersion7(), at, kind, "perf", dimension, ordinal), until));
             }
 
             HostMetricReader reader = new(factory, new FixedClock(until));
             HostMetricValue[] samples = await reader.GetPerformanceAsync(device, from, until, token);
-            Assert.HasCount(204, samples);
+            foreach (AgentMetricKind kind in new[] { AgentMetricKind.VolumeTotalBytes, AgentMetricKind.VolumeAvailableBytes })
+                Assert.AreSequenceEqual(Enumerable.Range(0, 201).Select(i => $"/disk{i}").Order(StringComparer.Ordinal),
+                    samples.Where(sample => sample.Kind == kind).Select(sample => sample.Dimension).Order(StringComparer.Ordinal));
             foreach (AgentMetricKind kind in kinds)
             {
                 HostMetricPage? page = await reader.GetAsync(device, from, until, null, kind, token);

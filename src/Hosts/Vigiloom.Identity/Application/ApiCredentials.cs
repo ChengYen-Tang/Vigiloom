@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Authorization;
+using Vigiloom.Contracts.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -11,20 +11,21 @@ using Vigiloom.Identity.Persistence;
 namespace Vigiloom.Identity.Application;
 
 public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Account> users,
-    IAuthorizationService authorization, IOptions<IdentityOptions> options)
+    IOptions<IdentityOptions> options)
 {
     public async Task<ApiCredentialPage> ListAsync(ClaimsPrincipal actor, int page = 1, CancellationToken token = default,
-        CredentialFilter filter = CredentialFilter.All, Guid? selectedId = null)
+        CredentialFilter filter = CredentialFilter.All, Guid? selectedId = null, bool allOwners = false)
     {
-        await EnsureAdministratorAsync(actor);
+        (Account account, bool administrator) = await RequireOwnerAsync(actor);
         const int pageSize = 50;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, int.MaxValue / pageSize);
         DateTimeOffset now = DateTimeOffset.UtcNow;
         IQueryable<ApiCredential> all = db.ApiCredentials.AsNoTracking();
+        if (!allOwners || !administrator) all = all.Where(x => x.CreatedBy == account.Id);
         IQueryable<ApiCredential> query = filter switch
         {
-            CredentialFilter.Active => all.Where(x => x.RevokedAt == null && x.ExpiresAt > now),
+            CredentialFilter.Active => all.Where(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now)),
             CredentialFilter.Expired => all.Where(x => x.RevokedAt == null && x.ExpiresAt <= now),
             CredentialFilter.Revoked => all.Where(x => x.RevokedAt != null),
             CredentialFilter.All => all,
@@ -40,22 +41,25 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
         return new(credentials, count, page, pageSize, now, selected);
     }
 
-    private static IQueryable<ApiCredentialSummary> Summaries(IQueryable<ApiCredential> query) =>
-        query.Select(x => new ApiCredentialSummary(x.Id, x.Name, x.CanWrite, x.CreatedAt, x.ExpiresAt, x.RevokedAt));
+    private IQueryable<ApiCredentialSummary> Summaries(IQueryable<ApiCredential> query) =>
+        query.Select(x => new ApiCredentialSummary(x.Id, x.Name, x.CanWrite, x.CreatedAt, x.ExpiresAt, x.RevokedAt, x.Uses, x.CreatedBy,
+            db.Users.Where(user => user.Id == x.CreatedBy).Select(user => user.UserName).FirstOrDefault()));
 
     public async Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal actor, string name, bool canWrite, int days,
-        string password, CancellationToken token = default)
+        string password, CancellationToken token = default, TokenUse uses = TokenUse.Api)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || days is < 1 or > 365)
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || days is < 0 or > 365 ||
+            uses is not (TokenUse.Api or TokenUse.Mcp or TokenUse.Both))
             return new(ApiCredentialStatus.InvalidInput, null);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
-        Account? account = await EnsureAdministratorAsync(actor);
+        (Account account, bool administrator) = await RequireOwnerAsync(actor);
+        if (canWrite && !administrator) return new(ApiCredentialStatus.InvalidInput, null);
         if (!await users.CheckPasswordAsync(account, password)) return new(ApiCredentialStatus.InvalidPassword, null);
         byte[] secretBytes = RandomNumberGenerator.GetBytes(32);
         try
         {
-            ApiCredential credential = new(name.Trim(), SHA256.HashData(secretBytes), canWrite,
-                DateTimeOffset.UtcNow.AddDays(days), account.Id);
+            ApiCredential credential = new(name.Trim(), ApiCredentialVerifier.Digest(secretBytes, uses), canWrite,
+                days == 0 ? null : DateTimeOffset.UtcNow.AddDays(days), account.Id, uses);
             db.ApiCredentials.Add(credential);
             db.ApiCredentialAuditEvents.Add(new ApiCredentialAuditEvent(account.Id, credential.Id, "ApiCredentialIssued", DateTimeOffset.UtcNow));
             await db.SaveChangesAsync(token);
@@ -68,10 +72,10 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
     public async Task<ApiCredentialStatus> RevokeAsync(ClaimsPrincipal actor, Guid id, string password, CancellationToken token = default)
     {
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
-        Account? account = await EnsureAdministratorAsync(actor);
+        (Account account, bool administrator) = await RequireOwnerAsync(actor);
         if (!await users.CheckPasswordAsync(account, password)) return ApiCredentialStatus.InvalidPassword;
         ApiCredential? credential = await db.ApiCredentials.SingleOrDefaultAsync(x => x.Id == id, token);
-        if (credential is null) return ApiCredentialStatus.NotFound;
+        if (credential is null || (!administrator && credential.CreatedBy != account.Id)) return ApiCredentialStatus.NotFound;
         if (credential.RevokedAt is null)
         {
             credential.Revoke(DateTimeOffset.UtcNow);
@@ -82,14 +86,13 @@ public sealed class ApiCredentials(IdentityAccessDbContext db, UserManager<Accou
         return ApiCredentialStatus.Success;
     }
 
-    private async Task<Account> EnsureAdministratorAsync(ClaimsPrincipal principal)
+    private async Task<(Account Owner, bool Administrator)> RequireOwnerAsync(ClaimsPrincipal principal)
     {
-        if (!(await authorization.AuthorizeAsync(principal, BuiltInRoles.Administrator)).Succeeded)
-            throw new UnauthorizedAccessException();
-        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, options);
-        if (account is null || !await users.IsInRoleAsync(account, BuiltInRoles.Administrator))
-            throw new UnauthorizedAccessException();
-        return account;
+        Account account = await CurrentAccount.FindValidAsync(db, users, principal, options)
+            ?? throw new UnauthorizedAccessException();
+        IList<string> roles = await users.GetRolesAsync(account);
+        bool administrator = roles.Contains(BuiltInRoles.Administrator);
+        if (!administrator && !roles.Contains(BuiltInRoles.ReadOnly)) throw new UnauthorizedAccessException();
+        return (account, administrator);
     }
 }
-

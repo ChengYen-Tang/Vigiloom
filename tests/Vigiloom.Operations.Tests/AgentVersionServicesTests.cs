@@ -120,7 +120,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             {
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString,
@@ -349,7 +349,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             if (BeforeOpenReturns is not null) await BeforeOpenReturns();
             return LastStream;
         }
-        public Task SaveAsync(string version, AgentReleaseAsset asset, string manifestHash, byte[] data, GitHubAgentReleases github, CancellationToken token) => Task.CompletedTask;
+        public Task SaveAsync(string version, AgentReleaseAsset asset, string manifestHash, byte[] data, GitHubAgentReleases github, CancellationToken token, Func<bool, int, Task>? progress = null) => Task.CompletedTask;
         public Task RemoveCachedAsync(string archiveHash, string manifestHash, IReadOnlyList<string> others, CancellationToken token) => Task.CompletedTask;
     }
 

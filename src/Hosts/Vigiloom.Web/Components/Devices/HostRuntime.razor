@@ -1,3 +1,4 @@
+@using Vigiloom.Infrastructure.Clients.Security
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Agent.Inventory
@@ -14,7 +15,13 @@
                 <a href="@Link(option)" aria-current="@(source == option ? "page" : null)">@Title(option)</a>
             }
         </nav>
-        @if (data?.ObservedAt is DateTimeOffset at) { <small>@ConsoleText.Time(at) UTC</small> }
+        @if (data?.ObservedAt is DateTimeOffset at)
+        {
+            <small>
+                @if (data.IsPartial) { <span class="warn">@T("部分資料未取得", "部分数据未取得", "Partial snapshot") · </span> }
+                @ConsoleText.Time(at) UTC
+            </small>
+        }
     </div>
     <form method="get" action="@DevicePath" class="filters runtime-filters">
         <InventoryFields />

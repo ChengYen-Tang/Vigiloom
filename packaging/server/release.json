@@ -4,6 +4,7 @@
     "web": "Web",
     "migrator": "Migrator",
     "gateway": "Gateway",
+    "mcp": "Mcp",
     "identity": "Identity",
     "resources": "Resources",
     "network": "Network",

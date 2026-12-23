@@ -71,8 +71,7 @@ public sealed class HostLogRetentionTests(TestContext context)
                 VALUES ({agent}, {batch}, 0, {message}, {source}, 0, N'system', 1, {received}, N'event')
                 """, token);
             HostLogDispatch dispatch = new(agent, Guid.CreateVersion7(), 1, [message]);
-            TemporalWorkRequest work = new("security", new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)));
-            string payload = JsonSerializer.Serialize(work);
+            string payload = JsonSerializer.Serialize(new { TaskQueue = "security", Work = new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)) });
             await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox VALUES ({delivery}, N'temporal.service-work', {payload})", token);
             await db.Database.MigrateAsync(token);
             HostLogSecurityReference reference = await db.HostLogSecurityReferences.SingleAsync(token);

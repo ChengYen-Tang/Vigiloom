@@ -153,6 +153,9 @@ public sealed class HostObservationMigrationTests(TestContext context)
             Assert.AreEqual(AgentUpdateResultStatus.Success, await updateResults.ReceiveAsync(identity, updateReport, token));
             Assert.AreEqual(AgentUpdateResultStatus.Conflict, await updateResults.ReceiveAsync(identity, updateReport with { Sequence = 2 }, token));
             Assert.AreEqual("1.2.3", (await updateResults.GetAsync(identity.AgentId, token))!.LatestResult!.PackageVersion);
+            FleetObservations fleet = await updateResults.ReadFleetAsync(new([identity.AgentId], [targetUpdate.UpdateId]), token);
+            Assert.AreEqual(identity.AgentId, fleet.Runtimes.Single().AgentId);
+            Assert.AreEqual(AgentUpdateResultKind.Succeeded, fleet.Receipts.Single().Result);
             RegisteredAgentIdentity? newIdentity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             RecordedAgentUpdateTarget newTarget = targetUpdate with { AgentId = newIdentity.AgentId, UpdateId = Guid.CreateVersion7() };
             HostUpdateResults? newResults = new(factory, new TargetReader(newTarget), TimeProvider.System);

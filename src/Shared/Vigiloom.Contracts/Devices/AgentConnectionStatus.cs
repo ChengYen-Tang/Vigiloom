@@ -10,10 +10,18 @@ public enum AgentConnectionState { Disabled, NotRegistered, AwaitingFirstHeartbe
 /// <summary>Non-secret Agent monitoring status for an authenticated reader.</summary>
 public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState State, DateTimeOffset? LastHeartbeatAt,
     int OfflineAfterSeconds, AgentQueueMonitoring? Queue = null, DateTimeOffset? LastCommittedBatchAt = null,
-    AgentBatchTimeObservation? LastBatchTime = null, AgentReceiptCapacity? ReceiptCapacity = null,
+    AgentBatchTimeObservation? LastBatchTime = null,
     AgentReplayIssueObservation? LastReplayIssue = null, AgentMetricLossMonitoring? MetricLoss = null,
     AgentProcessMetrics? Process = null)
 {
+    public static AgentConnectionState Evaluate(DateTimeOffset registered, DateTimeOffset? last, int timeout, DateTimeOffset now)
+    {
+        DateTimeOffset basis = last ?? registered;
+        return basis > now ? AgentConnectionState.ClockUncertain
+            : now - basis >= TimeSpan.FromSeconds(timeout) ? AgentConnectionState.Offline
+            : last is null ? AgentConnectionState.AwaitingFirstHeartbeat : AgentConnectionState.Online;
+    }
+
     public string? RuntimeVersion { get; init; }
     public int? FailedModuleCount { get; init; }
 }
@@ -27,9 +35,6 @@ public enum AgentReplayIssue { ClockUncertain = 1, TimestampAhead = 2, Expired =
 
 /// <summary>A historical central rejection, not proof that the issue is still active.</summary>
 public sealed record AgentReplayIssueObservation(AgentReplayIssue Reason, DateTimeOffset ObservedAt);
-
-/// <summary>Central retained receipt usage; original payload lengths are not database disk usage.</summary>
-public sealed record AgentReceiptCapacity(long RetainedBatches, long OriginalPayloadBytes, int MaximumBatches, long MaximumPayloadBytes);
 
 /// <summary>Historical timestamps from one committed batch; not a measurement of the current clock.</summary>
 public sealed record AgentBatchTimeObservation(DateTimeOffset EnqueuedAt, DateTimeOffset ReceivedAt, bool EnqueuedAheadOfReceipt);

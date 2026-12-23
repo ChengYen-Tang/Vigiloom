@@ -2,6 +2,8 @@ extern alias ResourcesHost;
 extern alias NetworkHost;
 extern alias HostMonitoring;
 extern alias ObservabilityHost;
+using Vigiloom.Infrastructure.Clients.Overview;
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 
 using System.Net;
 using System.Net.Http.Json;
@@ -23,10 +25,9 @@ using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Web.Devices;
+using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Events;
 using Vigiloom.Web.HostMonitoring;
-using Vigiloom.Web.Groups;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using NetworkHost::Vigiloom.Network.Domain;
 using NetworkHost::Vigiloom.Network.Persistence;
@@ -67,6 +68,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddSingleton<IAgentOverviewReader>(reader);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new OverviewPing());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId, suppliesBinding));
+                services.AddHttpClient<Vigiloom.Infrastructure.Clients.Packages.RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => groups);
@@ -139,6 +141,12 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-packages/fleet")
+            {
+                FleetRuntime runtime = new(id, "0.1.0-preview.10", "win-x64", null, DateTimeOffset.UtcNow, 30, 1);
+                FleetRow row = new(id, id, "Recent heartbeat host", "host.example", "", runtime, AgentConnectionState.Online, null, null, true, null);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new FleetPage([row], null, [], [])) };
+            }
             if (request.RequestUri!.AbsolutePath == "/internal/v1/agent-connections/recent")
             {
                 AgentConnectionStatus status = new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)
@@ -242,6 +250,16 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "設備可達" }).Locator(".value")).ToHaveTextAsync("1 / 2");
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "服務正常" }).Locator(".value")).ToHaveTextAsync("0 / 1");
         await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "Agent 心跳正常" }).Locator(".value")).ToHaveTextAsync("0 / 1");
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "群組監控對象" })).ToHaveCountAsync(0);
+        foreach ((string title, string path) in new[] { ("設備可達", "/devices"), ("服務正常", "/services") })
+        {
+            await page.GetByRole(AriaRole.Link, new() { Name = title, Exact = true }).ClickAsync();
+            ILocator inventory = page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Link, new() { Name = "查看完整清單" });
+            await Assertions.Expect(inventory).ToHaveAttributeAsync("href", path);
+            await page.GoBackAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator(".overview-cards .stat")).ToHaveCountAsync(4);
+        }
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
         Assert.AreEqual(0, await page.Locator(".rail a[href='/settings']").CountAsync());
         Assert.IsGreaterThan(0, await page.Locator(".rail a[href='/services']").CountAsync());

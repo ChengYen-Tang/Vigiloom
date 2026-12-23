@@ -143,7 +143,7 @@ jobs:
             New-Item -ItemType Directory -Force $deployment | Out-Null
             Copy-Item LICENSE, packaging/server/README.md, packaging/server/compose-instance.sh, packaging/server/compose.microservices.yaml $deployment
             Copy-Item -Recurse docs $deployment
-            Copy-Item -Recurse packaging/temporal, packaging/server/systemd $deployment
+            Copy-Item -Recurse packaging/server/systemd $deployment
             $composeEnvironment = Join-Path $deployment 'container.env.example'
             Copy-Item packaging/server/container.env.example $composeEnvironment
             Add-Content -LiteralPath $composeEnvironment -Value "VIGILOOM_IMAGE_TAG=$env:RELEASE_VERSION"

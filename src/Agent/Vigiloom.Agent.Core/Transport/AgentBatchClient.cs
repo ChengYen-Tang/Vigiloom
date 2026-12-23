@@ -42,18 +42,20 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
             skipYara ? Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion : null,
             skipYaraStart ? Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion : null);
         if (pending is null) return new(skipBaseline || skipYara || skipYaraStart ? BatchSendResult.Deferred : BatchSendResult.NoPendingBatch);
-        if (!MatchesQueueEntry(pending, out int schemaVersion))
+        if (!MatchesQueueEntry(pending, out int schemaVersion, out AgentLogBatch? logs))
         {
             await queue.QuarantineAsync(pending.BatchId, QueueRejection.InvalidLocalBatch, token);
             return new(BatchSendResult.InvalidLocalBatch);
         }
         string credential = $"vla_{id:D}.{identity.MachineSecret}";
-        using MemoryStream? compressed = await CompressIfUsefulAsync(pending.Payload, token);
-        using HttpResponseMessage first = await SendAsync(expected, credential, pending.Payload, compressed, token);
+        byte[]? packed = logs is null ? null : WindowsEventBatch.Pack(logs, pending.Payload);
+        byte[] payload = packed ?? pending.Payload;
+        using MemoryStream? compressed = await CompressIfUsefulAsync(payload, token);
+        using HttpResponseMessage first = await SendAsync(expected, credential, payload, compressed, token, packed is not null);
         // Older platforms explicitly reject Content-Encoding. Retry the same stored bytes
         // uncompressed instead of treating their 415 as a permanent batch rejection.
         HttpResponseMessage? fallbackResponse = null;
-        if (compressed is not null && first.StatusCode == HttpStatusCode.UnsupportedMediaType)
+        if ((compressed is not null || packed is not null) && first.StatusCode == HttpStatusCode.UnsupportedMediaType)
         {
             token.ThrowIfCancellationRequested();
             fallbackResponse = await SendAsync(expected, credential, pending.Payload, null, token);
@@ -150,8 +152,12 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
         }
     }
 
-    internal static bool MatchesQueueEntry(QueuedBatch pending, out int schemaVersion)
+    internal static bool MatchesQueueEntry(QueuedBatch pending, out int schemaVersion) =>
+        MatchesQueueEntry(pending, out schemaVersion, out _);
+
+    private static bool MatchesQueueEntry(QueuedBatch pending, out int schemaVersion, out AgentLogBatch? logs)
     {
+        logs = null;
         schemaVersion = AgentBatchCodec.SchemaVersion;
         int? leadingSchema = AgentBatchCodec.ReadLeadingSchemaVersion(pending.Payload);
         if ((leadingSchema is null or AgentBatchCodec.SchemaVersion) && AgentBatchCodec.TryRead(pending.Payload, out AgentBatch? runtime))
@@ -161,7 +167,7 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
             schemaVersion = AgentMetricBatchCodec.SchemaVersion;
             return metrics!.BatchId == pending.BatchId && metrics.EnqueuedAt == pending.EnqueuedAt && metrics.Items.Count == pending.RecordCount;
         }
-        if ((leadingSchema is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(pending.Payload, out AgentLogBatch? logs))
+        if ((leadingSchema is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(pending.Payload, out logs))
         {
             schemaVersion = AgentLogBatchCodec.SchemaVersion;
             return logs!.BatchId == pending.BatchId && logs.EnqueuedAt == pending.EnqueuedAt && logs.Items.Count == pending.RecordCount;
@@ -212,13 +218,14 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
         catch { compressed.Dispose(); throw; }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(Uri server, string credential, byte[] payload, MemoryStream? compressed, CancellationToken token)
+    private async Task<HttpResponseMessage> SendAsync(Uri server, string credential, byte[] payload, MemoryStream? compressed, CancellationToken token, bool packed = false)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, new Uri(server, "api/v1/agent/batches"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         request.Content = compressed is null ? new ByteArrayContent(payload) :
             new ByteArrayContent(compressed.GetBuffer(), 0, checked((int)compressed.Length));
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        if (packed) request.Content.Headers.ContentEncoding.Add(WindowsEventBatch.Coding);
         if (compressed is not null) request.Content.Headers.ContentEncoding.Add("gzip");
         return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
     }

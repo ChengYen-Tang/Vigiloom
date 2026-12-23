@@ -30,7 +30,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Resources");
-builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database", timeout: DependencyReadiness.Timeout);
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
@@ -48,6 +48,7 @@ builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies()
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 EventTopology eventTopology = VigiloomEventTopology.Create(builder.Configuration);
 builder.Services.AddVigiloomEvents(eventTopology);
+builder.Services.AddScoped<EventAuditWriter>();
 builder.Services.AddScoped<InstanceDeploymentCleanup>();
 builder.Services.AddScoped<NetworkInventory>();
 builder.Services.AddHttpClient("network-inventory", client =>
@@ -57,8 +58,6 @@ builder.Services.AddHttpClient("network-inventory", client =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddVigiloomEventReceiver<ResourceEvents>(
     VigiloomEventTopology.For(eventTopology, builder.Configuration, VigiloomEventTopology.Resources));
-builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-    builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Resources")
     ?? throw new InvalidOperationException("ConnectionStrings:Resources is required.")));
 builder.Services.AddScoped<ResourceWork>();
@@ -127,11 +126,6 @@ builder.Services.AddSingleton<IPackageLibraryTransport>(services =>
     }
     return new PackageLibraryTransport(directory);
 });
-builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
-    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Observability:Url"]!.TrimEnd('/') + "/"))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
-
 builder.Services.AddChangeSignals(builder.Configuration);
 WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();

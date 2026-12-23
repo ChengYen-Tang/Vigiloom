@@ -27,6 +27,15 @@ public sealed class ApiCredentialHttpTests
 {
     public TestContext TestContext { get; set; } = null!;
 
+    // Only Identity is part of this fixture. Do not wait for TCP timeouts rendering the dashboard behind the dialog.
+    private sealed class IdentityOnly(Uri identity) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            request.RequestUri?.Authority == identity.Authority
+                ? base.SendAsync(request, token)
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+    }
+
     [TestMethod]
     public Task CredentialLifecycle_IsAuthorizedAuditedAndImmediatelyRevoked() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -35,6 +44,8 @@ public sealed class ApiCredentialHttpTests
             using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
+                builder.ConfigureServices(services => services.ConfigureHttpClientDefaults(client =>
+                    client.AddHttpMessageHandler(() => new IdentityOnly(new Uri(identity.Address)))));
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Services:Identity:Url"] = identity.Address,
@@ -75,7 +86,11 @@ public sealed class ApiCredentialHttpTests
                 fields["Input.UserName"] = "reader"; fields["Input.Password"] = "Strong-Password-123";
                 using HttpResponseMessage loggedIn = await reader.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, loggedIn.StatusCode);
-                using HttpResponseMessage denied = await reader.GetAsync("/account/api-credentials", token);
+                IDocument readForm = await new HtmlParser().ParseDocumentAsync(await reader.GetStringAsync("/account/api-credentials?issue=true", token), token);
+                Assert.IsNull(readForm.QuerySelector("[name='Input.CanWrite']"));
+                Assert.IsNotNull(readForm.QuerySelector("[name='Input.Mcp']"));
+                Assert.IsNotNull(readForm.QuerySelector("[name='Input.Api']"));
+                using HttpResponseMessage denied = await reader.GetAsync("/settings/otlp-networks", token);
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
@@ -83,16 +98,21 @@ public sealed class ApiCredentialHttpTests
             {
                 ["_handler"] = "api-credential", ["Input.Name"] = "forged", ["Input.Days"] = "90", ["Input.Password"] = "Strong-Password-123"
             }), token)) Assert.AreEqual(HttpStatusCode.BadRequest, forged.StatusCode);
-            using (HttpResponseMessage wrongPassword = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", "rejected"),
+            using (HttpResponseMessage wrongPassword = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", "rejected"), ("Input.Api", "true"),
                 ("Input.Days", "90"), ("Input.Password", "wrong")))
             {
                 Assert.AreEqual(HttpStatusCode.OK, wrongPassword.StatusCode);
                 Assert.IsNull((await new HtmlParser().ParseDocumentAsync(await wrongPassword.Content.ReadAsStringAsync(token), token)).QuerySelector("textarea[readonly]"));
             }
-            async Task<string> Issue(string name, bool canWrite)
+            IDocument issueForm = (await Form("/account/api-credentials?issue=true", "api-credential")).Document;
+            IElement lifetime = issueForm.QuerySelector("input[name='Input.Days']")!;
+            Assert.AreEqual("0", lifetime.GetAttribute("min"));
+            Assert.AreEqual("365", lifetime.GetAttribute("max"));
+            Assert.AreEqual("30", lifetime.GetAttribute("value"));
+            async Task<string> Issue(string name, bool canWrite, string days)
             {
                 using HttpResponseMessage response = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", name),
-                    ("Input.Days", "90"), ("Input.Write", canWrite ? "true" : "false"), ("Input.Password", "Strong-Password-123"));
+                    ("Input.Days", days), ("Input.Api", "true"), ("Input.CanWrite", canWrite ? "true" : "false"), ("Input.Password", "Strong-Password-123"));
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
                 IDocument doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
@@ -101,14 +121,16 @@ public sealed class ApiCredentialHttpTests
                 Assert.IsFalse(string.IsNullOrEmpty(secret));
                 return secret!;
             }
-            string first = await Issue("integration rotation", false);
-            string second = await Issue("integration rotation", true);
+            string first = await Issue("integration rotation", false, "0");
+            string second = await Issue("integration rotation", true, "365");
             using (HttpResponseMessage list = await admin.GetAsync("/account/api-credentials", token))
             {
                 string html = await list.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain(first, html);
                 Assert.DoesNotContain(second, html);
                 Assert.Contains("integration rotation", html);
+                IDocument active = await new HtmlParser().ParseDocumentAsync(html, token);
+                Assert.Contains("永不到期", active.QuerySelector("tbody")!.TextContent);
             }
             Guid id = Guid.ParseExact(first.Substring(4, 36), "D");
             Assert.AreEqual('7', id.ToString("D")[14]);
@@ -116,6 +138,8 @@ public sealed class ApiCredentialHttpTests
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 ApiCredential record = await db.ApiCredentials.SingleAsync(x => x.Id == id, token);
+                Assert.IsNull(record.ExpiresAt);
+                Assert.IsNotNull((await db.ApiCredentials.SingleAsync(x => x.Id == secondId, token)).ExpiresAt);
                 Assert.AreSequenceEqual(SHA256.HashData(WebEncoders.Base64UrlDecode(first[41..])), record.Verifier);
                 Assert.AreEqual(2, await db.ApiCredentialAuditEvents.CountAsync(token));
                 await db.Database.OpenConnectionAsync(token);
@@ -162,7 +186,7 @@ public sealed class ApiCredentialHttpTests
             using (HttpResponseMessage list = await admin.GetAsync(listUrl, token))
             {
                 IDocument document = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
-                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.QuerySelector("td:nth-child(2)")?.TextContent == "唯讀");
+                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.QuerySelector("td:nth-child(2)")?.TextContent == "API · 唯讀");
                 selectionUrl = row.QuerySelector("a")!.GetAttribute("href")!.Split('#')[0];
                 Assert.AreEqual($"{listUrl}?revoke={id:D}", selectionUrl);
             }
@@ -197,11 +221,11 @@ public sealed class ApiCredentialHttpTests
             foreach ((string filter, int count, string label) in new (string, int, string)[]
                 { ("", 0, "有效"), ("expired", 1, "已到期"), ("revoked", 1, "已撤銷"), ("all", 2, "全部") })
             {
-                string html = await admin.GetStringAsync($"{listUrl}?status={filter}&settingsSearch=API", token);
+                string html = await admin.GetStringAsync($"{listUrl}?status={filter}&ReturnUrl=%2Fdevices", token);
                 IDocument view = await new HtmlParser().ParseDocumentAsync(html, token);
                 Assert.AreEqual(label, view.QuerySelector(".credential-filters [aria-current]")?.TextContent);
                 Assert.AreEqual(count, view.QuerySelectorAll("dialog tbody tr").Length);
-                Assert.AreEqual("/settings?search=API", view.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+                Assert.AreEqual("/devices", view.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 if (count == 1) Assert.AreEqual(label, view.QuerySelector("dialog td:nth-child(4)")?.TextContent);
             }
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
@@ -215,11 +239,24 @@ public sealed class ApiCredentialHttpTests
             IDocument singlePage = await new HtmlParser().ParseDocumentAsync(expiredList, token);
             Assert.AreEqual(1, singlePage.QuerySelectorAll("dialog tbody tr").Length);
             Assert.Contains("integration rotation", singlePage.QuerySelector("dialog tbody")!.TextContent);
-            string all = await admin.GetStringAsync(listUrl + "?status=all&settingsSearch=API", token);
+            string all = await admin.GetStringAsync(listUrl + "?status=all&ReturnUrl=%2Fdevices", token);
             IDocument firstPage = await new HtmlParser().ParseDocumentAsync(all, token);
             string next = firstPage.QuerySelector("dialog a[href*='page=2']")!.GetAttribute("href")!;
-            Assert.AreEqual(listUrl + "?status=all&page=2&settingsSearch=API", next);
+            Assert.AreEqual(listUrl + "?status=all&page=2&ReturnUrl=%2Fdevices", next);
             IDocument lastPage = await new HtmlParser().ParseDocumentAsync(await admin.GetStringAsync(next, token), token);
             Assert.AreEqual(2, lastPage.QuerySelectorAll("dialog tbody tr").Length);
+            using HttpResponseMessage issued = await Post("/account/api-credentials?issue=true", "api-credential",
+                ("Input.Name", "MCP integration"), ("Input.Days", "30"), ("Input.Mcp", "true"), ("Input.CanWrite", "true"), ("Input.Password", "Strong-Password-123"));
+            IDocument confirmation = await new HtmlParser().ParseDocumentAsync(await issued.Content.ReadAsStringAsync(token), token);
+            string mcp = confirmation.QuerySelector("textarea[readonly]")!.TextContent;
+            Assert.StartsWith("vlg_", mcp);
+            Assert.IsNotNull(confirmation.QuerySelector("input[readonly][value$='/mcp']"));
+            string updated = await admin.GetStringAsync(listUrl, token);
+            IDocument updatedList = await new HtmlParser().ParseDocumentAsync(updated, token);
+            Assert.Contains("MCP · 管理員", updatedList.QuerySelector("tbody")!.TextContent);
+            Assert.DoesNotContain(mcp, updated);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", mcp);
+            using HttpResponseMessage mcpDenied = await client.GetAsync("/api/v1/access", token);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, mcpDenied.StatusCode);
         }, TestContext.CancellationToken);
 }

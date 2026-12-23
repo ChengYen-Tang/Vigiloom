@@ -31,8 +31,8 @@ public sealed class GitHubAgentReleases(HttpClient client)
         return ToAgentRelease(release)?.Assets.FirstOrDefault(asset => asset.RuntimeIdentifier == runtimeIdentifier);
     }
 
-    public async Task DownloadAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken cancellationToken)
-        => await DownloadFileAsync(version, asset, $"agent-{asset.RuntimeIdentifier}.zip", destination, cancellationToken);
+    public async Task DownloadAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken cancellationToken, Func<bool, int, Task>? progress = null)
+        => await DownloadFileAsync(version, asset, $"agent-{asset.RuntimeIdentifier}.zip", destination, cancellationToken, progress);
 
     public async Task<AgentReleaseAsset?> GetInstallerAssetAsync(string version, string runtimeIdentifier, CancellationToken cancellationToken)
     {
@@ -55,8 +55,8 @@ public sealed class GitHubAgentReleases(HttpClient client)
         return new(runtimeIdentifier, asset.Size, digest!);
     }
 
-    public Task DownloadInstallerAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken token) =>
-        DownloadFileAsync(version, asset, InstallerName(asset.RuntimeIdentifier), destination, token);
+    public Task DownloadInstallerAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken token, Func<bool, int, Task>? progress = null) =>
+        DownloadFileAsync(version, asset, InstallerName(asset.RuntimeIdentifier), destination, token, progress);
 
     public static string InstallerName(string runtimeIdentifier)
     {
@@ -65,7 +65,7 @@ public sealed class GitHubAgentReleases(HttpClient client)
         return $"vigiloom-agent-{runtimeIdentifier}.{extension}";
     }
 
-    private async Task DownloadFileAsync(string version, AgentReleaseAsset asset, string name, string destination, CancellationToken cancellationToken)
+    private async Task DownloadFileAsync(string version, AgentReleaseAsset asset, string name, string destination, CancellationToken cancellationToken, Func<bool, int, Task>? progress = null)
     {
         string tag = Uri.EscapeDataString("agent-v" + version);
         string url = $"https://github.com/ChengYen-Tang/Vigiloom/releases/download/{tag}/{name}";
@@ -78,6 +78,8 @@ public sealed class GitHubAgentReleases(HttpClient client)
         try
         {
             long length = 0;
+            int reported = -1;
+            bool installer = name == InstallerName(asset.RuntimeIdentifier);
             while (true)
             {
                 int count = await source.ReadAsync(buffer.AsMemory(), cancellationToken);
@@ -86,6 +88,11 @@ public sealed class GitHubAgentReleases(HttpClient client)
                 if (length > asset.Size) throw new InvalidDataException("Downloaded package exceeds its GitHub size.");
                 hash.AppendData(buffer, 0, count);
                 await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                if (progress is not null)
+                {
+                    int percent = (int)(100d * length / asset.Size);
+                    if (percent != reported) await progress(installer, reported = percent);
+                }
             }
             if (length != asset.Size || !CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), Convert.FromHexString(asset.Sha256)))
                 throw new InvalidDataException("Downloaded package does not match GitHub's SHA-256.");

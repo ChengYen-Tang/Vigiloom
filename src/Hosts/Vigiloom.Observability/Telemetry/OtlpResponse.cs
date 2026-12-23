@@ -17,7 +17,7 @@ internal static class OtlpResponse
         if (result.Status is ExportStatus.Complete or ExportStatus.Partial)
             return new ProtobufResult(StatusCodes.Status200OK, response(result).ToByteArray());
         if (result.Status == ExportStatus.Unauthorized)
-            return Failure(StatusCodes.Status401Unauthorized, "A valid service source credential is required.");
+            return Failure(StatusCodes.Status403Forbidden, "Telemetry source is unavailable.");
         if (result.Status == ExportStatus.Retry)
         {
             if (result.RetryAfter is { } delay)
@@ -25,7 +25,7 @@ internal static class OtlpResponse
             return Failure(StatusCodes.Status503ServiceUnavailable, "Telemetry is temporarily unavailable; retry later.");
         }
         return result.Status == ExportStatus.BatchTooLarge
-            ? Failure(StatusCodes.Status400BadRequest, "Batch exceeds the effective quota burst; reduce the exporter batch size.")
+            ? Failure(StatusCodes.Status400BadRequest, "Log batch exceeds the supported size.")
             : Failure(StatusCodes.Status400BadRequest, "Invalid telemetry request.");
     }
 

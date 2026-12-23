@@ -158,13 +158,14 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.DoesNotContain("平台管理", html);
         Assert.Contains("navigation-select group-filter", html);
         Assert.Contains("overview-trend", html);
-        Assert.Contains("overview-resources", html);
+        Assert.DoesNotContain("群組監控對象", html);
         Assert.Contains("最新變化", html);
         Assert.Contains("網路測速", html);
         Assert.DoesNotContain("overview-all-events", html);
         if (hasPeriods)
         {
             Assert.Contains("服務正常", html);
+            Assert.DoesNotContain("目前沒有可見的監控對象", html);
             Assert.Contains("1 / 1", html);
             Assert.Contains("<!--Blazor:", html);
             Assert.Contains("\"type\":\"auto\"", html);
@@ -289,21 +290,16 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("401", out _));
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("403", out _));
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("429", out _));
-        JsonElement collectorObservation = paths.GetProperty("/api/v1/service-reception/collector-observations/{serviceId}").GetProperty("get");
-        Assert.IsTrue(collectorObservation.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        Assert.Contains("Administrator", collectorObservation.GetProperty("description").GetString()!);
+        Assert.IsFalse(paths.TryGetProperty("/api/v1/service-reception/collector-observations/{serviceId}", out _));
         JsonElement registerApplication = paths.GetProperty("/api/v1/service-discovery/services").GetProperty("post");
         Assert.IsTrue(registerApplication.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(registerApplication.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.Contains("Administrator", registerApplication.GetProperty("description").GetString()!);
         Assert.IsTrue(registerApplication.GetProperty("responses").TryGetProperty("429", out _));
         Assert.IsTrue(registerApplication.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
-        JsonElement instancePolicy = paths.GetProperty("/api/v1/service-instances/policy");
-        JsonElement instancePolicyWrite = instancePolicy.GetProperty("put");
-        Assert.IsTrue(instancePolicyWrite.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        Assert.IsTrue(instancePolicyWrite.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
-        Assert.IsTrue(instancePolicyWrite.GetProperty("responses").TryGetProperty("429", out _));
-        Assert.Contains("Administrator", instancePolicyWrite.GetProperty("description").GetString()!);
+            Assert.IsFalse(paths.TryGetProperty("/api/v1/service-instances/policy", out _));
+            Assert.IsFalse(paths.TryGetProperty("/api/v1/log-quota", out _));
+            Assert.IsFalse(paths.TryGetProperty("/api/v1/trace-quota", out _));
         JsonElement instanceAudit = paths.GetProperty("/api/v1/operations/audit/service-instances").GetProperty("get");
         Assert.IsTrue(instanceAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", instanceAudit.GetProperty("description").GetString()!);

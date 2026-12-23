@@ -1,0 +1,129 @@
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Devices
+@inject IAgentFleetClient Client
+@implements IDisposable
+
+<section class="agent-fleet" aria-busy="@busy">
+    @if (message is not null) { <p role="status">@message</p> }
+    @if (error is not null) { <p role="alert" class="bad">@error <button class="button" disabled="@busy" @onclick="Reload">@T("重新整理", "刷新", "Refresh")</button></p> }
+    @if (confirming)
+    {
+        <div class="heading">
+            <h2>@T("確認更新", "确认更新", "Confirm update") · @target</h2>
+            <div class="actions">
+                <button class="button" disabled="@busy" @onclick="Cancel">@T("返回選擇", "返回选择", "Back to selection")</button>
+                <button class="button primary" disabled="@(busy || ready == 0)" @onclick="Submit">@T($"確認更新 {ready} 台", $"确认更新 {ready} 台", $"Update {ready} hosts")</button>
+            </div>
+        </div>
+        <p>@T($"已選 {plan.Length} 台，將略過 {plan.Length - ready} 台", $"已选 {plan.Length} 台，将跳过 {plan.Length - ready} 台", $"{plan.Length} selected, {plan.Length - ready} skipped")</p>
+        <div class="table">
+            <table>
+                <thead><tr><th>@Host</th><th>@Version</th><th>@T("配對結果", "匹配结果", "Package match")</th></tr></thead>
+                <tbody>
+                    @foreach (Plan item in plan.Skip(preview * 25).Take(25))
+                    {
+                        <tr><td>@item.Row.Name <small>@item.Row.Address</small></td>
+                        <td>@(item.Row.Runtime?.Version ?? "—")</td>
+                        <td class="@(item.Package is null ? "warn" : "good")">@(item.Package?.RuntimeIdentifier ?? item.Reason)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (plan.Length > 25)
+        {
+            <div class="actions"><button class="button" disabled="@(preview == 0)" @onclick="() => preview--">@Previous</button>
+            @(preview + 1) / @((plan.Length + 24) / 25)
+            <button class="button" disabled="@((preview + 1) * 25 >= plan.Length)" @onclick="() => preview++">@Next</button></div>
+        }
+    }
+    else if (page is not null)
+    {
+        <fieldset class="fleet-filters" disabled="@busy">
+            <label>@Host<input type="search" placeholder="@T("名稱或 IP", "名称或 IP", "Name or IP")" @bind="search" @bind:after="Filter" /></label>
+            <label>@T("群組", "群组", "Group")
+                <select @bind="group" @bind:after="Filter"><option value="">@All</option>
+                    @foreach (FleetGroup entry in page.Groups) { <option value="@entry.Id">@entry.Name</option> }
+                </select>
+            </label>
+            <label>@T("作業系統", "操作系统", "OS")
+                <select @bind="platform" @bind:after="Filter"><option value="">@All</option><option value="win-">Windows</option><option value="linux-">Linux</option></select>
+            </label>
+            <label>@Version<input type="search" placeholder="@All" @bind="version" @bind:after="Filter" /></label>
+            <label>@Connection
+                <select @bind="connection" @bind:after="Filter"><option value="">@All</option>
+                    @foreach (AgentConnectionState state in States) { <option value="@state">@State(state)</option> }
+                </select>
+            </label>
+        </fieldset>
+        @if (!History)
+        {
+            <div class="fleet-actions">
+                <strong>@T($"已選 {selected.Count} 台", $"已选 {selected.Count} 台", $"{selected.Count} selected")</strong>
+                @if (page.NextOffset.HasValue || back.Count != 0)
+                {
+                    <button class="button" disabled="@busy" @onclick="SelectAll">@T("全選符合條件的主機", "全选符合条件的主机", "Select all matching hosts")</button>
+                }
+                @if (selected.Count > 0)
+                {
+                    <button class="button" disabled="@busy" @onclick="Clear">@T("清除選擇", "清除选择", "Clear")</button>
+                }
+                <label>@T("目標版本", "目标版本", "Target version")
+                    <select disabled="@busy" @bind="target">
+                        <option value="">@(page.Packages.Length == 0 ? T("請先下載套件", "请先下载软件包", "Download a package first") : T("選擇版本", "选择版本", "Select version"))</option>
+                        @foreach (string value in page.Packages.Select(p => p.Version).Distinct()) { <option value="@value">@value</option> }
+                    </select>
+                </label>
+                <button class="button primary" disabled="@(busy || selected.Count == 0 || string.IsNullOrEmpty(target))" @onclick="Preview">@T("檢查更新", "检查更新", "Review update")</button>
+            </div>
+        }
+        @if (page.Rows.Length == 0)
+        {
+            <p class="card muted">@(History ? T("沒有符合條件的更新紀錄", "没有符合条件的更新记录", "No matching updates") : T("沒有符合條件的主機", "没有符合条件的主机", "No matching hosts"))</p>
+        }
+        else
+        {
+            <div class="table fleet-table">
+                <table>
+                    <thead><tr>
+                        @if (!History)
+                        {
+                            <th><label><input type="checkbox" disabled="@busy" checked="@(page.Rows.All(row => selected.ContainsKey(row.AgentId)))" @onchange="SelectPage" /> @T("本頁", "本页", "Page")</label></th>
+                        }
+                        <th>@Host</th><th>@Connection</th><th>@Version</th>
+                        <th>@T("指派版本", "指派版本", "Assigned version")</th><th>@T("更新狀態", "更新状态", "Update status")</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (FleetRow row in page.Rows)
+                        {
+                            <tr class="@(!History && selected.ContainsKey(row.AgentId) ? "fleet-checked" : null)">
+                                @if (!History)
+                                {
+                                    <td><input aria-label="@($"{row.Name} {row.Address}")" type="checkbox" disabled="@busy" checked="@selected.ContainsKey(row.AgentId)" @onchange="e => Select(row, e.Value is true)" /></td>
+                                }
+                                <td><a href="@($"/devices/{row.DeviceId:D}?tab=agent")">@row.Name</a><small>@row.Address</small></td>
+                                <td><span class="@(row.Connection == AgentConnectionState.Online ? "good" : "warn")">@State(row.Connection)</span>
+                                    <small>@Time(row.Runtime?.Heartbeat)</small>
+                                    @if (row.Runtime?.Failures is int failures) { <small class="@(failures > 0 ? "warn" : null)">@T("異常模組數", "异常模块数", "Failed modules") @failures</small> }
+                                </td>
+                                <td>@(row.Runtime?.Version ?? "—")<small>@row.Runtime?.Platform</small></td>
+                                <td>@(row.Target ?? "—")<small>@Time(row.AssignedAt)</small></td>
+                                <td class="@Tone(row)">@Result(row)<small>@Time(row.Receipt?.ReceivedAt)</small></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <div class="fleet-actions">
+            <small>@T("最近更新", "最近更新", "Last refreshed") @Time(updated)</small>
+            <button class="button" disabled="@busy" @onclick="Reload">@T("重新整理", "刷新", "Refresh")</button>
+            @if (back.Count != 0 || page.NextOffset.HasValue)
+            {
+                <button class="button" disabled="@(busy || back.Count == 0)" @onclick="PrevPage">@Previous</button>
+                @(back.Count + 1)
+                <button class="button" disabled="@(busy || !page.NextOffset.HasValue)" @onclick="NextPage">@Next</button>
+            }
+        </div>
+    }
+    else if (error is null) { <p role="status">@T("載入中…", "加载中…", "Loading…")</p> }
+</section>

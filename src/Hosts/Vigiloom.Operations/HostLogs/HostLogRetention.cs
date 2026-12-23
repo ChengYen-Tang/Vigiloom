@@ -19,7 +19,10 @@ public sealed class HostLogRetention(IDbContextFactory<CentralLogsDbContext> con
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         await ReconcileCompletedAsync(db, cutoff, token);
         IQueryable<long> rows = Eligible(db, cutoff).OrderBy(log => log.ReceivedAt).ThenBy(log => log.RowId).Select(log => log.RowId).Take(batchSize);
-        return await db.HostLogs.Where(log => rows.Contains(log.RowId)).ExecuteDeleteAsync(token);
+        int deleted = await db.HostLogs.Where(log => rows.Contains(log.RowId)).ExecuteDeleteAsync(token);
+        if (deleted < batchSize)
+            await db.EventLayouts.Where(layout => !db.HostLogs.Any(log => log.LayoutId == layout.RowId)).ExecuteDeleteAsync(token);
+        return deleted;
     }
 
     private async Task ReconcileCompletedAsync(CentralLogsDbContext db, DateTimeOffset cutoff, CancellationToken token)

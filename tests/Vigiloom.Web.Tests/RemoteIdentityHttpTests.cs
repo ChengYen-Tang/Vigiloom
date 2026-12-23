@@ -106,8 +106,15 @@ public sealed class RemoteIdentityHttpTests
                 Assert.IsInstanceOfType<RemoteApiCredentialValidation>(registrationScope.ServiceProvider.GetRequiredService<IApiCredentialValidation>());
             IDbContextFactory<IdentityAccessDbContext> contexts = identity.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
             await using (IdentityAccessDbContext identityDb = await contexts.CreateDbContextAsync(token)) await identityDb.Database.MigrateAsync(token);
+            await RoleInitializer.InitializeAsync(contexts, token);
+            await using AsyncServiceScope scope = web.Services.CreateAsyncScope();
+            await using AsyncServiceScope identityScope = identity.Services.CreateAsyncScope();
+            UserManager<Account>? users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            Account? user = new() { UserName = "remote-reader" };
+            Assert.IsTrue((await users.CreateAsync(user, "Reader-Password-123")).Succeeded);
+            Assert.IsTrue((await users.AddToRoleAsync(user, BuiltInRoles.ReadOnly)).Succeeded);
             byte[] secret = RandomNumberGenerator.GetBytes(32);
-            ApiCredential credential = new("remote", SHA256.HashData(secret), true, DateTimeOffset.UtcNow.AddDays(1), Guid.CreateVersion7());
+            ApiCredential credential = new("remote", SHA256.HashData(secret), true, DateTimeOffset.UtcNow.AddDays(1), user.Id);
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 db.ApiCredentials.Add(credential);
@@ -129,13 +136,6 @@ public sealed class RemoteIdentityHttpTests
             using HttpResponseMessage revoked = await client.GetAsync("/api/v1/access", token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
 
-            await RoleInitializer.InitializeAsync(contexts, token);
-            await using AsyncServiceScope scope = web.Services.CreateAsyncScope();
-            await using AsyncServiceScope identityScope = identity.Services.CreateAsyncScope();
-            UserManager<Account>? users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-            Account? user = new() { UserName = "remote-reader" };
-            Assert.IsTrue((await users.CreateAsync(user, "Reader-Password-123")).Succeeded);
-            Assert.IsTrue((await users.AddToRoleAsync(user, BuiltInRoles.ReadOnly)).Succeeded);
             using HttpClient browser = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
             using HttpResponseMessage loginPage = await browser.GetAsync("/account/login", token);
             AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await loginPage.Content.ReadAsStringAsync(token), token);
@@ -168,7 +168,7 @@ public sealed class RemoteIdentityHttpTests
                 new Claim(SessionLifetime.ExpirationClaim, DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture))
             ], "test"));
             CredentialManagement management = scope.ServiceProvider.GetRequiredService<CredentialManagement>();
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await management.ListAsync(principal, 1, token));
+            Assert.AreEqual(user.Id, Assert.ContainsSingle((await management.ListAsync(principal, 1, token)).Credentials).OwnerId);
             Account? administrator = new() { UserName = "remote-admin" };
             Assert.IsTrue((await users.CreateAsync(administrator, "Admin-Password-123")).Succeeded);
             Assert.IsTrue((await users.AddToRoleAsync(administrator, BuiltInRoles.Administrator)).Succeeded);
@@ -220,6 +220,30 @@ public sealed class RemoteIdentityHttpTests
             using (HttpResponseMessage apiReaderRevoked = await apiReader.GetAsync("/api/v1/access", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, apiReaderRevoked.StatusCode);
             Assert.AreEqual(4, credentialManagementRequests);
+            ApiCredentialPage restricted = await management.ListAsync(principal, 1, token, selectedId: issuedId, allOwners: true);
+            Assert.IsNull(restricted.Selected);
+            Assert.IsTrue(restricted.Credentials.All(x => x.OwnerId == user.Id));
+            const string readerPassword = "Reader-Password-123";
+            Assert.AreEqual(ApiCredentialStatus.NotFound, await management.RevokeAsync(principal, issuedId, readerPassword, token));
+            Assert.AreEqual(ApiCredentialStatus.InvalidInput,
+                (await management.IssueAsync(principal, "forged admin", true, 30, readerPassword, token, TokenUse.Both)).Status);
+            Assert.AreEqual(ApiCredentialStatus.InvalidInput,
+                (await management.IssueAsync(principal, "missing use", false, 30, readerPassword, token, TokenUse.None)).Status);
+            ApiCredentialIssueResult personal = await management.IssueAsync(principal, "reader PAT", false, 30, readerPassword, token, TokenUse.Both);
+            Assert.AreEqual(ApiCredentialStatus.Success, personal.Status);
+            Guid personalId = Guid.ParseExact(personal.Secret!.Substring(4, 36), "D");
+            Assert.IsNull((await management.ListAsync(adminPrincipal, 1, token, selectedId: personalId)).Selected);
+            ApiCredentialPage shared = await management.ListAsync(adminPrincipal, 1, token, selectedId: personalId, allOwners: true);
+            Assert.AreEqual(user.UserName, shared.Selected?.OwnerName);
+            await using (IdentityAccessDbContext stored = await contexts.CreateDbContextAsync(token))
+            {
+                Guid mcpId = (await stored.ApiCredentials.SingleAsync(x => x.Id == personalId, token)).McpActorId!.Value;
+                IdentityAuditReader names = scope.ServiceProvider.GetRequiredService<IdentityAuditReader>();
+                Dictionary<Guid, string> actors = await names.NamesAsync(adminPrincipal, [personalId, mcpId], token);
+                Assert.AreEqual("remote-reader · reader PAT · API", actors[personalId]);
+                Assert.AreEqual("remote-reader · reader PAT · MCP", actors[mcpId]);
+            }
+            Assert.AreEqual(ApiCredentialStatus.Success, await management.RevokeAsync(adminPrincipal, personalId, "Admin-Password-123", token));
             using HttpClient adminBrowser = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
             using HttpResponseMessage adminLoginPage = await adminBrowser.GetAsync("/account/login", token);
             AngleSharp.Html.Dom.IHtmlDocument adminLoginDocument = await new HtmlParser().ParseDocumentAsync(await adminLoginPage.Content.ReadAsStringAsync(token), token);
@@ -272,6 +296,7 @@ public sealed class RemoteIdentityHttpTests
             Dictionary<string, string>? issueFields = issueForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
             issueFields["Input.Name"] = "remote-from-ui";
             issueFields["Input.Days"] = "30";
+            issueFields["Input.Api"] = "true";
             issueFields["Input.Password"] = "Admin-Password-123";
             using (HttpResponseMessage issueResponse = await adminBrowser.PostAsync("/account/api-credentials?issue=true", new FormUrlEncodedContent(issueFields), token))
             {

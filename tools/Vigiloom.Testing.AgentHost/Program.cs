@@ -12,7 +12,7 @@ using Vigiloom.Agent.Hosting;
 
 if (args.Length == 2 && args[0] == "--observe-process-pid" && int.TryParse(args[1], out int observedPid))
 {
-    InventoryReadResult<Vigiloom.Agent.Core.Processes.ProcessObservation> sample = Vigiloom.Agent.Core.Processes.ProcessReader.Read(CancellationToken.None);
+    InventoryReadResult<Vigiloom.Agent.Core.Processes.ProcessObservation> sample = Vigiloom.Agent.Hosting.Inventory.InventoryCollector.ReadProcesses(CancellationToken.None);
     Vigiloom.Agent.Core.Processes.ProcessObservation process = sample.Items.Single(x => x.ProcessId == observedPid);
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(process));
     return;

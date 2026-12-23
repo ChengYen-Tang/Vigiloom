@@ -1,8 +1,8 @@
+using Vigiloom.Infrastructure.Clients.Platform;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Notifications;
-using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
 

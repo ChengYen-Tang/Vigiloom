@@ -28,12 +28,11 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), start.AddMinutes(-5));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), start.AddMinutes(-5));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source);
+
                 setup.Services.Add(service);
                 await setup.SaveChangesAsync(token);
             }
@@ -46,10 +45,10 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             MetricRollupMaterializer materializer = new(factory);
             Metric Gauge(int seconds, long value) => new() { Name = "load", Gauge = new Gauge { DataPoints = {
                 new NumberDataPoint { TimeUnixNano = (ulong)start.AddSeconds(seconds).ToUnixTimeMilliseconds() * 1_000_000, AsInt = value } } } };
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(1, 3), token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, new ScopeMetrics(), Gauge(1, 3), token));
             Assert.AreEqual(MetricRollupStatus.Complete, await materializer.MaterializeAsync(service.Id, start, token));
             Assert.AreEqual(MetricRollupStatus.Current, await materializer.MaterializeAsync(service.Id, start, token));
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(2, 8), token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, new ScopeMetrics(), Gauge(2, 8), token));
             Assert.AreEqual(MetricRollupStatus.Complete, await materializer.MaterializeAsync(service.Id, start, token));
             await using (ServiceObservabilityDbContext verify = new(options))
             {
@@ -64,7 +63,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 ResourceMetrics result = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(series.ResultVersion, series.ResultPayload!, series.UncompressedPayloadBytes));
                 Assert.AreEqual(8L, result.ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
             }
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(3, 12), token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(service.Id, resource, new ScopeMetrics(), Gauge(3, 12), token));
             await using (ServiceObservabilityDbContext fault = new(options))
                 await fault.Database.ExecuteSqlRawAsync("ALTER TABLE [service].[MetricRollupSeries] WITH NOCHECK ADD CONSTRAINT [CK_TestRollupFailure] CHECK ([Mode] <> 1)", token);
             DbUpdateException failure = await Assert.ThrowsAsync<DbUpdateException>(() => materializer.MaterializeAsync(service.Id, start, token));
@@ -132,12 +131,11 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), start.AddMinutes(-5));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), start.AddMinutes(-5));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
                 await setup.Database.MigrateAsync(token);
-                setup.Sources.Add(source); setup.Services.Add(service); await setup.SaveChangesAsync(token);
+                setup.Services.Add(service); await setup.SaveChangesAsync(token);
             }
             ResourceMetrics resource = new() { Resource = new Resource() };
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "test" } });
@@ -153,7 +151,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             { Name = "latency", Histogram = new Histogram { AggregationTemporality = AggregationTemporality.Cumulative,
                 DataPoints = { first, last } } };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token));
             Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(factory).MaterializeAsync(service.Id, start, token));
             await using ServiceObservabilityDbContext verify = new(options);
             Domain.Telemetry.MetricRollupSeries? series = await verify.MetricRollupSeries.SingleAsync(token);
@@ -173,11 +171,10 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
-            ServiceSource source = new("monitor", new byte[32], now);
-            MonitoredService service = new(new ServiceCandidate(source.Id, "test", "prod", "Test", now), start.AddMinutes(-5));
+            MonitoredService service = new(new ServiceCandidate(false, "test", "prod", "Test", now), start.AddMinutes(-5));
             await using (ServiceObservabilityDbContext setup = new(options))
             {
-                await setup.Database.MigrateAsync(token); setup.Sources.Add(source); setup.Services.Add(service); await setup.SaveChangesAsync(token);
+                await setup.Database.MigrateAsync(token); setup.Services.Add(service); await setup.SaveChangesAsync(token);
             }
             NumberDataPoint point = new() { TimeUnixNano = (ulong)start.AddSeconds(1).ToUnixTimeMilliseconds() * 1_000_000, AsInt = 3 };
             NumberDataPoint extended = NumberDataPoint.Parser.ParseFrom(point.ToByteArray().Concat(new byte[] { 0xa0, 0x06, 0x01 }).ToArray());
@@ -187,7 +184,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "node-a" } });
             Metric metric = new() { Name = "load", Gauge = new Gauge { DataPoints = { extended } } };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
-            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            Assert.AreEqual(MetricIngestionStatus.Accepted, await new MetricIngestion(factory).WriteAsync(service.Id, resource, new ScopeMetrics(), metric, token));
             MetricRollupMaterializer materializer = new(factory);
             Assert.AreEqual(MetricRollupStatus.Incomplete, await materializer.MaterializeAsync(service.Id, start, token));
             await using ServiceObservabilityDbContext verify = new(options);

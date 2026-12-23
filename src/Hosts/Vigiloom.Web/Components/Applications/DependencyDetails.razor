@@ -1,0 +1,32 @@
+@using Vigiloom.Contracts.Services
+
+<details class="dependency-checks" data-live-detail="dependencies-@InstanceId">
+    <summary>@T("依賴項目", "依赖项", "Dependencies") · @Checks.Count(check => check.Available)/@Checks.Length</summary>
+    <dl>
+        @foreach (DependencyCheck check in Checks)
+        {
+            <div @key="check.Dependency">
+                <dt>@Name(check.Dependency)</dt>
+                <dd class="@(check.Available ? "good" : "bad")">
+                    @(check.TimedOut ? T("逾時", "超时", "Timeout") : check.Available
+                        ? T("正常", "正常", "Healthy") : T("異常", "异常", "Unhealthy"))
+                    <small>@check.DurationMs ms</small>
+                </dd>
+            </div>
+        }
+    </dl>
+    <small>@T("檢查時間", "检查时间", "Checked") · @ConsoleText.Time(CheckedAt) UTC</small>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Guid InstanceId { get; set; }
+    [Parameter, EditorRequired] public DependencyCheck[] Checks { get; set; } = [];
+    [Parameter, EditorRequired] public DateTimeOffset CheckedAt { get; set; }
+
+    private static string Name(ServiceDependency dependency) => dependency switch
+    {
+        ServiceDependency.Database => "SQL Server",
+        ServiceDependency.SchedulingDatabase => T("排程資料庫", "调度数据库", "Scheduling database"),
+        _ => dependency.ToString()
+    };
+}

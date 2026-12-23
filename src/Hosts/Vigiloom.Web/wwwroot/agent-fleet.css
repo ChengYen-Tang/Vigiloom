@@ -1,0 +1,17 @@
+.agent-fleet { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
+.agent-fleet .fleet-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); border: 0; padding: 0; margin: 0; min-width: 0; gap: .8rem; }
+.agent-fleet label { min-width: 0; }
+.agent-fleet :is(input[type=search],select) { width: 100%; min-width: 0; }
+.agent-fleet .fleet-actions, .package-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.agent-fleet .fleet-actions label { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; white-space: nowrap; }
+.agent-fleet .fleet-actions select { width: auto; max-width: 15rem; }
+.agent-fleet .fleet-actions small { margin-inline-end: auto; }
+.agent-fleet td small { display: block; font-variant-numeric: tabular-nums; }
+.agent-fleet input[type=checkbox] { width: 1.1rem; height: 1.1rem; vertical-align: middle; accent-color: #63e3ce; cursor: pointer; }
+.agent-fleet .fleet-checked { background: rgb(83 223 201 / 9%); }
+.agent-fleet .table { overflow-x: auto; }
+.agent-fleet th { white-space: nowrap; }
+.agent-fleet .fleet-table td { min-width: 6rem; }
+.agent-fleet .fleet-table td:first-child { min-width: 3rem; }
+.package-transfer progress { width: 8rem; accent-color: #63e3ce; }
+.package-transfer [hidden] { display: none; }

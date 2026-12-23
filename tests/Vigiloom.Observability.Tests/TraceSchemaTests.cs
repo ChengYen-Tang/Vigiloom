@@ -22,16 +22,15 @@ public sealed class TraceSchemaTests(TestContext context)
             DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceSource source = new("source", new byte[32], now);
-            MonitoredService first = new(new ServiceCandidate(source.Id, "one", "prod", "One", now), now);
-            MonitoredService second = new(new ServiceCandidate(source.Id, "two", "prod", "Two", now), now);
+            MonitoredService first = new(new ServiceCandidate(false, "one", "prod", "One", now), now);
+            MonitoredService second = new(new ServiceCandidate(false, "two", "prod", "Two", now), now);
             byte[] traceId = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
             byte[] spanId = Enumerable.Range(0, 8).Select(i => (byte)(i + 1)).ToArray();
             long contextId;
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                db.Sources.Add(source); db.Services.AddRange(first, second);
+                db.Services.AddRange(first, second);
                 TraceContext resource = new() { ServiceId = first.Id, ResourcePayload = [1], ScopePayload = [2], ResourceSchemaUrl = "r", ScopeSchemaUrl = "s" };
                 db.TraceSpans.Add(new TraceSpan { ServiceId = first.Id, Context = resource, StartedAt = now, EndedAt = now,
                     ReceivedAt = now, TraceId = traceId, SpanId = spanId, SpanPayload = [3] });

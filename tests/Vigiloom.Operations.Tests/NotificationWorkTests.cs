@@ -143,7 +143,7 @@ public sealed class NotificationWorkTests(TestContext context)
                 new GroupAuditRecorded(actor, Guid.CreateVersion7(), now, GroupAction.Created, 0, 0),
                 new PublicTemplateAuditRecorded(actor, Guid.CreateVersion7(), now, PublicationTemplateAction.Created, 0),
                 new PublicationSettingAudit(actor, device, now, PublicationResourceKind.Device, false, true, true, false, false),
-                new ApplicationApprovalAudit(actor, Guid.CreateVersion7(), Guid.CreateVersion7(), now),
+                new ApplicationApprovalAudit(actor, Guid.CreateVersion7(), now),
                 new ApplicationStateAudit(actor, Guid.CreateVersion7(), "stop", now),
                 new AgentRegistrationAudit(device, agent, null, "AgentEnrolled", now),
                 new AgentVersionAssignmentAudit(device, agent, actor, null, Guid.CreateVersion7(), now)
@@ -197,7 +197,7 @@ public sealed class NotificationWorkTests(TestContext context)
 
             OperationAudit audit = new(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
                 new GroupChanged(GroupAction.Created, 0, 0));
-            EventAuditWriter writer = new(new OutboxWriter([new TemporalType()]));
+            EventAuditWriter writer = new(new OutboxWriter([new EventType()]));
             await using (OperationsDbContext source = await factory.CreateDbContextAsync(token))
             {
                 await using IDbContextTransaction transaction = await source.Database.BeginTransactionAsync(token);
@@ -232,7 +232,7 @@ public sealed class NotificationWorkTests(TestContext context)
             Assert.AreEqual(audit.ActorId, auditPage.Items.Single().ActorId);
         }, context.CancellationToken);
 
-    private sealed class TemporalType : IOutboxHandler
+    private sealed class EventType : IOutboxHandler
     {
         public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
