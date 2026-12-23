@@ -1,0 +1,220 @@
+# External SQL Server. Copy compose.external-sql.env.example to .env and fill in the settings.
+# Create the eight databases and configure snapshot isolation before starting the stack.
+# Run: docker compose -f compose.external-sql.yaml up -d
+x-sql-connections:
+  platform: &sql-platform 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=Vigiloom;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  identity: &sql-identity 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomIdentity;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  resources: &sql-resources 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomResources;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  network: &sql-network 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomNetwork;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  host: &sql-host 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomHost;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  observability: &sql-observability 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomObservability;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  operations: &sql-operations 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomOperations;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+  security: &sql-security 'Server=${VIGILOOM_SQL_SERVER:?Set VIGILOOM_SQL_SERVER};Database=VigiloomSecurity;User ID="${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}";Password="${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}";TrustServerCertificate=True'
+
+x-platform-env: &platform-env
+  VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+  ASPNETCORE_URLS: http://+:8080
+  Logging__Console__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: ${VIGILOOM_EF_COMMAND_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__Microsoft.AspNetCore: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__System.Net.Http.HttpClient: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
+  Services__Identity__Url: http://vigiloom-identity:8080
+  Services__Resources__Url: http://vigiloom-resources:8080
+  Services__Network__Url: http://vigiloom-network:8080
+  Services__Host__Url: http://vigiloom-host-monitoring:8080
+  Services__HostMonitoring__Url: http://vigiloom-host-monitoring:8080
+  Services__Observability__Url: http://vigiloom-observability:8080
+  Services__Operations__Url: http://vigiloom-operations:8080
+  Services__Security__Url: http://vigiloom-security:8080
+  Services__Web__Url: http://vigiloom-web:8080
+  ConnectionStrings__Garnet: garnet:6379
+  RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
+  RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+  RabbitMQ__Password: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
+  ConnectionStrings__Scheduling: *sql-platform
+  Vigiloom__DataProtection__KeyRingPath: /data/keys
+  Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
+
+x-platform: &platform
+  pull_policy: always
+  configs: [compose-instance]
+  entrypoint: ["/bin/bash", "/compose-instance"]
+  restart: unless-stopped
+  user: "0:0"
+  volumes:
+    - keys:/data/keys
+  depends_on:
+    migrator: { condition: service_completed_successfully }
+
+services:
+  garnet:
+    image: ghcr.io/microsoft/garnet:2.2.14
+    restart: unless-stopped
+    command: ["--memory", "128m", "--page", "4m", "--index", "8m"]
+    tmpfs:
+      - /data
+
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+      RABBITMQ_DEFAULT_PASS: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  migrator:
+    image: kenneth850511/vigiloom-migrator:${VIGILOOM_IMAGE_TAG:-latest}
+    pull_policy: always
+    command: ["fresh-install"]
+    environment:
+      VIGILOOM_IDENTITY_SQL_CONNECTION: *sql-identity
+      VIGILOOM_RESOURCES_SQL_CONNECTION: *sql-resources
+      VIGILOOM_NETWORK_SQL_CONNECTION: *sql-network
+      VIGILOOM_HOST_SQL_CONNECTION: *sql-host
+      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: *sql-observability
+      VIGILOOM_OPERATIONS_SQL_CONNECTION: *sql-operations
+      VIGILOOM_SECURITY_SQL_CONNECTION: *sql-security
+      VIGILOOM_SCHEDULING_SQL_CONNECTION: *sql-platform
+
+  gateway:
+    <<: *platform
+    command: ["/app/gateway/Vigiloom.Gateway"]
+    image: kenneth850511/vigiloom-gateway:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-true}
+      Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
+      Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
+      Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
+      Services__vigiloom-web__http__0: vigiloom-web:8080
+      Services__vigiloom-mcp__http__0: vigiloom-mcp:8080
+      Services__vigiloom-agent__http__0: vigiloom-web:8080
+      Services__vigiloom-resources__http__0: vigiloom-resources:8080
+      Services__vigiloom-network__http__0: vigiloom-network:8080
+      Services__vigiloom-operations__http__0: vigiloom-operations:8080
+      Services__vigiloom-security__http__0: vigiloom-security:8080
+      Services__vigiloom-host-monitoring__http__0: vigiloom-host-monitoring:8080
+      Services__vigiloom-observability__http__0: vigiloom-observability:8080
+    ports:
+      - "${VIGILOOM_HTTP_PORT:-5044}:8080"
+      - "${VIGILOOM_HTTPS_PORT:-7043}:7043"
+    networks:
+      default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
+
+  vigiloom-mcp:
+    image: kenneth850511/vigiloom-mcp:${VIGILOOM_IMAGE_TAG:-latest}
+    pull_policy: always
+    configs: [compose-instance]
+    entrypoint: ["/bin/bash", "/compose-instance"]
+    command: ["/app/mcp/Vigiloom.Mcp"]
+    restart: unless-stopped
+    depends_on:
+      migrator: { condition: service_completed_successfully }
+    environment:
+      VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+      ASPNETCORE_URLS: http://+:8080
+      Services__Web__Url: http://vigiloom-web:8080
+      Services__Identity__Url: http://vigiloom-identity:8080
+      Services__Resources__Url: http://vigiloom-resources:8080
+      Services__Network__Url: http://vigiloom-network:8080
+      Services__Operations__Url: http://vigiloom-operations:8080
+      Services__HostMonitoring__Url: http://vigiloom-host-monitoring:8080
+      Services__Security__Url: http://vigiloom-security:8080
+      Services__Observability__Url: http://vigiloom-observability:8080
+
+  vigiloom-web:
+    <<: *platform
+    command: ["/app/web/Vigiloom.Web"]
+    image: kenneth850511/vigiloom-web:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Vigiloom: *sql-platform
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
+      Vigiloom__AgentPackages__CachePath: /data/packages
+    volumes:
+      - keys:/data/keys
+      - packages:/data/packages
+
+  vigiloom-identity:
+    <<: *platform
+    command: ["/app/identity/Vigiloom.Identity"]
+    image: kenneth850511/vigiloom-identity:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__VigiloomIdentity: *sql-identity
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
+
+  vigiloom-resources:
+    <<: *platform
+    command: ["/app/resources/Vigiloom.Resources"]
+    image: kenneth850511/vigiloom-resources:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Resources: *sql-resources
+      Vigiloom__AgentPackages__CachePath: /data/packages
+    volumes:
+      - keys:/data/keys
+      - packages:/data/packages
+
+  vigiloom-network:
+    <<: *platform
+    command: ["/app/network/Vigiloom.Network"]
+    image: kenneth850511/vigiloom-network:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Network: *sql-network
+
+  vigiloom-host-monitoring:
+    <<: *platform
+    command: ["/app/hostmonitoring/Vigiloom.HostMonitoring"]
+    image: kenneth850511/vigiloom-host-monitoring:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__HostMonitoring: *sql-host
+
+  vigiloom-observability:
+    <<: *platform
+    command: ["/app/observability/Vigiloom.Observability"]
+    image: kenneth850511/vigiloom-observability:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Observability: *sql-observability
+
+  vigiloom-operations:
+    <<: *platform
+    command: ["/app/operations/Vigiloom.Operations"]
+    image: kenneth850511/vigiloom-operations:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Operations: *sql-operations
+
+  vigiloom-security:
+    <<: *platform
+    command: ["/app/security/Vigiloom.Security"]
+    image: kenneth850511/vigiloom-security:${VIGILOOM_IMAGE_TAG:-latest}
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Security: *sql-security
+      Hangfire__Enabled: "true"
+
+configs:
+  compose-instance:
+    file: ./compose-instance.sh
+
+volumes:
+  rabbitmq-data:
+  keys:
+  packages:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${VIGILOOM_NETWORK_SUBNET:-172.29.81.0/24}
+          ip_range: ${VIGILOOM_DYNAMIC_IP_RANGE:-172.29.81.128/25}
