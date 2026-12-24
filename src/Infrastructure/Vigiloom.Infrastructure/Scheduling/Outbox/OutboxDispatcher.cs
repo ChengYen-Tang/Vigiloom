@@ -28,11 +28,12 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
     private async Task DispatchCoreAsync(string? messageType, CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
+        string? pausedType = null;
         while (Stopwatch.GetElapsedTime(started) < DispatchBudget)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Guid leaseId = Guid.CreateVersion7();
-            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, messageType, cancellationToken);
+            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, messageType, pausedType, cancellationToken);
             if (claim is null) return;
             OutboxMessage? message = claim.Value.Message;
             if (!handlersByType.TryGetValue(message.MessageType, out IOutboxHandler? handler))
@@ -56,6 +57,13 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             {
                 await FailAsync(message.MessageId, leaseId, "handler_timeout", terminal: false, handler.KeepRetrying, cancellationToken);
             }
+            catch (Exception exception) when (handler.KeepRetrying && handler.IsTransportUnavailable(exception))
+            {
+                // Keep the original queue position. The next worker tick retries the transport once.
+                await FailAsync(message.MessageId, leaseId, "transport_unavailable", terminal: false, keepRetrying: true, cancellationToken);
+                if (messageType is not null || handlersByType.Count == 1) return;
+                pausedType = message.MessageType;
+            }
             catch (Exception exception)
             {
                 // Exception messages and payloads can contain sensitive values. Retain only a safe code.
@@ -65,7 +73,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         }
     }
 
-    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, string? messageType, CancellationToken token)
+    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, string? messageType, string? pausedType, CancellationToken token)
     {
         await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
@@ -75,6 +83,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             (
                 SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@pausedType IS NULL OR MessageType COLLATE Latin1_General_100_BIN2 <> @pausedType OR DATALENGTH(MessageType) <> DATALENGTH(@pausedType))
                     AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
                 ORDER BY AvailableAt, RowId
             ),
@@ -82,6 +91,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             (
                 SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@pausedType IS NULL OR MessageType COLLATE Latin1_General_100_BIN2 <> @pausedType OR DATALENGTH(MessageType) <> DATALENGTH(@pausedType))
                     AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
                 ORDER BY AvailableAt, RowId
             ),
@@ -107,6 +117,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             """;
         command.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
         command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = (object?)messageType ?? DBNull.Value;
+        command.Parameters.Add("@pausedType", SqlDbType.NVarChar, 128).Value = (object?)pausedType ?? DBNull.Value;
         command.Parameters.Add("@seconds", SqlDbType.Int).Value = LeaseSeconds;
         command.Parameters.Add("@max", SqlDbType.Int).Value = MaxAttempts;
         command.Parameters.Add("@keepRetryingTypes", SqlDbType.NVarChar, -1).Value =
@@ -161,9 +172,10 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         command.CommandText = """
             UPDATE scheduling.Outbox
             SET State = CASE WHEN @terminal = 1 OR (Attempts >= @max AND @keepRetrying = 0) THEN 3 ELSE 0 END,
-                AvailableAt = DATEADD(second, CONVERT(int, CASE WHEN Attempts >= 10 THEN 3600
+                AvailableAt = CASE WHEN @code = N'transport_unavailable' THEN AvailableAt
+                    ELSE DATEADD(second, CONVERT(int, CASE WHEN Attempts >= 10 THEN 3600
                     ELSE IIF(10 * POWER(CAST(2 AS float), Attempts - 1) > 3600, 3600,
-                             10 * POWER(CAST(2 AS float), Attempts - 1)) END), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),
+                             10 * POWER(CAST(2 AS float), Attempts - 1)) END), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) END,
                 LeaseId = NULL, LeaseUntil = NULL, LastFailureCode = @code
             WHERE MessageId = @id AND State = 1 AND LeaseId = @lease
               AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
