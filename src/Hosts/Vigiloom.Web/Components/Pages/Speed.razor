@@ -33,7 +33,7 @@
         if (recent?.State == SpeedTestState.Partial) measuredAt += $" · {ResultLabel(recent.State)}";
         <div class="cards">
             <StatCard Title="@Download" Value="@ConsoleText.Number(recent?.DownloadMbps, "Mbps")" Detail="@measuredAt" />
-            <StatCard Title="@Upload" Value="@ConsoleText.Number(recent?.UploadMbps, "Mbps")" Detail="@measuredAt" Tone="blue" />
+            <StatCard Title="@Upload" Value="@ConsoleText.Number(recent?.UploadMbps, "Mbps")" Detail="@measuredAt" Tone="speed-upload" />
             <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(recent?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
             @if (CanReadDetails)
             {
@@ -54,7 +54,8 @@
             }
             @if (history.Trend.Count > 0)
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps" ValueLabel="@Download" ComparisonLabel="@Upload" ShowDataTable="false" />
+                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps"
+                                 ValueLabel="@Download" ValueColor="#78f5e0" ComparisonLabel="@Upload" ComparisonColor="#ffb570" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此期間沒有趨勢資料", "此期间没有趋势数据", "No trend data for this period")</p> }
         </section>
@@ -116,7 +117,7 @@
                 }
                 <div class="cards">
                     <StatCard Title="@Download" Value="@ConsoleText.Number(selected.Summary.DownloadMbps, "Mbps")" />
-                    <StatCard Title="@Upload" Value="@ConsoleText.Number(selected.Summary.UploadMbps, "Mbps")" Tone="blue" />
+                    <StatCard Title="@Upload" Value="@ConsoleText.Number(selected.Summary.UploadMbps, "Mbps")" Tone="speed-upload" />
                     <StatCard Title="Ping" Value="@ConsoleText.Number(selected.Summary.LatencyMilliseconds, "ms")" />
                 </div>
                 <small>@string.Join(" · ", new[] { selected.Provider, selected.Summary.Server, selected.Isp }.Where(value => !string.IsNullOrWhiteSpace(value)))</small>
