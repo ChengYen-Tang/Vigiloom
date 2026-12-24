@@ -39,10 +39,24 @@ public sealed class HostMetricReader(IDbContextFactory<HostMonitoringDbContext> 
             where sample.Kind == AgentMetricKind.VolumeTotalBytes || sample.Kind == AgentMetricKind.VolumeAvailableBytes
             select sample;
 
+        // Only the newest registration can be matched with the device's current adapter inventory.
+        IQueryable<Guid> currentAgent = db.InboxStates.Where(state => state.DeviceId == deviceId)
+            .OrderByDescending(state => state.DeviceGeneration).Select(state => state.Id).Take(1);
+        IQueryable<HostMetric> network = samples.Where(sample => currentAgent.Contains(sample.AgentId) &&
+            sample.Source == "system.network" && sample.Dimension != null &&
+            (sample.Kind == AgentMetricKind.NetworkReceivedBytesPerSecond || sample.Kind == AgentMetricKind.NetworkSentBytesPerSecond ||
+             sample.Kind == AgentMetricKind.NetworkReceivedErrorsPerSecond || sample.Kind == AgentMetricKind.NetworkSentErrorsPerSecond));
+        IQueryable<HostMetric> networkSnapshot =
+            from sample in network
+            join latest in network.OrderByDescending(item => item.OccurredAt).ThenByDescending(item => item.RowId).Take(1)
+                on new { sample.AgentId, sample.OccurredAt } equals new { latest.AgentId, latest.OccurredAt }
+            select sample;
+
         return await Latest(AgentMetricKind.CpuTotalPercent)
             .Concat(Latest(AgentMetricKind.MemoryTotalBytes))
             .Concat(Latest(AgentMetricKind.MemoryAvailableBytes))
             .Concat(volumes)
+            .Concat(networkSnapshot)
             .OrderByDescending(sample => sample.OccurredAt).ThenByDescending(sample => sample.RowId)
             .Select(sample => new HostMetricValue(sample.OccurredAt, sample.ReceivedAt, sample.Kind, sample.Source, sample.Dimension, sample.Value)
             {
