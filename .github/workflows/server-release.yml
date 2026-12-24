@@ -137,18 +137,25 @@ jobs:
             $dockerfile.Replace('__SERVICE_DIRECTORY__', $directory).Replace('__SERVICE_EXECUTABLE__', $executable) |
               Set-Content -LiteralPath (Join-Path $output 'Dockerfile') -Encoding utf8
             Copy-Item LICENSE $output
+            if (-not $IsWindows) { Copy-Item docker/compose-instance.sh $output }
           }
           if (-not $IsWindows) {
             $deployment = Join-Path $env:RUNNER_TEMP 'vigiloom-deployment'
             New-Item -ItemType Directory -Force $deployment | Out-Null
-            Copy-Item LICENSE, packaging/server/README.md, packaging/server/compose-instance.sh, packaging/server/compose.microservices.yaml $deployment
+            Copy-Item LICENSE, packaging/server/README.md $deployment
             Copy-Item -Recurse docs $deployment
             Copy-Item -Recurse packaging/server/systemd $deployment
-            $composeEnvironment = Join-Path $deployment 'container.env.example'
-            Copy-Item packaging/server/container.env.example $composeEnvironment
-            Add-Content -LiteralPath $composeEnvironment -Value "VIGILOOM_IMAGE_TAG=$env:RELEASE_VERSION"
-            docker compose --env-file $composeEnvironment -f (Join-Path $deployment 'compose.microservices.yaml') --profile setup config --quiet
-            if ($LASTEXITCODE -ne 0) { throw 'Microservice Compose configuration is invalid.' }
+            $compose = New-Item -ItemType Directory -Force (Join-Path $deployment 'docker')
+            Copy-Item docker/README.md, docker/compose.yaml, docker/compose.external-sql.yaml, docker/initialize-databases.sql $compose
+            $composeEnvironment = Join-Path $compose '.env.example'
+            (Get-Content docker/.env.example) -replace '^VIGILOOM_IMAGE_TAG=.*$', "VIGILOOM_IMAGE_TAG=$env:RELEASE_VERSION" |
+              Set-Content -LiteralPath $composeEnvironment -Encoding utf8
+            # Validate the archived files without storing test credentials in the archive.
+            $env:VIGILOOM_SQL_PASSWORD = 'ValidationOnly1!'
+            foreach ($file in 'compose.yaml', 'compose.external-sql.yaml') {
+              docker compose --env-file $composeEnvironment -f (Join-Path $compose $file) config --quiet
+              if ($LASTEXITCODE -ne 0) { throw "Invalid deployment file: $file" }
+            }
             Write-ReleaseArchive $deployment "vigiloom-deployment-$env:RELEASE_VERSION.tar.gz"
           }
       - uses: actions/upload-artifact@v4

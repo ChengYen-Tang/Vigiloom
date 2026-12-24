@@ -53,7 +53,9 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 
 在一台主機上試用，建議使用 **Docker Compose**。準備可執行 Linux x64 容器的環境、Bash、curl 與 OpenSSL，無須安裝 .NET SDK。
 
-1. 依[部署手冊](docs/zh-tw/installation/docker.md)下載同一版本的 `compose.yaml` 和 `packaging/server/compose-instance.sh`，再[產生首次安裝用的 `.env`](docs/zh-tw/installation/docker.md#credentials)。
+已有 SQL Server 時，請改用[外部 SQL Server 部署方式](docs/zh-tw/installation/docker.md#external-sql)。
+
+1. 依[部署手冊](docs/zh-tw/installation/docker.md)下載對應版本的 `docker/compose.yaml`，再[產生首次安裝用的 `.env`](docs/zh-tw/installation/docker.md#credentials)。
 2. 確認 `VIGILOOM_IMAGE_TAG` 與選用的 Server 版本相同。在 `compose.yaml` 所在目錄執行下列指令。
 
    ```bash
@@ -75,9 +77,10 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 dotnet build Vigiloom.slnx --configuration Release
 ```
 
-要用 Docker 執行本機程式碼，請沿用既有的 `.env`，首次執行才需要[建立設定檔](docs/zh-tw/installation/docker.md#credentials)。同時載入 [compose.yaml](compose.yaml) 與 [compose.dev.yaml](compose.dev.yaml)，即可從各服務的 Dockerfile 建置映像。後續操作這套開發環境時也請保留兩個 `-f` 參數。
+要用 Docker 執行本機程式碼，請在 `docker/` 沿用既有的 `.env`，首次執行才需要[建立設定檔](docs/zh-tw/installation/docker.md#credentials)。同時載入 [compose.yaml](docker/compose.yaml) 與 [compose.dev.yaml](docker/compose.dev.yaml)，即可從各服務的 Dockerfile 建置映像。後續操作這套開發環境時也請保留兩個 `-f` 參數。
 
 ```sh
+cd docker
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 

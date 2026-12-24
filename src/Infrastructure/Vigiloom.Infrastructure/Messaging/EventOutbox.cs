@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client.Exceptions;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 
 namespace Vigiloom.Infrastructure.Messaging;
@@ -25,6 +26,7 @@ public sealed class EventOutboxHandler(RabbitEventPublisher publisher) : IOutbox
     public string MessageType => Type;
     public bool KeepRetrying => true;
     public bool ClearPayloadAfterCompletion => true;
+    public bool IsTransportUnavailable(Exception error) => error is BrokerUnreachableException;
     public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
         ServiceEvent item = JsonSerializer.Deserialize<ServiceEvent>(message.Payload) ?? throw new InvalidOperationException("Missing event.");

@@ -2,7 +2,7 @@
 
 [文件首頁](../README.md) › [安裝與部署](README.md) · [English](../../en/installation/services.md)
 
-在各服務的執行環境設定下列變數。可參照[本版完整設定](../../../compose.yaml) 的 `x-platform-env` 和各服務的 `environment`。直接執行程式時，Compose 的 `.env` 不會自動載入。
+在各服務的執行環境設定下列變數。可參照[本版完整設定](../../../docker/compose.yaml) 的 `x-platform-env` 和各服務的 `environment`。直接執行程式時，Compose 的 `.env` 不會自動載入。
 
 | 設定 | 單機範例 |
 | --- | --- |

@@ -11,5 +11,6 @@ public interface IOutboxHandler
     string MessageType { get; }
     bool KeepRetrying => false;
     bool ClearPayloadAfterCompletion => false;
+    bool IsTransportUnavailable(Exception error) => false;
     Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken);
 }
