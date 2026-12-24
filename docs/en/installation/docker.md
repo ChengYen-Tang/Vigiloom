@@ -2,38 +2,37 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/docker.md)
 
-## Download the configuration for your release
+## Choose a deployment
 
-Open Bash on the deployment host. Copy the Server version from [Releases](https://github.com/ChengYen-Tang/Vigiloom/releases), omitting `server-v`. Run both blocks in the same shell. The [root Compose file](../../../compose.yaml) includes SQL Server 2025 Developer, RabbitMQ, Garnet and the Vigiloom services for evaluation in an isolated environment.
+Download `vigiloom-deployment-<version>.tar.gz` for your Server version from [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases). Extract it and enter `docker/`. Both stacks include RabbitMQ, Garnet and the platform services. The Linux images include the Self replica script.
 
-```bash
-read -r -p "Server version (without server-v): " version &&
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] &&
-mkdir vigiloom && cd vigiloom && (
-  set -e
-  mkdir -p packaging/server
-  base=https://raw.githubusercontent.com/ChengYen-Tang/Vigiloom/server-v$version
-  curl -fsSL "$base/compose.yaml" -o compose.yaml
-  curl -fsSL "$base/packaging/server/compose-instance.sh" -o packaging/server/compose-instance.sh
-)
-```
+| Deployment | File |
+| --- | --- |
+| Evaluate with SQL Server 2025 Developer | [compose.yaml](../../../docker/compose.yaml) |
+| Connect to an existing SQL Server | [compose.external-sql.yaml](../../../docker/compose.external-sql.yaml) |
 
-If you already run SQL Server, you can use `vigiloom-deployment-<version>.tar.gz` from the same release instead. Its `compose.microservices.yaml` expects you to create the external databases first. Follow the included `README.md` and `container.env.example` for that setup. The remaining Docker instructions use the `compose.yaml` downloaded above.
+For a first installation, run `cp -n .env.example .env` to copy the [template](../../../docker/.env.example). Supply separate SQL and RabbitMQ passwords and a random setup token of at least 32 characters. Keep the image version pinned by the release. For an existing installation, see [storage and upgrades](storage.md).
+
+<a id="external-sql"></a>
+
+## Use an existing SQL Server
+
+1. Run [initialize-databases.sql](../../../docker/initialize-databases.sql) in SSMS or sqlcmd against SQL Server 2019 or later. It skips existing databases by default. For pre-created databases, check [isolation settings](databases.md). Review your backup policy before setting `@ConfigureExisting = 1`, which also applies SIMPLE recovery and automatic shrinking.
+2. In `.env`, set `VIGILOOM_SQL_SERVER` to an address reachable from containers (such as `sql.example.com,1433`), then set `VIGILOOM_SQL_USER` and `VIGILOOM_SQL_PASSWORD`. The login needs schema migration permissions on all eight databases. To use separate migration and runtime accounts, set the per-database connections in the [Docker guide](../../../docker/README.md).
+3. Run `docker compose -f compose.external-sql.yaml up -d`. The Migrator creates the tables automatically. [Check startup](start.md) and keep the same `-f` option for subsequent commands.
 
 <a id="credentials"></a>
 
-## Create the initial configuration
+## Generate credentials for bundled SQL Server
 
-After both downloads finish, run the following once in the directory containing `compose.yaml`. It pins the selected version, binds HTTP to the local host, and enables automatic HTTPS certificate generation on the Gateway. The `latest` tag tracks stable releases only.
-
-For a source checkout with `compose.dev.yaml`, skip the download step, set `version=local` in Bash and run the block below. Start the stack using the [source build command](../../../README.en.md#build-from-source).
+To generate passwords automatically, run the following instead of copying the template. In the directory containing `compose.yaml`, first set `version` to the exact Server version without the `server-v` prefix. For a source checkout, set `version=local` in `docker/` and use the [source build command](../../../README.en.md#build-from-source).
 
 ```bash
 (
   umask 077
   set -eC
   : "${version:?Set the Server version in this shell first}"
-  test -f compose.yaml && test -f packaging/server/compose-instance.sh || exit 1
+  test -f compose.yaml || exit 1
   sql=$(openssl rand -hex 20)
   rabbit=$(openssl rand -hex 24)
   setup=$(openssl rand -hex 32)

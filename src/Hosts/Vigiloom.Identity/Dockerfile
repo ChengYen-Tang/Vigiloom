@@ -12,4 +12,5 @@ RUN dotnet publish src/Hosts/Vigiloom.Identity/Vigiloom.Identity.csproj --no-res
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /out .
-ENTRYPOINT ["dotnet", "Vigiloom.Identity.dll"]
+COPY docker/compose-instance.sh /app/compose-instance.sh
+ENTRYPOINT ["/bin/bash", "/app/compose-instance.sh", "dotnet", "Vigiloom.Identity.dll"]

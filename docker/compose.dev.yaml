@@ -4,85 +4,75 @@ services:
     image: vigiloom-preview-migrator:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Migrator/Dockerfile
 
   gateway:
     image: vigiloom-preview-gateway:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Gateway/Dockerfile
-    command: ["dotnet", "Vigiloom.Gateway.dll"]
 
   vigiloom-mcp:
     image: vigiloom-preview-mcp:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Mcp/Dockerfile
-    command: ["dotnet", "Vigiloom.Mcp.dll"]
 
   vigiloom-web:
     image: vigiloom-preview-web:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Web/Dockerfile
-    command: ["dotnet", "Vigiloom.Web.dll"]
 
   vigiloom-identity:
     image: vigiloom-preview-identity:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Identity/Dockerfile
-    command: ["dotnet", "Vigiloom.Identity.dll"]
 
   vigiloom-resources:
     image: vigiloom-preview-resources:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Resources/Dockerfile
-    command: ["dotnet", "Vigiloom.Resources.dll"]
 
   vigiloom-network:
     image: vigiloom-preview-network:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Network/Dockerfile
-    command: ["dotnet", "Vigiloom.Network.dll"]
 
   vigiloom-host-monitoring:
     image: vigiloom-preview-hostmonitoring:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.HostMonitoring/Dockerfile
-    command: ["dotnet", "Vigiloom.HostMonitoring.dll"]
 
   vigiloom-observability:
     image: vigiloom-preview-observability:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Observability/Dockerfile
-    command: ["dotnet", "Vigiloom.Observability.dll"]
 
   vigiloom-operations:
     image: vigiloom-preview-operations:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Operations/Dockerfile
-    command: ["dotnet", "Vigiloom.Operations.dll"]
 
   vigiloom-security:
     image: vigiloom-preview-security:local
     pull_policy: build
     build:
-      context: .
+      context: ..
       dockerfile: src/Hosts/Vigiloom.Security/Dockerfile
-    command: ["dotnet", "Vigiloom.Security.dll"]

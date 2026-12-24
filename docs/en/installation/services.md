@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/services.md)
 
-Set the following variables in each process's environment. Use `x-platform-env` and each service's `environment` section in the [release configuration](../../../compose.yaml) as a reference. Standalone executables do not automatically load Compose's `.env` file.
+Set the following variables in each process's environment. Use `x-platform-env` and each service's `environment` section in the [release configuration](../../../docker/compose.yaml) as a reference. Standalone executables do not automatically load Compose's `.env` file.
 
 | Setting | Single-host example |
 | --- | --- |

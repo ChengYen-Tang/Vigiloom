@@ -53,7 +53,9 @@ You can also use the console for routine operations.
 
 Use **Docker Compose** to try the full platform on one host. You'll need a host that can run Linux x64 containers, Bash, curl, and OpenSSL. No .NET SDK is required.
 
-1. Follow the [deployment guide](docs/en/installation/docker.md) to download `compose.yaml` and `packaging/server/compose-instance.sh` from the same release. [Generate the initial `.env` file](docs/en/installation/docker.md#credentials).
+For an existing database server, follow the [external SQL Server guide](docs/en/installation/docker.md#external-sql).
+
+1. Follow the [deployment guide](docs/en/installation/docker.md) to download `docker/compose.yaml` for your release. [Generate the initial `.env` file](docs/en/installation/docker.md#credentials).
 2. Check that `VIGILOOM_IMAGE_TAG` matches your Server version. Run the following commands in the directory containing `compose.yaml`.
 
    ```bash
@@ -75,9 +77,10 @@ Use the .NET 11 SDK to build the solution from the repository root.
 dotnet build Vigiloom.slnx --configuration Release
 ```
 
-To run local changes in Docker, keep your existing `.env` or [create one on first run](docs/en/installation/docker.md#credentials). Load both [compose.yaml](compose.yaml) and [compose.dev.yaml](compose.dev.yaml) to build each service from its Dockerfile. Keep both `-f` options in subsequent Compose commands for this development environment.
+To run local changes in Docker, keep your existing `.env` in `docker/` or [create one on first run](docs/en/installation/docker.md#credentials). Load both [compose.yaml](docker/compose.yaml) and [compose.dev.yaml](docker/compose.dev.yaml) to build each service from its Dockerfile. Keep both `-f` options in subsequent Compose commands for this development environment.
 
 ```sh
+cd docker
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
