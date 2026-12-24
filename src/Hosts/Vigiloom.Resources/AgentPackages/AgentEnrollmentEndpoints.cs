@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Resources.Application.AgentIdentity;
@@ -13,12 +14,17 @@ internal static class AgentEnrollmentEndpoints
     internal static void MapAgentEnrollment(this WebApplication app)
     {
         RouteGroupBuilder agent = app.MapGroup("/api/v1/agent").RequireRateLimiting("api-client");
-        agent.MapPost("/install", async (AgentInstallationRequest request, HttpContext context, IHttpClientFactory clients,
-            AgentRegistration registrations, CancellationToken token) =>
+        ITimeLimitedDataProtector protector = app.Services.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector("Vigiloom.AgentInstall.v1").ToTimeLimitedDataProtector();
+        agent.MapPost("/install", Register).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(4096));
+        agent.MapPost("/install/prepare", Register).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(4096));
+
+        async Task<IResult> Register(AgentInstallationRequest request, HttpContext context, IHttpClientFactory clients,
+            AgentRegistration registrations, CancellationToken token)
         {
             context.Response.Headers.CacheControl = "no-store";
             if (string.IsNullOrWhiteSpace(request.UserName) || string.IsNullOrEmpty(request.Password)) return Results.Unauthorized();
-            HttpClient client = clients.CreateClient("agent-installation-identity");
+            using HttpClient client = clients.CreateClient("agent-installation-identity");
             using HttpResponseMessage login = await client.PostAsJsonAsync("internal/identity/password-login", new PasswordLoginRequest(request.UserName, request.Password), token);
             if (!login.IsSuccessStatusCode) return Results.Unauthorized();
             PasswordLoginResponse? identity = await login.Content.ReadFromJsonAsync<PasswordLoginResponse>(cancellationToken: token);
@@ -33,9 +39,41 @@ internal static class AgentEnrollmentEndpoints
                 claims = (await completion.Content.ReadFromJsonAsync<ValidatedCookieResponse>(cancellationToken: token))?.Claims ?? [];
             }
             if (!claims.Any(claim => claim.Type == ClaimTypes.Role && claim.Value == WorkspaceAccess.Administrator)) return Results.Forbid();
+            if (context.Request.Path.StartsWithSegments("/api/v1/agent/install/prepare"))
+                return Results.Text(InstallationTicket.Issue(protector, identity.AccountId, request));
             AgentInstallationResponse? installation = await registrations.InstallAsync(request.Name, request.Address, identity.AccountId, request.InstallationId, request.EnrollmentSecret, token);
             return installation is not null ? Results.Ok(installation) : Results.BadRequest();
-        }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(4096));
+        }
+
+        agent.MapPost("/install/complete", async (HttpContext context, AgentRegistration registrations, CancellationToken token) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (InstallationTicket.Read(protector, Bearer(context)) is not { } ticket) return Results.Unauthorized();
+            AgentInstallationResponse? result = await registrations.InstallAsync(ticket.Name, ticket.Address, ticket.Actor,
+                ticket.InstallationId, ticket.Secret, token);
+            return result is null ? Results.BadRequest() : Results.Ok(result);
+        }).AllowAnonymous();
+
+        agent.MapGet("/dependencies/{name}", async (string name, HttpContext context, AgentRegistration registrations,
+            DependencyCache cache, CancellationToken token) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            string? credential = Bearer(context);
+            if (InstallationTicket.Read(protector, credential) is null &&
+                await registrations.AuthenticateAsync(credential, token) is null) return Results.Unauthorized();
+            try
+            {
+                string? path = await cache.GetAsync(name, token);
+                return path is null ? Results.NotFound() : Results.File(path, "application/octet-stream");
+            }
+            catch (Exception error) when (!token.IsCancellationRequested &&
+                error is IOException or InvalidDataException or HttpRequestException or OperationCanceledException)
+            {
+                app.Logger.LogWarning(error, "Could not cache Agent dependency {Name}", name);
+                return Results.Problem("The Agent dependency could not be prepared.", statusCode: 502);
+            }
+        }).AllowAnonymous();
+
         agent.MapPost("/enroll", async (EnrollmentRequest request, HttpContext context, AgentRegistration registrations, CancellationToken token) =>
         {
             AgentEnrollmentResult? result = await registrations.RedeemAsync(request.EnrollmentSecret, request.MachineVerifier, token);

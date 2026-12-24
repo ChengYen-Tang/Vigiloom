@@ -49,7 +49,10 @@ public sealed class GitHubAgentReleases(HttpClient client)
         if (source?.Content is null || source.Encoding != "base64") return null;
         try
         {
-            if (!Encoding.UTF8.GetString(Convert.FromBase64String(source.Content)).Contains("install-register", StringComparison.Ordinal)) return null;
+            string installer = Encoding.UTF8.GetString(Convert.FromBase64String(source.Content));
+            if (!installer.Contains("install-register", StringComparison.Ordinal) &&
+                !(installer.Contains("install-prepare", StringComparison.Ordinal) && installer.Contains("install-complete", StringComparison.Ordinal)))
+                return null;
         }
         catch (FormatException) { return null; }
         return new(runtimeIdentifier, asset.Size, digest!);

@@ -26,14 +26,16 @@ public sealed class PackageCatalogTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public async Task InstallerCanBeDownloadedOfflineAndRemoved()
+    [DataRow("install-register")]
+    [DataRow("install-prepare install-complete")]
+    public async Task InstallerCanBeDownloadedOfflineAndRemoved(string command)
     {
         string path = Path.Combine(Path.GetTempPath(), "vigiloom-installer-" + Guid.CreateVersion7().ToString("N"));
         try
         {
             byte[] contents = Encoding.UTF8.GetBytes("agent package");
             string sha = Convert.ToHexStringLower(SHA256.HashData(contents));
-            ReleaseHandler? source = new(contents, sha);
+            ReleaseHandler? source = new(contents, sha) { Command = command };
             using HttpClient client = new(source) { BaseAddress = new Uri("https://api.github.com/") };
             IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = path }).Build();
             AgentInstallerStore store = new(configuration, new GitHubAgentReleases(client));
@@ -236,6 +238,7 @@ public sealed class PackageCatalogTests
     private sealed class ReleaseHandler(byte[] contents, string hash) : HttpMessageHandler
     {
         public bool Offline { get; set; }
+        public string Command { get; init; } = "install-register";
         public bool SupportsRegistration { get; set; } = true;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -244,7 +247,7 @@ public sealed class PackageCatalogTests
             {
                 if (request.RequestUri.AbsolutePath.Contains("/contents/", StringComparison.Ordinal))
                 {
-                    string script = Convert.ToBase64String(Encoding.UTF8.GetBytes(SupportsRegistration ? "install-register" : "legacy installer"));
+                    string script = Convert.ToBase64String(Encoding.UTF8.GetBytes(SupportsRegistration ? Command : "legacy installer"));
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"encoding\":\"base64\",\"content\":\"{script}\"}}", Encoding.UTF8, "application/json") });
                 }
                 string json = $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"},{"name":"vigiloom-agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}""";

@@ -8,8 +8,10 @@ namespace Vigiloom.Resources.AgentPackages;
 /// <summary>Stores administrator-selected installer bundles for offline deployment.</summary>
 public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgentReleases releases)
 {
-    private string DirectoryPath => Path.Combine(configuration["Vigiloom:AgentPackages:CachePath"] ??
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vigiloom", "agent-packages"), "installers");
+    private string DirectoryPath => Path.Combine(CacheRoot(configuration), "installers");
+
+    internal static string CacheRoot(IConfiguration configuration) => configuration["Vigiloom:AgentPackages:CachePath"] ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vigiloom", "agent-packages");
 
     private string PathFor(string version, string rid)
     {
