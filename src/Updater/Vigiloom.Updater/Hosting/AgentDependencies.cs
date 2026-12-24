@@ -22,6 +22,7 @@ internal static class AgentDependencies
             start.FileName = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
             foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                 Path.Combine(maintenance, "install-dependencies.ps1"), "-ToolsDirectory", tools,
+                "-Downloader", Path.Combine(AppContext.BaseDirectory, "Vigiloom.Updater.exe"),
                 "-Architecture", Environment.Is64BitProcess ? "x64" : "x86" })
                 start.ArgumentList.Add(argument);
         }

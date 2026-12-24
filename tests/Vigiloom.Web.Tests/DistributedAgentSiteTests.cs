@@ -78,7 +78,7 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             string configuration = outputDirectory.Parent!.Name;
             string agentDll = Path.Combine(root.FullName, "src", "Agent", "Vigiloom.Agent", "bin", configuration, outputDirectory.Name, "Vigiloom.Agent.dll");
             ProcessStartInfo start = new("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            start.ArgumentList.Add(agentDll); start.ArgumentList.Add("install-register"); start.ArgumentList.Add(site.GatewayAddress.ToString());
+            start.ArgumentList.Add(agentDll); start.ArgumentList.Add("install-prepare"); start.ArgumentList.Add(site.GatewayAddress.ToString());
             using Process? process = Process.Start(start);
             Assert.IsNotNull(process);
             await process.StandardInput.WriteLineAsync("test-admin");
@@ -90,11 +90,48 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             string output = await outputTask;
             string error = await errorTask;
             Assert.AreEqual(0, process.ExitCode, error);
-            string[] parts = output.Trim().Split(' ', 2);
+            string ticket = output.Trim();
+            using HttpResponseMessage anonymous = await client.GetAsync("/api/v1/agent/dependencies/sysmon.zip", token);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+            using HttpRequestMessage invalid = new(HttpMethod.Get, "/api/v1/agent/dependencies/unknown.zip");
+            invalid.Headers.Authorization = new("Bearer", ticket);
+            using HttpResponseMessage unknown = await client.SendAsync(invalid, token);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknown.StatusCode);
+            using HttpRequestMessage forged = new(HttpMethod.Post, "/api/v1/agent/install/complete");
+            forged.Headers.Authorization = new("Bearer", "invalid");
+            using HttpResponseMessage refused = await client.SendAsync(forged, token);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, refused.StatusCode);
+            Assert.AreEqual(1, await db.Devices.CountAsync(token), "Preparation or a failed download must not register a device.");
+
+            string directory = site.PackageCache.CreateSubdirectory("dependencies").FullName;
+            string cached = Path.Combine(directory, "Sysmon.zip");
+            using (System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.Open(cached, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                archive.CreateEntry("Sysmon.exe");
+                archive.CreateEntry("Sysmon64.exe");
+            }
+            string destination = Path.Combine(directory, "download.zip");
+            await Vigiloom.Updater.Core.Packages.DependencyDownload.FetchAsync(site.GatewayAddress.ToString(), "sysmon.zip", destination, ticket, token);
+            Assert.AreSequenceEqual(await File.ReadAllBytesAsync(cached, token), await File.ReadAllBytesAsync(destination, token));
+            start.ArgumentList[1] = "install-complete";
+            using Process? completion = Process.Start(start);
+            Assert.IsNotNull(completion);
+            await completion.StandardInput.WriteLineAsync(ticket);
+            completion.StandardInput.Close();
+            Task<string> completedOutput = completion.StandardOutput.ReadToEndAsync(token);
+            Task<string> completedError = completion.StandardError.ReadToEndAsync(token);
+            await completion.WaitForExitAsync(token);
+            Assert.AreEqual(0, completion.ExitCode, await completedError);
+            string[] parts = (await completedOutput).Trim().Split(' ', 2);
             Assert.HasCount(2, parts);
             Assert.IsTrue(Guid.TryParse(parts[0], out Guid installedDevice));
             Assert.IsTrue(parts[1].StartsWith("vle_", StringComparison.Ordinal));
             Assert.IsTrue(await db.Devices.AnyAsync(device => device.Id == installedDevice, token));
+            using HttpRequestMessage replay = new(HttpMethod.Post, "/api/v1/agent/install/complete");
+            replay.Headers.Authorization = new("Bearer", ticket);
+            using HttpResponseMessage confirmation = await client.SendAsync(replay, token);
+            Assert.AreEqual(HttpStatusCode.OK, confirmation.StatusCode);
+            Assert.AreEqual(2, await db.Devices.CountAsync(token));
             string stateDirectory = Path.Combine(Path.GetTempPath(), "vigiloom-install-identity-" + Guid.CreateVersion7().ToString("N"));
             try
             {

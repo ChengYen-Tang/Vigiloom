@@ -31,6 +31,7 @@ namespace Vigiloom.Web.Tests.Fixtures;
 internal sealed class DistributedAgentSite : IDisposable
 {
     private readonly List<IDisposable> owned = [];
+    public DirectoryInfo PackageCache { get; } = Directory.CreateTempSubdirectory("vigiloom-site-");
     public WebApplicationFactory<ResourcesHost::Program> Resources { get; private set; } = null!;
     public WebApplicationFactory<HostMonitoring::Program> Host { get; private set; } = null!;
     public WebApplicationFactory<OperationsHost::Program> Operations { get; private set; } = null!;
@@ -71,6 +72,7 @@ internal sealed class DistributedAgentSite : IDisposable
             {
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("ConnectionStrings:Resources", resourcesConnection);
+                web.UseSetting("Vigiloom:AgentPackages:CachePath", site.PackageCache.FullName);
                 web.UseSetting("Services:Identity:Url", "http://identity.test");
                 web.UseSetting("Vigiloom:Gateway:TrustedProxies:0", "127.0.0.1");
                 web.ConfigureTestServices(services =>
@@ -158,5 +160,6 @@ internal sealed class DistributedAgentSite : IDisposable
     public void Dispose()
     {
         for (int index = owned.Count - 1; index >= 0; index--) owned[index].Dispose();
+        PackageCache.Delete(true);
     }
 }

@@ -1,6 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$ToolsDirectory,
-    [Parameter(Mandatory)][ValidateSet('x86', 'x64')][string]$Architecture
+    [Parameter(Mandatory)][ValidateSet('x86', 'x64')][string]$Architecture,
+    [Parameter(Mandatory)][string]$Downloader,
+    [string]$Server,
+    [string]$Ticket
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -20,6 +23,17 @@ try {
     }
 } catch { Write-Warning "Check Vigiloom Agent performance counter access. $($_.Exception.Message)" }
 
+function Receive-Dependency([string]$Name, [string]$Destination) {
+    Write-Host "Downloading $Name from Vigiloom Server..."
+    if ($Server) {
+        if (-not $Ticket) { throw 'Missing installation ticket.' }
+        $Ticket | & $Downloader fetch-dependency $Name $Destination $Server
+    } else {
+        & $Downloader fetch-dependency $Name $Destination
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Vigiloom Server could not provide $Name. Check the Gateway and Resources logs." }
+}
+
 function Expand-Tool([string]$Archive, [string[]]$Names, [string]$Destination) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
@@ -36,23 +50,24 @@ function Assert-MicrosoftSignature([string]$Path) {
     }
 }
 
-$archive = Join-Path $ToolsDirectory 'dependency.zip'
-$sysmon = Join-Path $ToolsDirectory 'sysmon-install.exe'
-$runtime = Join-Path $ToolsDirectory 'vc-runtime-install.exe'
+$id = [IO.Path]::GetRandomFileName()
+$archive = Join-Path $ToolsDirectory "$id.zip"
+$sysmon = Join-Path $ToolsDirectory "$id-sysmon.exe"
+$runtime = Join-Path $ToolsDirectory "$id-runtime.exe"
 try {
     $bits = if ($Architecture -eq 'x86') { '32' } else { '64' }
     $sha = if ($bits -eq '32') { 'aa43639d542ca45c9d0c2f589bdf8ecd1c2399c8b0d052c4631354d198a45c52' }
            else { '5e7124f173ed442458429ac0f79a4db2c024cc183c595737d477a7575d81e6dc' }
     $yara = Join-Path $ToolsDirectory "yara$bits.exe"
     if (-not (Test-Path -LiteralPath $yara -PathType Leaf)) {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 `
-            -Uri "https://github.com/VirusTotal/yara/releases/download/v4.6.0/yara-4.6.0-2443-win$bits.zip" -OutFile $archive
+        Receive-Dependency "yara$bits.zip" $archive
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha) { throw 'The YARA package failed SHA-256 verification.' }
         Expand-Tool $archive @("yara$bits.exe", 'yara.exe') $yara
+        Remove-Item -LiteralPath $archive -Force
     }
     & $yara --version
     if ($LASTEXITCODE -eq -1073741515) {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "https://aka.ms/vc14/vc_redist.$Architecture.exe" -OutFile $runtime
+        Receive-Dependency "vc-$Architecture.exe" $runtime
         Assert-MicrosoftSignature $runtime
         $process = Start-Process -FilePath $runtime -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru -WindowStyle Hidden
         if ($process.ExitCode -notin @(0, 1638, 3010)) { throw "Visual C++ runtime installation failed (exit code $($process.ExitCode))." }
@@ -62,7 +77,7 @@ try {
 
     $channel = Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue
     if (-not $channel -and -not (Get-Service -Name Sysmon, Sysmon64 -ErrorAction SilentlyContinue)) {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri 'https://download.sysinternals.com/files/Sysmon.zip' -OutFile $archive
+        Receive-Dependency 'sysmon.zip' $archive
         $name = if ([Environment]::Is64BitOperatingSystem) { 'Sysmon64.exe' } else { 'Sysmon.exe' }
         Expand-Tool $archive @($name) $sysmon
         Assert-MicrosoftSignature $sysmon

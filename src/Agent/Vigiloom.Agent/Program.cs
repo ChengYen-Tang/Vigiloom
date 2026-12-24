@@ -18,11 +18,29 @@ if (args is ["check-runtime"])
 }
 
 HostApplicationBuilder? builder = AgentHost.CreateBuilder(args);
-if (args is ["install-register", _]) builder.Logging.ClearProviders();
+bool installing = args is ["install-register" or "install-prepare" or "install-complete", _];
+if (installing) builder.Logging.ClearProviders();
 using IHost host = builder.Build();
-if (args is ["install-register", string serverUrl])
+if (installing)
 {
-    Uri server = IdentityClient.NormalizeServer(new Uri(serverUrl, UriKind.Absolute));
+    Uri server = IdentityClient.NormalizeServer(new Uri(args[1], UriKind.Absolute));
+    using HttpClient client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(IdentityClient));
+    if (args[0] == "install-complete")
+    {
+        string ticket = Console.ReadLine() ?? "";
+        async Task<HttpResponseMessage> CompleteAsync()
+        {
+            using HttpRequestMessage message = new(HttpMethod.Post, new Uri(server, "api/v1/agent/install/complete"));
+            message.Headers.Authorization = new("Bearer", ticket);
+            return await client.SendAsync(message);
+        }
+        using HttpResponseMessage result = await RetryAsync(CompleteAsync);
+        await PrintRegistrationAsync(result);
+        return;
+    }
+
+    bool prepare = args[0] == "install-prepare";
+    Uri endpoint = new(server, prepare ? "api/v1/agent/install/prepare" : "api/v1/agent/install");
     Console.Error.Write("Vigiloom administrator username: ");
     string userName = Console.ReadLine() ?? "";
     Console.Error.Write("Vigiloom administrator password: ");
@@ -33,30 +51,42 @@ if (args is ["install-register", string serverUrl])
         .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
         .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
         .Select(item => item.Address).FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))?.ToString() ?? name;
-    HttpClient client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(IdentityClient));
     AgentInstallationRequest request = new(userName, password, null, name, address, Guid.CreateVersion7(), RandomNumberGenerator.GetBytes(32));
-    async Task<HttpResponseMessage> SendAsync(AgentInstallationRequest data)
-    {
-        try { return await client.PostAsJsonAsync(new Uri(server, "api/v1/agent/install"), data); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
-        { return await client.PostAsJsonAsync(new Uri(server, "api/v1/agent/install"), data); }
-    }
-    using HttpResponseMessage first = await SendAsync(request);
-    HttpResponseMessage response = first;
-    if (first.StatusCode == HttpStatusCode.Unauthorized && (await first.Content.ReadAsStringAsync()).Contains("two-factor-required", StringComparison.Ordinal))
-    {
-        Console.Error.Write("Two-factor code: ");
-        string? code = Console.ReadLine();
-        response = await SendAsync(request with { TwoFactorCode = code });
-    }
     try
     {
+        using HttpResponseMessage first = await RetryAsync(() => client.PostAsJsonAsync(endpoint, request));
+        if (first.StatusCode == HttpStatusCode.Unauthorized && (await first.Content.ReadAsStringAsync()).Contains("two-factor-required", StringComparison.Ordinal))
+        {
+            Console.Error.Write("Two-factor code: ");
+            AgentInstallationRequest second = request with { TwoFactorCode = Console.ReadLine() };
+            using HttpResponseMessage response = await RetryAsync(() => client.PostAsJsonAsync(endpoint, second));
+            await PrintRegistrationAsync(response, prepare);
+        }
+        else await PrintRegistrationAsync(first, prepare);
+    }
+    finally { CryptographicOperations.ZeroMemory(request.EnrollmentSecret); }
+    return;
+
+    static async Task<HttpResponseMessage> RetryAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        try { return await send(); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return await send(); }
+    }
+
+    static async Task PrintRegistrationAsync(HttpResponseMessage response, bool ticketOnly = false)
+    {
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Agent registration failed (HTTP {(int)response.StatusCode}).");
+        if (ticketOnly)
+        {
+            string ticket = await response.Content.ReadAsStringAsync();
+            if (ticket.Length is 0 or > 8192 || ticket.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                throw new InvalidOperationException("Invalid installation ticket.");
+            Console.WriteLine(ticket);
+            return;
+        }
         AgentInstallationResponse result = await response.Content.ReadFromJsonAsync<AgentInstallationResponse>() ?? throw new InvalidOperationException("Invalid registration response.");
         Console.WriteLine($"{result.DeviceId:D} {result.EnrollmentSecret}");
     }
-    finally { CryptographicOperations.ZeroMemory(request.EnrollmentSecret); if (!ReferenceEquals(response, first)) response.Dispose(); }
-    return;
 }
 if (args.Length == 1 && args[0] is "enroll" or "reset-pending-enrollment" or "rotate-credential")
 {

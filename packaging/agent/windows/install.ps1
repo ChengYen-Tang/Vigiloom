@@ -59,15 +59,11 @@ if ($VerifyCertificate -and $parsedServer.Scheme -ne 'https') { throw '-VerifyCe
 $previousCheck = $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE
 try {
     $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $VerifyCertificate.IsPresent.ToString()
-    $registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
-    if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+    $ticket = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-prepare $serverText
+    if ($LASTEXITCODE -ne 0 -or -not $ticket) { throw 'Could not prepare installation. Check administrator credentials and Vigiloom Server version.' }
 } finally {
     $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $previousCheck
 }
-$parts = "$registration".Trim() -split ' ', 2
-if ($parts.Count -ne 2) { throw 'The platform returned invalid registration information.' }
-$device, $enrollment = $parts
-$registration = $null
 
 . (Join-Path $bundle 'native.ps1')
 
@@ -123,12 +119,26 @@ try {
     $toolsRoot = Join-Path $programRoot 'Tools'
     [void](New-Item -ItemType Directory -Path $agentRoot, $updaterRoot, $toolsRoot -Force)
     Copy-Item -LiteralPath (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1') -Destination $toolsRoot
-    & (Join-Path $bundle 'install-dependencies.ps1') -ToolsDirectory $toolsRoot -Architecture $architecture
-    Copy-Item -Path (Join-Path $agentSource '*') -Destination $agentRoot -Recurse -Force
-    Copy-Item -Path (Join-Path $updaterSource '*') -Destination $updaterRoot -Recurse -Force
+    try {
+        $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $VerifyCertificate.IsPresent.ToString()
+        & (Join-Path $bundle 'install-dependencies.ps1') -ToolsDirectory $toolsRoot -Architecture $architecture `
+            -Downloader (Join-Path $updaterSource 'Vigiloom.Updater.exe') -Server $serverText -Ticket $ticket
+        Copy-Item -Path (Join-Path $agentSource '*') -Destination $agentRoot -Recurse -Force
+        Copy-Item -Path (Join-Path $updaterSource '*') -Destination $updaterRoot -Recurse -Force
+        $registration = $ticket | & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-complete $serverText
+        if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+    } finally {
+        $ticket = $null
+        $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $previousCheck
+    }
+    $parts = "$registration".Trim() -split ' ', 2
+    if ($parts.Count -ne 2) { throw 'The platform returned invalid registration information.' }
+    $device, $enrollment = $parts
+    $registration = $null
     $bytes = [Text.Encoding]::ASCII.GetBytes($enrollment)
     try { [IO.File]::WriteAllBytes((Join-Path $agentState 'enrollment.pending'), $bytes) }
     finally { [Array]::Clear($bytes, 0, $bytes.Length); $enrollment = $null }
+    $activated = $true
     $agentRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$agentName"
     $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
     New-ItemProperty -LiteralPath $agentRegistry -Name Environment -PropertyType MultiString -Value @(
@@ -141,8 +151,6 @@ try {
         "Vigiloom__Updater__InstallationRoot=$(Join-Path $programRoot 'Agent')", "Vigiloom__Updater__StateDirectory=$updaterState",
         "Vigiloom__Updater__AgentSid=$($agentSid.Value)") | Out-Null
     Start-Service -Name $updaterName
-    # Registration may succeed even if service startup reports an error; keep identity after this point.
-    $activated = $true
     Start-Service -Name $agentName
     Write-Host 'Vigiloom Agent and Updater services are installed. Check enrollment status in Vigiloom.'
 }
