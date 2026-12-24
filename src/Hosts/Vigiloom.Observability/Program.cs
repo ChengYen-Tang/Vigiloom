@@ -273,11 +273,9 @@ app.MapPost("/internal/v1/self-health", async (SelfHealthReport report,
          dependencies.DistinctBy(check => check.Dependency).Count() != dependencies.Length)) return Results.BadRequest();
     CandidateObservation observation = await services.ObserveAsync(report.ServiceName, report.Environment, report.ServiceName, token);
     if (observation != CandidateObservation.AlreadyApproved) return Results.BadRequest();
-    (Guid Id, DateTimeOffset? CreatedAt)? target = await registration.GetTargetAsync(report, token);
+    Guid? target = await registration.GetTargetAsync(report, token);
     if (target is null) return Results.NotFound();
-    DateTimeOffset at = report.ObservedAt.ToUniversalTime();
-    if (target.Value.CreatedAt is { } created && at < created) at = created;
-    return await store.CommitPushAsync(target.Value.Id, null, report.ReportId, at,
+    return await store.CommitPushAsync(target.Value, null, report.ReportId, report.ObservedAt.ToUniversalTime(),
         (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token, report.Dependencies)
         ? Results.NoContent() : Results.Conflict();
 }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));

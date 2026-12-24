@@ -9,7 +9,7 @@ namespace Vigiloom.Observability.Application.Health;
 /// <summary>Finds or creates a push target for one trusted internal service instance.</summary>
 internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabilityDbContext> contexts)
 {
-    internal async Task<(Guid Id, DateTimeOffset? CreatedAt)?> GetTargetAsync(SelfHealthReport report, CancellationToken token)
+    internal async Task<Guid?> GetTargetAsync(SelfHealthReport report, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(report.InstanceId) || report.InstanceId.Length > 256) return null;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
@@ -25,7 +25,7 @@ internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabil
                                            instance.ExternalInstanceIdBytes == instanceKey && instance.RetiredAt == null
                                      orderby registered.RowId
                                      select new TargetLookup(registered.Id, registered.Mode)).FirstOrDefaultAsync(token);
-        if (known is not null) return known.Mode == HealthCollectionMode.Push ? (known.Id, null) : null;
+        if (known is not null) return known.Mode == HealthCollectionMode.Push ? known.Id : null;
         Guid? knownServiceId = await approved.Select(id => (Guid?)id).SingleOrDefaultAsync(token);
         if (knownServiceId is null) return null;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
@@ -43,7 +43,7 @@ internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabil
         if (existing is not null)
         {
             await transaction.CommitAsync(token);
-            return existing.Mode == HealthCollectionMode.Push ? (existing.Id, null) : null;
+            return existing.Mode == HealthCollectionMode.Push ? existing.Id : null;
         }
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         HealthTarget target = new(serviceId, instanceId, "", 30, 5, 1, 1, now, HealthCollectionMode.Push);
@@ -53,7 +53,7 @@ internal sealed class SelfHealthRegistration(IDbContextFactory<ServiceObservabil
         db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 0, 0, now));
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
-        return (target.Id, now);
+        return target.Id;
     }
 
     private sealed record TargetLookup(Guid Id, HealthCollectionMode Mode);
