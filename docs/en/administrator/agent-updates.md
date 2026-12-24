@@ -14,6 +14,8 @@ As an administrator, open **Platform settings → Agent packages & updates**. Th
 
 If the row says **Update saved, installer unavailable**, existing Agents can use the update. Select **Retry** to fetch the installer for [new hosts](agent.md). If it says **Download not confirmed**, reopen the library to check what was saved before retrying missing downloads.
 
+When caching a Windows installer, Resources also fetches tools from GitHub and Microsoft into the `dependencies` subdirectory of the platform package cache. The installer and tools are cached separately. If a tool fails to download, Resources retries when a host requests it. Allow Resources to reach GitHub release assets, `download.sysinternals.com`, `aka.ms` and their download redirect destinations. Share the package directory across Resources replicas.
+
 ## Choose hosts
 
 1. In the library, find the release and click **Select hosts**. You can also open **Hosts & updates** and choose a **Target version** there.

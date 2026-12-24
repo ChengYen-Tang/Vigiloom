@@ -4,6 +4,13 @@
 
 Open **Devices & hosts → Install Agent**. The installer registers the host with Vigiloom. You can skip creating a Ping device and entering a device ID.
 
+## Hosts without internet access
+
+The monitored host only needs to reach the Vigiloom Gateway. Update Gateway and Resources first, then get the new installer from the package library.
+
+- **Windows** verifies the administrator, retrieves any required YARA, Sysmon and Visual C++ runtime files through Gateway, then registers the device. If a download fails, check outbound access and logs on Resources before rerunning setup.
+- **Linux x64** installers and update archives include ICU, YARA and `ss`. Setup uses no host package manager. The host still needs systemd, glibc and the basic system libraries required by .NET.
+
 ## Choose a package
 
 If the version is missing from **Install**, open **Platform settings → Agent packages & updates → Package library** and [cache the package](agent-updates.md#packages).
