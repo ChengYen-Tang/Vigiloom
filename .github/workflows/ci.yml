@@ -80,6 +80,11 @@ jobs:
           dotnet publish src/Agent/Vigiloom.Agent/Vigiloom.Agent.csproj --framework net11.0 --configuration Release --runtime linux-x64 --self-contained true --output "$RUNNER_TEMP/agent-update" -p:Version=1.1.0
           dotnet publish src/Updater/Vigiloom.Updater/Vigiloom.Updater.csproj --configuration Release --runtime linux-x64 --self-contained true --output "$RUNNER_TEMP/updater" -p:Version=1.0.0
           dotnet publish src/Updater/Vigiloom.Updater/Vigiloom.Updater.csproj --configuration Release --runtime linux-x64 --self-contained true --output "$RUNNER_TEMP/updater-replacement" -p:Version=1.1.0
+          mkdir -p "$RUNNER_TEMP/native"
+          docker run --rm -v "$PWD/.github/scripts:/scripts:ro" -v "$RUNNER_TEMP/native:/out" \
+            ubuntu:22.04 bash /scripts/linux-agent-tools.sh /out test
+          python tools/agent-release/stage_linux.py "$RUNNER_TEMP/native" "$RUNNER_TEMP/agent-initial" "$RUNNER_TEMP/updater"
+          python tools/agent-release/stage_linux.py "$RUNNER_TEMP/native" "$RUNNER_TEMP/agent-update" "$RUNNER_TEMP/updater-replacement"
           python tools/agent-release/package.py --publish-directory "$RUNNER_TEMP/agent-initial" --updater-directory "$RUNNER_TEMP/updater" --output-directory "$RUNNER_TEMP/agent-initial-archive" --rid linux-x64
           python tools/agent-release/package.py --publish-directory "$RUNNER_TEMP/agent-update" --updater-directory "$RUNNER_TEMP/updater-replacement" --output-directory "$RUNNER_TEMP/agent-archive" --rid linux-x64
           echo "VIGILOOM_SYSTEMD_INITIAL_AGENT=$RUNNER_TEMP/agent-initial" >> "$GITHUB_ENV"

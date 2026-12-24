@@ -30,6 +30,7 @@ internal static class AgentDependencies
         {
             start.FileName = "/bin/bash";
             start.ArgumentList.Add(Path.Combine(maintenance, "install-dependencies.sh"));
+            start.ArgumentList.Add(Path.Combine(root, "current"));
         }
         else return;
 

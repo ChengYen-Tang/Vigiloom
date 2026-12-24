@@ -8,7 +8,8 @@ fi
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 agent=$(cd -- "$1" && pwd -P)
 updater=$(cd -- "$2" && pwd -P)
-for file in "$agent/Vigiloom.Agent" "$agent/Vigiloom.Agent.dll" "$agent/libcoreclr.so" "$agent/libhostfxr.so" \
+for file in "$agent/tools/yara" "$agent/tools/ss" "$agent/libicuuc.so.70" "$updater/libicuuc.so.70" \
+    "$agent/Vigiloom.Agent" "$agent/Vigiloom.Agent.dll" "$agent/libcoreclr.so" "$agent/libhostfxr.so" \
     "$updater/Vigiloom.Updater" "$updater/Vigiloom.Updater.dll" "$updater/libcoreclr.so" "$updater/libhostfxr.so"; do
     [[ -f $file && ! -L $file ]] || fail 'Self-contained Linux Agent and Updater publications are required.'
 done

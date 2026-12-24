@@ -11,7 +11,9 @@ public static class ListenerReader
     [SupportedOSPlatform("linux")]
     public static async Task<InventoryReadResult<ListenerObservation>> ReadAsync(CancellationToken token)
     {
-        (InventoryReadStatus Status, string Output) command = await CommandReader.ReadAsync("/usr/bin/ss", ["-H", "-l", "-n", "-t", "-u", "-p"], token);
+        string bundled = Path.Combine(AppContext.BaseDirectory, "tools", "ss");
+        string executable = File.Exists(bundled) ? bundled : "/usr/bin/ss";
+        (InventoryReadStatus Status, string Output) command = await CommandReader.ReadAsync(executable, ["-H", "-l", "-n", "-t", "-u", "-p"], token);
         return Parse(command.Output, command.Status, token);
     }
 
