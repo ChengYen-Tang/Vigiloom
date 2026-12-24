@@ -76,16 +76,33 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(disks.Last.Locator("meter")).ToHaveCountAsync(0);
         await Assertions.Expect(disks.Last.Locator("strong")).ToHaveTextAsync("—");
         await Assertions.Expect(disks.Last.Locator("td").Last).ToHaveTextAsync("100.0 GiB");
+        ILocator traffic = host.Locator(".host-traffic");
+        await Assertions.Expect(traffic.Locator("summary")).ToHaveTextAsync("Ethernet");
+        await Assertions.Expect(traffic.Locator(".traffic-identity")).ToContainTextAsync("02:00:00:00:00:01");
+        await Assertions.Expect(traffic.Locator(".traffic-identity")).ToContainTextAsync("192.0.2.5");
+        await Assertions.Expect(traffic.Locator(".traffic-identity")).ToContainTextAsync("2001:db8::5");
+        await Assertions.Expect(traffic.Locator("thead th").First).ToHaveTextAsync("Mbps");
+        await Assertions.Expect(traffic.Locator("tbody td")).ToHaveTextAsync(new[] { "8", "2", "5", "1", "10", "2", "0", "—" });
+        await Assertions.Expect(traffic.GetByRole(AriaRole.Img, new() { Name = "網路流量" })).ToBeVisibleAsync();
+        string? capture = Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR");
+        if (capture is not null) await traffic.ScreenshotAsync(new() { Path = Path.Combine(capture, "traffic.png") });
         await page.SetViewportSizeAsync(390, 844);
         Assert.IsTrue(await host.Locator(".host-disks").EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        Assert.IsTrue(await traffic.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        if (capture is not null) await traffic.ScreenshotAsync(new() { Path = Path.Combine(capture, "traffic-phone.png") });
+        await traffic.Locator("summary").ClickAsync();
+        await traffic.GetByRole(AriaRole.Link, new() { Name = "Wi-Fi" }).ClickAsync();
+        await Assertions.Expect(traffic.Locator("summary")).ToHaveTextAsync("Wi-Fi");
+        await Assertions.Expect(traffic.Locator(".traffic-latest td")).ToHaveTextAsync(new[] { "16", "—" });
+        await Assertions.Expect(traffic.Locator("thead th").First).ToHaveTextAsync("Kbps");
         await page.SetViewportSizeAsync(1280, 844);
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
             .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
             .ToHaveAttributeAsync("href", $"/devices/{deviceId:D}?tab=ping&listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2");
-        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
+        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(2);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
-        ILocator range = host.Locator(".navigation-select summary");
+        ILocator range = host.Locator(".actions .navigation-select summary");
         await range.ClickAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "過去 12 小時", Exact = true }).ClickAsync();
         await Assertions.Expect(range).ToHaveTextAsync("過去 12 小時");
@@ -93,8 +110,14 @@ public sealed class HostDetailsSnapshotBrowserTests
         await range.ClickAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "過去 24 小時", Exact = true }).ClickAsync();
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
-        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
+        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(2);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
+        await Assertions.Expect(traffic.Locator("summary")).ToHaveTextAsync("Wi-Fi");
+        data.ReceiveUnavailable = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(traffic.GetByRole(AriaRole.Status)).ToContainTextAsync("無法取得完整流量趨勢");
+        await Assertions.Expect(traffic.Locator(".traffic-latest td")).ToHaveTextAsync(new[] { "16", "—" });
+        data.ReceiveUnavailable = false;
         data.MetricsUnavailable = true;
         await page.ReloadAsync();
         await Assertions.Expect(host.GetByRole(AriaRole.Alert)).ToContainTextAsync("暫時無法讀取主機效能");
@@ -289,7 +312,11 @@ public sealed class HostDetailsSnapshotBrowserTests
     private sealed class SnapshotDevice(Guid id) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))
+            {
+                Adapters = [new("virtual", "Bridge", null, ["192.0.2.1"]), new("wired", "Ethernet", "02:00:00:00:00:01", ["127.0.0.5", "192.0.2.5", "2001:db8::5"]),
+                            new("wifi & 2", "Wi-Fi", null, ["192.0.2.6"])]
+            }) });
     }
     private sealed class SnapshotSecurity : HttpMessageHandler
     {
@@ -342,10 +369,16 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
         public bool MetricsUnavailable { get; set; }
+        public bool ReceiveUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
             Task.FromResult<HostMetricValue[]?>(MetricsUnavailable ? null :
             [
                 new(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent },
+                new(now, now, AgentMetricKind.NetworkReceivedBytesPerSecond, "system.network", "virtual", 0) { AgentId = agent },
+                new(now, now, AgentMetricKind.NetworkReceivedBytesPerSecond, "system.network", "wired", 1_000_000) { AgentId = agent },
+                new(now, now, AgentMetricKind.NetworkSentBytesPerSecond, "system.network", "wired", 250_000) { AgentId = agent },
+                new(now, now, AgentMetricKind.NetworkReceivedErrorsPerSecond, "system.network", "wired", 0) { AgentId = agent },
+                new(now, now, AgentMetricKind.NetworkReceivedBytesPerSecond, "system.network", "wifi & 2", 2_000) { AgentId = agent },
                 new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/data", 100L << 30) { AgentId = agent },
                 new(now, now, AgentMetricKind.VolumeAvailableBytes, "volume", "/data", 40L << 30) { AgentId = agent },
                 new(now, now, AgentMetricKind.VolumeTotalBytes, "volume", "/", 100L << 30) { AgentId = agent },
@@ -385,8 +418,22 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token)
         {
-            AggregateRequest = (until - from, bucketSeconds);
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(from.ToUnixTimeSeconds() / bucketSeconds * bucketSeconds);
+            if (source == "system.network")
+            {
+                bool receive = kind == AgentMetricKind.NetworkReceivedBytesPerSecond;
+                if (ReceiveUnavailable && receive) throw new HttpRequestException("Receive metrics unavailable");
+                HostMetricBucket[] buckets = (dimension, receive) switch
+                {
+                    ("wired", true) => [new(start, from, 0, 1_250_000, 500_000, 3),
+                        new(start.AddSeconds(bucketSeconds), from.AddSeconds(bucketSeconds), 1_000_000, 1_000_000, 1_000_000, 1)],
+                    ("wired", false) => [new(start, from, 0, 250_000, 125_000, 2)],
+                    ("wifi & 2", true) => [new(start, from, 2_000, 2_000, 2_000, 1)],
+                    _ => []
+                };
+                return Task.FromResult<HostMetricAggregate?>(new(agentId, source, dimension, bucketSeconds, buckets));
+            }
+            AggregateRequest = (until - from, bucketSeconds);
             return Task.FromResult<HostMetricAggregate?>(new(agentId, source, dimension, bucketSeconds,
                 [new HostMetricBucket(start, from, 15, 15, 15, 1)]));
         }

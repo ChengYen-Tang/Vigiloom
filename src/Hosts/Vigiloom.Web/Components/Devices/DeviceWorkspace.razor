@@ -90,7 +90,7 @@
                 case "logs" when !IsDialogBackground:
                     RenderFragment panel = Active switch
                     {
-                        "performance" => @<HostPerformance Id="Id" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" />,
+                        "performance" => @<HostPerformance Device="device" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" />,
                         "agent" => @<HostAgent Id="Id" Connection="agent" Group="Group" />,
                         _ => @<HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" />
                     };
