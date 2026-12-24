@@ -1,13 +1,25 @@
 @using Vigiloom.Contracts.Services
 
 <details class="dependency-checks" data-live-detail="dependencies-@InstanceId">
-    <summary>@T("依賴項目", "依赖项", "Dependencies") · @Checks.Count(check => check.Available)/@Checks.Length</summary>
+    <summary>@T("依賴項目", "依赖项", "Dependencies") · @if (Stale)
+        {
+            <span class="warn">@T("心跳逾時", "心跳超时", "Heartbeat expired")</span>
+        }
+        else
+        {
+            <text>@Checks.Count(check => check.Available)/@Checks.Length</text>
+        }
+    </summary>
+    @if (Stale)
+    {
+        <small>@T("最後一次檢查", "最后一次检查", "Last known results") · @ConsoleText.Time(CheckedAt) UTC</small>
+    }
     <dl>
         @foreach (DependencyCheck check in Checks)
         {
             <div @key="check.Dependency">
                 <dt>@Name(check.Dependency)</dt>
-                <dd class="@(check.Available ? "good" : "bad")">
+                <dd class="@(Stale ? "muted" : check.Available ? "good" : "bad")">
                     @(check.TimedOut ? T("逾時", "超时", "Timeout") : check.Available
                         ? T("正常", "正常", "Healthy") : T("異常", "异常", "Unhealthy"))
                     <small>@check.DurationMs ms</small>
@@ -15,13 +27,17 @@
             </div>
         }
     </dl>
-    <small>@T("檢查時間", "检查时间", "Checked") · @ConsoleText.Time(CheckedAt) UTC</small>
+    @if (!Stale)
+    {
+        <small>@T("檢查時間", "检查时间", "Checked") · @ConsoleText.Time(CheckedAt) UTC</small>
+    }
 </details>
 
 @code {
     [Parameter, EditorRequired] public Guid InstanceId { get; set; }
     [Parameter, EditorRequired] public DependencyCheck[] Checks { get; set; } = [];
     [Parameter, EditorRequired] public DateTimeOffset CheckedAt { get; set; }
+    [Parameter] public bool Stale { get; set; }
 
     private static string Name(ServiceDependency dependency) => dependency switch
     {

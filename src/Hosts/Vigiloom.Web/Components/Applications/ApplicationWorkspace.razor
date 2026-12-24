@@ -69,7 +69,11 @@
                                 <span class="badge @ApplicationStatus.Color(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationStatus.Label(state))</span>
                                 @if (item is { Retired: false, CheckedAt: DateTimeOffset at, Dependencies: { Length: > 0 } checks })
                                 {
-                                    <DependencyDetails InstanceId="item.Id" Checks="checks" CheckedAt="at" />
+                                    <DependencyDetails InstanceId="item.Id" Checks="checks" CheckedAt="at" Stale="item.DependenciesStale" />
+                                }
+                                else if (!item.Retired && item.Health is not null and not ServiceHealthState.Healthy)
+                                {
+                                    <div class="muted">@T("尚無依賴檢查資料", "暂无依赖检查数据", "No dependency checks reported")</div>
                                 }
                             </td>
                             <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>
