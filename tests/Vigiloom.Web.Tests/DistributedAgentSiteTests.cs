@@ -108,7 +108,7 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             using (System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.Open(cached, System.IO.Compression.ZipArchiveMode.Create))
             {
                 archive.CreateEntry("Sysmon.exe");
-                archive.CreateEntry("Sysmon64.exe");
+                archive.CreateEntry("sysmon64.exe");
             }
             string destination = Path.Combine(directory, "download.zip");
             await Vigiloom.Updater.Core.Packages.DependencyDownload.FetchAsync(site.GatewayAddress.ToString(), "sysmon.zip", destination, ticket, token);
@@ -135,8 +135,20 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             string stateDirectory = Path.Combine(Path.GetTempPath(), "vigiloom-install-identity-" + Guid.CreateVersion7().ToString("N"));
             try
             {
-                Guid agentId = await new IdentityClient(client).EnrollAsync(new IdentityVault(stateDirectory), site.GatewayAddress, parts[1], token);
+                IdentityVault vault = new(stateDirectory);
+                Guid agentId = await new IdentityClient(client).EnrollAsync(vault, site.GatewayAddress, parts[1], token);
                 Assert.AreEqual(7, agentId.Version);
+                await using IdentityVault.Session session = vault.Acquire();
+                IdentityState? identity = await session.ReadAsync(token);
+                Assert.IsNotNull(identity);
+                string credential = $"vla_{agentId:D}.{identity.MachineSecret}";
+                string maintenance = Path.Combine(directory, "maintenance.zip");
+                await Vigiloom.Updater.Core.Packages.DependencyDownload.FetchAsync(site.GatewayAddress.ToString(), "sysmon.zip", maintenance, credential, token);
+                Assert.AreSequenceEqual(await File.ReadAllBytesAsync(cached, token), await File.ReadAllBytesAsync(maintenance, token));
+                using HttpRequestMessage misuse = new(HttpMethod.Post, "/api/v1/agent/install/complete");
+                misuse.Headers.Authorization = new("Bearer", credential);
+                using HttpResponseMessage rejected = await client.SendAsync(misuse, token);
+                Assert.AreEqual(HttpStatusCode.Unauthorized, rejected.StatusCode);
             }
             finally { if (Directory.Exists(stateDirectory)) Directory.Delete(stateDirectory, recursive: true); }
         }, middleToken), outerToken), context.CancellationToken);

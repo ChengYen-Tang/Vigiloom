@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace Vigiloom.Resources.AgentPackages;
 
-public sealed class DependencyCache(IConfiguration configuration, IHttpClientFactory clients)
+public sealed class DependencyCache(IConfiguration configuration, IHttpClientFactory clients, ILogger<DependencyCache> logger)
 {
     private const int MaxBytes = 64 * 1024 * 1024;
     private sealed record Asset(string Url, string? Sha256 = null)
@@ -22,6 +22,24 @@ public sealed class DependencyCache(IConfiguration configuration, IHttpClientFac
     };
 
     private readonly string directory = Path.GetFullPath(Path.Combine(AgentInstallerStore.CacheRoot(configuration), "dependencies"));
+
+    internal async Task PrepareWindowsAsync(string rid, CancellationToken token)
+    {
+        bool x86 = rid.StartsWith("win-x86", StringComparison.Ordinal);
+        await Task.WhenAll(PrepareAsync(x86 ? "yara32.zip" : "yara64.zip"), PrepareAsync("sysmon.zip"),
+            PrepareAsync(x86 ? "vc-x86.exe" : "vc-x64.exe"));
+
+        async Task PrepareAsync(string name)
+        {
+            try { await GetAsync(name, token); }
+            catch (Exception error) when (!token.IsCancellationRequested &&
+                error is IOException or InvalidDataException or HttpRequestException or OperationCanceledException)
+            {
+                // No host needs every tool. Retry a missing asset on demand without blocking the installer.
+                logger.LogWarning(error, "Could not prefetch {Name}. Resources will retry if a host needs it.", name);
+            }
+        }
+    }
 
     public async Task<string?> GetAsync(string name, CancellationToken token)
     {
@@ -80,7 +98,10 @@ public sealed class DependencyCache(IConfiguration configuration, IHttpClientFac
         try
         {
             using ZipArchive archive = new(stream, ZipArchiveMode.Read);
-            return archive.GetEntry("Sysmon.exe") is not null && archive.GetEntry("Sysmon64.exe") is not null;
+            return HasExecutable("Sysmon.exe") && HasExecutable("Sysmon64.exe");
+
+            bool HasExecutable(string name) => archive.Entries.Count(entry =>
+                string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) == 1;
         }
         catch (InvalidDataException) { return false; }
     }

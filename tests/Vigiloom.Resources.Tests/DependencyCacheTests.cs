@@ -40,7 +40,7 @@ public sealed class DependencyCacheTests
         public int Count;
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         public DependencyCache CreateCache() => new(new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = Root }).Build(), this);
+            new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = Root }).Build(), this, Microsoft.Extensions.Logging.Abstractions.NullLogger<DependencyCache>.Instance);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

@@ -6,7 +6,7 @@ using Vigiloom.UpdateSecurity;
 namespace Vigiloom.Resources.AgentPackages;
 
 /// <summary>Stores administrator-selected installer bundles for offline deployment.</summary>
-public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgentReleases releases)
+public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgentReleases releases, DependencyCache dependencies)
 {
     private string DirectoryPath => Path.Combine(CacheRoot(configuration), "installers");
 
@@ -42,6 +42,8 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
         string temporary = path + "." + Guid.CreateVersion7().ToString("N") + ".download";
         try
         {
+            if (rid.StartsWith("win-", StringComparison.Ordinal))
+                await dependencies.PrepareWindowsAsync(rid, token);
             await releases.DownloadInstallerAsync(version, asset, temporary, token, progress);
             File.Move(temporary, path, overwrite: true);
             await File.WriteAllTextAsync(path + ".json", JsonSerializer.Serialize(asset), token);
