@@ -84,6 +84,11 @@
         }
         <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Cpu" Unit="%" Points="points" ValueColor="#7dbbff" ShowSymbols="false" Height="230px" ShowDataTable="false" />
     }
+    @if (metricError is null)
+    {
+        <HostTraffic Device="Device" Snapshot="network" Until="sampleEnd"
+                     Minutes="minutes" RangeLabel="@RangeLabel(minutes)" />
+    }
     <div class="heading heartbeat-reading">
         <small>
             @if (sampleTime is not null)
@@ -106,10 +111,13 @@
 </section>
 
 @code {
-    [Parameter] public Guid Id { get; set; }
+    [Parameter, EditorRequired] public DeviceDetails Device { get; set; } = default!;
+    private Guid Id => Device.Id;
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public AgentConnectionStatus? Connection { get; set; }
     [Parameter] public bool PingReachable { get; set; }
+    private HostMetricValue[] network = [];
+    private DateTimeOffset sampleEnd;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private static readonly int[] Intervals = [30, 60, 360, 720, HostMetricRetention.Hours * 60];
     private HostMetricValue? cpu;
@@ -151,6 +159,7 @@
         metricError = null;
         trendIncomplete = false;
         DateTimeOffset until = Clock.GetUtcNow();
+        sampleEnd = until;
         minutes = int.TryParse(HttpContext.Request.Query["minutes"], out int requested) && Intervals.Contains(requested) ? requested : 30;
         DateTimeOffset from = until.AddMinutes(-minutes);
         CancellationToken token = HttpContext.RequestAborted;
@@ -169,6 +178,7 @@
             samples = null;
         }
         ILookup<AgentMetricKind, HostMetricValue> byKind = (samples ?? []).ToLookup(item => item.Kind);
+        network = (samples ?? []).Where(item => item.Source == "system.network" && item.Dimension is not null).ToArray();
         IEnumerable<HostMetricValue> cpuSamples = byKind[AgentMetricKind.CpuTotalPercent];
         cpu = cpuSamples.FirstOrDefault();
         cpuThreshold = null;

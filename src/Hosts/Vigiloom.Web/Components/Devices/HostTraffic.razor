@@ -1,0 +1,77 @@
+@using Vigiloom.Web.Client.Components
+
+<section class="host-traffic" aria-labelledby="traffic-heading">
+    <div class="heading">
+        <h2 id="traffic-heading">@Title</h2>
+        @if (selected is not null)
+        {
+            <details class="navigation-select traffic-select">
+                <summary>@selected.Name</summary>
+                <nav aria-label="@T("網路介面卡", "网络适配器", "Network adapter")">
+                    @foreach (NetworkAdapterInfo adapter in choices)
+                    {
+                        <a @key="adapter.Id" href="@AdapterLink(adapter.Id)" aria-current="@(adapter.Id == selected.Id ? "true" : null)">
+                            <span>@adapter.Name</span>
+                            <small>@(adapter.PingAddresses(true).FirstOrDefault() ?? adapter.MacAddress ?? T("無可用 IP", "无可用 IP", "No usable IP"))</small>
+                        </a>
+                    }
+                </nav>
+            </details>
+        }
+    </div>
+    @if (selected is not null)
+    {
+        <div class="traffic-identity">
+            <span>MAC <bdi>@(selected.MacAddress ?? "—")</bdi></span>
+            @foreach (string address in selected.Addresses)
+            {
+                <span>@(address.Contains(':') ? "IPv6" : "IPv4") <bdi>@address</bdi></span>
+            }
+        </div>
+    }
+    @if (loading) { <LoadingPanel /> }
+    else if (snapshotTime is null && points.Length == 0)
+    {
+        <small role="status">@(incomplete ? Unavailable : T("此時段沒有網路流量樣本", "此时段没有网络流量样本", "No network traffic samples in this range"))</small>
+    }
+    else
+    {
+        <div class="traffic-body">
+            <div>
+                <table aria-label="@Title">
+                    <thead>
+                        <tr>
+                            <th scope="col">@unit</th>
+                            <th scope="col" class="traffic-rx">@Receive</th>
+                            <th scope="col" class="traffic-tx">@Send</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr class="traffic-latest">
+                            <th scope="row">@T("最新", "最新", "Latest")</th>
+                            <td class="traffic-rx">@Rate(rx.Latest)</td>
+                            <td class="traffic-tx">@Rate(tx.Latest)</td>
+                        </tr>
+                        <tr><th scope="row">@T("平均", "平均", "Average")</th><td>@Rate(rx.Average)</td><td>@Rate(tx.Average)</td></tr>
+                        <tr><th scope="row">@T("峰值", "峰值", "Peak")</th><td>@Rate(rx.Peak)</td><td>@Rate(tx.Peak)</td></tr>
+                        <tr><th scope="row">@T("最新錯誤／秒", "最新错误/秒", "Latest errors/s")</th><td>@Reading(rx.Errors)</td><td>@Reading(tx.Errors)</td></tr>
+                    </tbody>
+                </table>
+                @if (snapshotTime is not null)
+                {
+                    <small>@T("採樣時間", "采样时间", "Sampled") @Time(snapshotTime, "MM/dd HH:mm:ss") UTC</small>
+                }
+            </div>
+            <div class="traffic-plot">
+                <small>@RangeLabel · @BucketLabel · @unit</small>
+                @if (incomplete) { <small role="status" class="warn">@Unavailable</small> }
+                @if (points.Length > 0)
+                {
+                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Unit="@unit" Points="points"
+                                     ValueLabel="@Receive" ComparisonLabel="@Send" ValueColor="#78f5e0" ComparisonColor="#ffb570"
+                                     ShowSymbols="@(rx.Values.Count is > 0 and <= 60 || tx.Values.Count is > 0 and <= 60)" Height="208px" ShowDataTable="false" />
+                }
+            </div>
+        </div>
+    }
+</section>

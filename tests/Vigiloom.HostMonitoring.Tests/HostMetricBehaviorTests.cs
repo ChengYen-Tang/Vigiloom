@@ -144,7 +144,7 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task PerformanceReadsMetricPagesAndAllVolumesInLatestSnapshot() =>
+    public Task PerformanceReadsMetricPagesAndLatestVolumeAndNetworkSnapshots() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
@@ -170,6 +170,14 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 Add(otherAgent, 212, from.AddSeconds(290), AgentMetricKind.CpuTotalPercent);
                 Add(firstAgent, 213, from, AgentMetricKind.VolumeTotalBytes, "/removed");
                 Add(firstAgent, 214, from, AgentMetricKind.VolumeAvailableBytes, "/removed");
+                Add(firstAgent, 620, from.AddMinutes(3), AgentMetricKind.NetworkSentBytesPerSecond, "eth0", "system.network");
+                Add(otherAgent, 621, from.AddMinutes(4), AgentMetricKind.NetworkReceivedBytesPerSecond, "eth0", "system.network");
+                Add(secondAgent, 622, from, AgentMetricKind.NetworkReceivedBytesPerSecond, "eth1", "system.network");
+                Add(secondAgent, 623, from.AddMinutes(2), AgentMetricKind.NetworkReceivedBytesPerSecond, "eth0", "system.network");
+                Add(secondAgent, 624, from.AddMinutes(2), AgentMetricKind.NetworkSentBytesPerSecond, "eth0", "system.network");
+                Add(secondAgent, 625, from.AddMinutes(2), AgentMetricKind.NetworkReceivedErrorsPerSecond, "eth0", "system.network");
+                Add(secondAgent, 626, from.AddMinutes(2), AgentMetricKind.NetworkSentErrorsPerSecond, "eth0", "system.network");
+                Add(secondAgent, 627, from.AddMinutes(2), AgentMetricKind.NetworkSentBytesPerSecond, "eth1", "system.network");
                 for (int i = 0; i < 201; i++)
                 {
                     Add(secondAgent, 215 + i * 2, from.AddMinutes(1), AgentMetricKind.VolumeAvailableBytes, $"/disk{i}");
@@ -177,12 +185,14 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 }
                 await db.SaveChangesAsync(token);
 
-                void Add(Guid agent, int ordinal, DateTimeOffset at, AgentMetricKind kind, string? dimension = null) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
-                    new(Guid.CreateVersion7(), at, kind, "perf", dimension, ordinal), until));
+                void Add(Guid agent, int ordinal, DateTimeOffset at, AgentMetricKind kind, string? dimension = null, string source = "perf") => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
+                    new(Guid.CreateVersion7(), at, kind, source, dimension, ordinal), until));
             }
 
             HostMetricReader reader = new(factory, new FixedClock(until));
             HostMetricValue[] samples = await reader.GetPerformanceAsync(device, from, until, token);
+            Assert.AreSequenceEqual(new double[] { 623, 624, 625, 626, 627 },
+                samples.Where(sample => sample.Source == "system.network").Select(sample => sample.Value).Order());
             foreach (AgentMetricKind kind in new[] { AgentMetricKind.VolumeTotalBytes, AgentMetricKind.VolumeAvailableBytes })
                 Assert.AreSequenceEqual(Enumerable.Range(0, 201).Select(i => $"/disk{i}").Order(StringComparer.Ordinal),
                     samples.Where(sample => sample.Kind == kind).Select(sample => sample.Dimension).Order(StringComparer.Ordinal));
