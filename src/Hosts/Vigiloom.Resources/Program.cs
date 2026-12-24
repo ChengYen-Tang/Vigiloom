@@ -102,6 +102,12 @@ builder.Services.AddScoped<ApplicationLifecycle>();
 builder.Services.AddScoped<ApplicationCatalog>();
 builder.Services.AddScoped<PackageCatalog>();
 builder.Services.AddScoped<AgentInstallerStore>();
+builder.Services.AddSingleton<DependencyCache>();
+builder.Services.AddHttpClient(nameof(DependencyCache), client =>
+{
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Vigiloom");
+    client.Timeout = TimeSpan.FromMinutes(2);
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
 builder.Services.AddHttpClient<IPackageRuntimeUsage, PackageRuntimeUsage>().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostAgentVersion, HostAgentVersion>().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<AgentAssignments>();

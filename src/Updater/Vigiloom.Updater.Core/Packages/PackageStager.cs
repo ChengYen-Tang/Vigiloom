@@ -70,7 +70,8 @@ public static class PackageStager
         foreach (string? child in Directory.EnumerateDirectories(directory, "*", options)) File.SetUnixFileMode(child, LinuxDirectoryMode);
         foreach (string? file in Directory.EnumerateFiles(directory, "*", options))
         {
-            bool runnable = file == executable || (File.GetUnixFileMode(file) & ExecuteBits) != 0;
+            bool runnable = file == executable || Path.GetRelativePath(directory, file) is "tools/yara" or "tools/ss" ||
+                (File.GetUnixFileMode(file) & ExecuteBits) != 0;
             File.SetUnixFileMode(file, LinuxFileMode | (runnable ? ExecuteBits : 0));
         }
     }

@@ -56,6 +56,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Prepare offline Linux tools
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native"
+          docker run --rm -v "$PWD/.github/scripts:/scripts:ro" -v "$RUNNER_TEMP/native:/out" \
+            ubuntu:22.04 bash /scripts/linux-agent-tools.sh /out release
       - name: Publish Agent and Updater
         shell: pwsh
         env:
@@ -71,6 +78,12 @@ jobs:
             $agent = Join-Path $env:RUNNER_TEMP "agent-$env:RELEASE_RID$suffix"
             dotnet publish src/Agent/Vigiloom.Agent/Vigiloom.Agent.csproj -c Release -f $framework -r $env:RELEASE_RID --self-contained true -o $agent "-p:Version=$env:RELEASE_VERSION"
             if ($LASTEXITCODE -ne 0) { throw 'Agent publish failed.' }
+            if ($IsLinux) {
+              python tools/agent-release/stage_linux.py "$env:RUNNER_TEMP/native" $agent $updater
+              if ($LASTEXITCODE -ne 0) { throw 'Linux dependency staging failed.' }
+              docker run --network none --rm -v "${agent}:/agent:ro" -v "${updater}:/updater:ro" -v "${PWD}/packaging/agent/linux:/installer:ro" ubuntu:22.04 bash -ec '/agent/Vigiloom.Agent check-runtime && /updater/Vigiloom.Updater check-runtime && bash /installer/install-dependencies.sh /agent'
+              if ($LASTEXITCODE -ne 0) { throw 'Offline runtime verification failed.' }
+            }
             python tools/agent-release/package.py --publish-directory $agent --updater-directory $updater --output-directory $packages --rid "$env:RELEASE_RID$suffix"
             if ($LASTEXITCODE -ne 0) { throw 'Agent package creation failed.' }
             if ($IsWindows) {
@@ -80,6 +93,7 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw 'Agent installer creation failed.' }
             }
           }
+          if ($IsLinux) { Copy-Item "$env:RUNNER_TEMP/native/linux-tools-source.tar.gz" $packages }
       - uses: actions/upload-artifact@v4
         with:
           name: agent-${{ matrix.rid }}

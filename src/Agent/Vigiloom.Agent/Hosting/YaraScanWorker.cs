@@ -90,6 +90,8 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
                 if (File.Exists(shared)) return shared;
             }
         }
+        string bundled = Path.Combine(AppContext.BaseDirectory, "tools", name);
+        if (OperatingSystem.IsLinux() && File.Exists(bundled)) return bundled;
         string local = Path.Combine(AppContext.BaseDirectory, name);
         if (File.Exists(local)) return local;
         if (OperatingSystem.IsLinux())

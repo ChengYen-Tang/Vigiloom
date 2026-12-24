@@ -4,6 +4,13 @@
 
 直接前往 **設備與主機 → 安裝 Agent**。安裝程式會向平台註冊主機，無須先新增 Ping 設備或手動填設備 ID。
 
+## 主機不能連外時
+
+受監控主機只需能連到 Vigiloom Gateway。請先更新平台的 Gateway 和 Resources，再從套件庫取得新版安裝包。
+
+- **Windows** 安裝程式先驗證管理員身分，再透過 Gateway 取得所需的 YARA、Sysmon 和 Visual C++ 執行階段。工具準備完成後才建立設備。若下載失敗，請檢查 Resources 的連外權限與日誌，修正後重新執行安裝。
+- **Linux x64** 安裝包和更新包隨附 ICU、YARA 與 `ss`，不會在主機上執行套件管理器。主機仍須具備 systemd、glibc 和 .NET 所需的基本系統函式庫。
+
 ## 準備套件
 
 若 **安裝** 頁沒有需要的版本，先到 **平台管理 → Agent 套件與更新 → 套件庫**，再[下載對應套件](agent-updates.md#packages)。

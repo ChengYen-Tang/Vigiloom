@@ -44,7 +44,7 @@ if [[ -d $previous ]]; then
 fi
 [[ -d $current && -f $source/Vigiloom.Updater ]] || fail 'The installed Updater directory or bundled Updater is missing.'
 if ! (ulimit -c 0; env -u DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0 timeout 10s "$source/Vigiloom.Updater" check-runtime); then
-    fail 'The bundled Updater cannot start. Check system ICU and other native dependencies.'
+    fail 'The bundled Updater cannot start. Check the bundle and native .NET runtime prerequisites.'
 fi
 [[ ! -e $next ]] || rm -rf -- "$next"
 install -d -m 0755 "$next"
