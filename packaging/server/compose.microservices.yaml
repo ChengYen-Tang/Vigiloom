@@ -33,7 +33,7 @@ services:
     environment:
       <<: *platform-env
       ASPNETCORE_URLS: ${VIGILOOM_GATEWAY_URLS:-http://+:8080}
-      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
+      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-true}
       Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
       Services__vigiloom-web__http__0: vigiloom-web:8080

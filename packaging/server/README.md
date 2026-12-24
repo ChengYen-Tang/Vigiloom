@@ -39,9 +39,10 @@ Protect `.env`, certificates and the persistent data folder.
 Web and Resources share the Agent package directory. Services using Data
 Protection share the key ring and application name.
 
-Set `VIGILOOM_GATEWAY_AUTO_CERTIFICATE=true` to enable HTTPS with a certificate
-that Gateway creates when missing and renews when expired. Set it to `false`
-for HTTP. To supply your own certificate, place its PFX at
+Compose enables HTTP and HTTPS by default. Gateway creates a self-signed
+certificate if the PFX is missing and replaces it when it expires.
+Set `VIGILOOM_GATEWAY_AUTO_CERTIFICATE=false` for HTTP only.
+To supply your own certificate, place its PFX at
 `data/keys/gateway.pfx` and retain its `VIGILOOM_TLS_CERT_PASSWORD`.
 
 Create the eight databases named in `container.env.example` and grant the
