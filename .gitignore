@@ -9,6 +9,7 @@ TestResults/
 **/TestResults/
 artifacts/
 /data/
+/docker/data/
 *.trx
 *.coverage
 *.coveragexml

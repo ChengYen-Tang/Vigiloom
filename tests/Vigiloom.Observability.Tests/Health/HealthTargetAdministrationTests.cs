@@ -21,6 +21,38 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
 {
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
+    public Task SelfHeartbeatsUseDatabaseTimeAcrossClockSkew() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
+            HealthStore store = new(factory);
+            DateTimeOffset now = await store.NowAsync(token);
+            MonitoredService service = MonitoredService.FromResource(Guid.CreateVersion7(), true, "Vigiloom.Web", "Production", "Web", now);
+            await using (ServiceObservabilityDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                db.Services.Add(service);
+                await db.SaveChangesAsync(token);
+            }
+            SelfHealthReport report = new(service.ServiceKey, service.Environment, "web-1", Guid.CreateVersion7(),
+                now.AddSeconds(-5), HealthCheckObservationKind.Healthy);
+            Guid? target = await new SelfHealthRegistration(factory).GetTargetAsync(report, token);
+            Assert.IsNotNull(target);
+            Assert.IsTrue(await store.CommitPushAsync(target.Value, null, report.ReportId, report.ObservedAt, HealthObservationKind.Healthy, token));
+            Guid nextId = Guid.CreateVersion7();
+            DateTimeOffset fastClock = (await store.NowAsync(token)).AddSeconds(5);
+            Assert.IsTrue(await store.CommitPushAsync(target.Value, null, nextId, fastClock, HealthObservationKind.Degraded, token));
+            Assert.IsTrue(await store.CommitPushAsync(target.Value, null, nextId, fastClock, HealthObservationKind.Degraded, token));
+            await using ServiceObservabilityDbContext verify = await factory.CreateDbContextAsync(token);
+            HealthObservation[] observations = await verify.HealthObservations.Where(x => x.TargetId == target.Value).ToArrayAsync(token);
+            Assert.HasCount(2, observations);
+            Assert.IsTrue(observations.All(x => x.ObservedAt == x.ReceivedAt));
+            Assert.AreEqual(ServiceHealthState.Degraded, (await new HealthStatusReader(factory).ReadAsync(service.Id, token))!.State);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
     public Task PushedHealthUsesSourceAndFeedsStatusHistory() =>
         ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
@@ -43,6 +75,7 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             Assert.IsEmpty(await store.ClaimAsync(1, token));
             Guid reportId = Guid.CreateVersion7();
             DateTimeOffset reportedAt = await store.NowAsync(token);
+            Assert.IsFalse(await store.CommitPushAsync(targetId, service.ReportKeyId, Guid.CreateVersion7(), reportedAt.AddMinutes(1), HealthObservationKind.Healthy, token));
             Assert.IsFalse(await store.CommitPushAsync(targetId, Guid.CreateVersion7(), reportId, reportedAt, HealthObservationKind.Healthy, token));
             Assert.IsTrue(await store.CommitPushAsync(targetId, service.ReportKeyId, reportId, reportedAt, HealthObservationKind.Healthy, token));
             Assert.IsTrue(await store.CommitPushAsync(targetId, service.ReportKeyId, reportId, reportedAt, HealthObservationKind.Healthy, token));

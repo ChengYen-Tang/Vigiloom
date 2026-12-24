@@ -4,6 +4,8 @@
 
 After [creating the .env file](docker.md#credentials), stay in the directory containing `compose.yaml` and check the image tags.
 
+For external SQL, add `-f compose.external-sql.yaml` after every `docker compose`. This stack starts the Migrator directly. Omit `sqlserver` and `sql-init` from log checks.
+
 ```bash
 docker compose config --images
 ```

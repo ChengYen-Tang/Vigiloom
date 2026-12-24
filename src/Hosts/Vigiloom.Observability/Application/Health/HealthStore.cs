@@ -227,6 +227,8 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (await db.HealthObservations.AnyAsync(x => x.TargetId == targetId && x.ReportId == reportId, token)) return true;
         byte[]? instanceVersion = identity.InstanceId is { } instanceId ? db.Instances.Local.Single(x => x.Id == instanceId).Version : null;
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
+        // Self reports are live heartbeats. Use the same clock as expiry and interval boundaries.
+        if (service.IsSelf) observedAt = now;
         DateTimeOffset? intervalStart = await db.HealthStateIntervals.AsNoTracking().Where(x => x.TargetId == targetId && x.EndedAt == null)
             .Select(x => (DateTimeOffset?)x.StartedAt).SingleOrDefaultAsync(token);
         if (intervalStart is null || observedAt < intervalStart || observedAt > now || observedAt <= schedule.LastEvaluatedAt) return false;

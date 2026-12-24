@@ -107,11 +107,14 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                     OutboxDispatcher retry = new(source.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance);
                     await retry.DispatchAsync(token);
                 }
-                select.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE State = 0 AND Attempts = 1";
+                select.CommandText = """
+                    SELECT COUNT(*) FROM scheduling.Outbox
+                    WHERE State = 0 AND AvailableAt <= SYSUTCDATETIME() AND LeaseId IS NULL
+                      AND ((MessageId = @first AND Attempts = 1 AND LastFailureCode = 'transport_unavailable')
+                           OR (MessageId <> @first AND Attempts = 0))
+                    """;
+                select.Parameters.Add("@first", System.Data.SqlDbType.UniqueIdentifier).Value = message.Id;
                 Assert.AreEqual(5, (int)(await select.ExecuteScalarAsync(token))!);
-                // Advance the retry time only in this isolated test database.
-                select.CommandText = "UPDATE scheduling.Outbox SET AvailableAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')";
-                await select.ExecuteNonQueryAsync(token);
                 OutboxDispatcher dispatcher = new(source.ConnectionString, scope.ServiceProvider.GetServices<IOutboxHandler>(), NullLogger<OutboxDispatcher>.Instance);
                 await dispatcher.DispatchAsync(token);
                 // The broker retains the message until the receiving service starts.

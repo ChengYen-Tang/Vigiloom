@@ -6,13 +6,10 @@ service packages use ReadyToRun (R2R). Docker images use a separate publish
 output without R2R for the service assemblies. Blazor browser code remains
 WebAssembly.
 
-The separate `vigiloom-deployment-<version>.tar.gz`
-contains `compose.microservices.yaml` and deployment configuration. Compose
-starts the services, RabbitMQ and Garnet. Garnet is an in-memory cache available
-to services at `garnet:6379` through `ConnectionStrings:Garnet`.
-SQL Server databases must be created separately with
-compatibility level 150 or higher. The self-contained binaries include the .NET
-runtime but still require operating-system dependencies such as ICU on Linux.
+The separate `vigiloom-deployment-<version>.tar.gz` contains the Docker
+deployment files, systemd units and documentation. The self-contained
+binaries include the .NET runtime but still require operating-system
+dependencies such as ICU on Linux.
 
 ## Container deployment
 
@@ -26,59 +23,10 @@ For example, Gateway runs `C:/app/gateway/Vigiloom.Gateway.exe` from
 `C:/app/gateway`. Provide the platform dependencies and service configuration
 when deploying on Windows.
 
-The supplied Compose file runs on a Linux Docker engine and pulls the service
-images using `VIGILOOM_IMAGE_TAG`. The release's `container.env.example`
-includes the corresponding version tag.
-
-Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, and
-`VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
-After initialization, change RabbitMQ credentials in the broker before updating `.env`.
-RabbitMQ delivers events between services.
-Protect `.env`, certificates and the persistent data folder.
-Web and Resources share the Agent package directory. Services using Data
-Protection share the key ring and application name.
-
-Compose enables HTTP and HTTPS by default. Gateway creates a self-signed
-certificate if the PFX is missing and replaces it when it expires.
-Set `VIGILOOM_GATEWAY_AUTO_CERTIFICATE=false` for HTTP only.
-To supply your own certificate, place its PFX at
-`data/keys/gateway.pfx` and retain its `VIGILOOM_TLS_CERT_PASSWORD`.
-
-Create the eight databases named in `container.env.example` and grant the
-migration account permission to create and update the schema. Enable snapshot
-isolation on the host database and read-committed snapshot isolation on both
-the host and network databases. With the example database names, run the
-following before starting any services.
-
-```sql
-ALTER DATABASE [VigiloomHost] SET ALLOW_SNAPSHOT_ISOLATION ON;
-ALTER DATABASE [VigiloomHost] SET READ_COMMITTED_SNAPSHOT ON;
-ALTER DATABASE [VigiloomNetwork] SET READ_COMMITTED_SNAPSHOT ON;
-```
-
-From the extracted deployment directory, run the following commands.
-
-```sh
-docker compose -f compose.microservices.yaml --profile setup pull
-mkdir -p data/keys data/packages
-vigiloom_uid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -T --entrypoint id vigiloom-web -u)
-vigiloom_gid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -T --entrypoint id vigiloom-web -g)
-sudo chown -R "$vigiloom_uid:$vigiloom_gid" data/keys data/packages
-docker compose -f compose.microservices.yaml --profile setup run --rm migrator fresh-install
-docker compose -f compose.microservices.yaml up -d
-```
-
-If `VIGILOOM_DATA_PATH` is customized, use that path when preparing permissions.
-Restrict access to the persistent directories and preserve them during updates.
-
-Open Gateway's `/account/setup` and create the first administrator using
-the setup token. Remove the token from `.env` and recreate both `vigiloom-web`
-and `vigiloom-identity`. Gateway is the only service with a published port.
-
-The Migrator's `fresh-install` command applies pending migrations to all
-eight databases in order. For updates, back up persistent data and stop all
-writers before running it. Restart the services only after it exits successfully.
+In the extracted deployment archive, open `docker/README.md`.
+Choose either bundled SQL Server or an existing SQL Server. Use the matching
+`.env.example`, which pins all eleven images to this release. Back up persistent
+data and stop all writers before an upgrade.
 
 The deployment includes `vigiloom-mcp`. Connect to `/mcp` on the Gateway with
 a personal access token that allows MCP. The MCP service checks Identity

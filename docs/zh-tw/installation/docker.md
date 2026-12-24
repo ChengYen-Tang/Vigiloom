@@ -2,38 +2,37 @@
 
 [文件首頁](../README.md) › [安裝與部署](README.md) · [English](../../en/installation/docker.md)
 
-## 下載對應版本的設定
+## 選擇部署方式
 
-在部署主機開啟 Bash，從[發布頁](https://github.com/ChengYen-Tang/Vigiloom/releases)複製 Server 版本號，省略 `server-v`。以下兩段指令請在同一個終端機執行。根目錄的 [Compose](../../../compose.yaml) 包含 SQL Server 2025 Developer、RabbitMQ、Garnet 和 Vigiloom 服務，適合隔離環境試用。
+從 [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases) 下載對應 Server 版本的 `vigiloom-deployment-<version>.tar.gz`，解壓後進入 `docker/`。這兩種方式會啟動 RabbitMQ、Garnet 和平台服務。Linux 映像已包含 Self 實例辨識腳本，部署主機不需要另外下載。
 
-```bash
-read -r -p "Server version (without server-v): " version &&
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] &&
-mkdir vigiloom && cd vigiloom && (
-  set -e
-  mkdir -p packaging/server
-  base=https://raw.githubusercontent.com/ChengYen-Tang/Vigiloom/server-v$version
-  curl -fsSL "$base/compose.yaml" -o compose.yaml
-  curl -fsSL "$base/packaging/server/compose-instance.sh" -o packaging/server/compose-instance.sh
-)
-```
+| 使用情境 | 選擇的檔案 |
+| --- | --- |
+| 單機試用，包含 SQL Server 2025 Developer | [compose.yaml](../../../docker/compose.yaml) |
+| 容器連到現有的 SQL Server | [compose.external-sql.yaml](../../../docker/compose.external-sql.yaml) |
 
-若已經有 SQL Server，可改用同版 Release 的 `vigiloom-deployment-<version>.tar.gz`。裡面的 `compose.microservices.yaml` 需要先建立外部資料庫，請依包內 `README.md` 和 `container.env.example` 設定。下列指令都使用上方下載的 `compose.yaml`。
+首次安裝可用 `cp -n .env.example .env` 複製[設定範例](../../../docker/.env.example)，填入 SQL、RabbitMQ 密碼與至少 32 個字元的隨機設定密鑰。保留發布包內的映像版本。已部署過的環境請先看[資料保存與升級](storage.md)。
+
+<a id="external-sql"></a>
+
+## 使用現有 SQL Server
+
+1. 在目標 SQL Server 2019 以上的執行個體，用 SSMS 或 sqlcmd 執行 [initialize-databases.sql](../../../docker/initialize-databases.sql)。預設略過已存在的資料庫。若已自行建立，請核對[隔離設定](databases.md)。設定 `@ConfigureExisting = 1` 也會套用 SIMPLE 復原模式與自動收縮，請先確認備份需求。
+2. 在 `.env` 填入容器能連到的 `VIGILOOM_SQL_SERVER`（例如 `sql.example.com,1433`）、`VIGILOOM_SQL_USER` 和 `VIGILOOM_SQL_PASSWORD`。該帳號需要八個資料庫的結構移轉權限。分開使用移轉與執行帳號時，可依 [Docker 設定說明](../../../docker/README.md) 指定各資料庫的連線字串。
+3. 執行 `docker compose -f compose.external-sql.yaml up -d`。Migrator 會自動建立資料表。接著[檢查啟動結果](start.md)。後續指令請保留相同的 `-f` 參數。
 
 <a id="credentials"></a>
 
-## 建立首次安裝設定
+## 自動產生內建 SQL Server 的首次設定
 
-確認兩個檔案都已下載後，在 `compose.yaml` 所在目錄執行一次。請固定完整版本號，`latest` 只隨穩定版更新。以下將 HTTP 限制在部署主機，並啟用 Gateway 自動產生的 HTTPS 憑證。
-
-若在原始碼目錄使用 `compose.dev.yaml`，請略過下載步驟，先在 Bash 設定 `version=local`，再執行下方指令。啟動時請使用[原始碼建置指令](../../../README.md#從原始碼建置)。
+若想自動產生密碼，可用以下指令取代手動複製範例。請在 `compose.yaml` 所在目錄先執行 `version=版本號`，使用完整的 Server 版本號並省略 `server-v`。從原始碼建置時，在專案的 `docker/` 設定 `version=local`，再依[原始碼建置指令](../../../README.md#從原始碼建置)啟動。
 
 ```bash
 (
   umask 077
   set -eC
   : "${version:?Set the Server version in this shell first}"
-  test -f compose.yaml && test -f packaging/server/compose-instance.sh || exit 1
+  test -f compose.yaml || exit 1
   sql=$(openssl rand -hex 20)
   rabbit=$(openssl rand -hex 24)
   setup=$(openssl rand -hex 32)
