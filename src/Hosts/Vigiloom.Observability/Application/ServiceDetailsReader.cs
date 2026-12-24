@@ -67,8 +67,8 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
         return new ServiceInstancePage(rows.Take(PageSize).Select(item =>
         {
             ServiceInstanceDetails result = item with { Health = status?.InstanceStates?.GetValueOrDefault(item.Id) };
-            if (!item.Retired && status?.Dependencies?.TryGetValue(item.Id, out (DateTimeOffset At, DependencyCheck[] Checks) snapshot) == true)
-                result = result with { Dependencies = snapshot.Checks, CheckedAt = snapshot.At };
+            if (!item.Retired && status?.Dependencies?.TryGetValue(item.Id, out (DateTimeOffset At, DependencyCheck[] Checks, bool Stale) snapshot) == true)
+                result = result with { Dependencies = snapshot.Checks, CheckedAt = snapshot.At, DependenciesStale = snapshot.Stale };
             return result;
         }).ToArray(), rows.Length > PageSize);
     }

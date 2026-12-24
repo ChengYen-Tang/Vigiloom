@@ -41,6 +41,18 @@ public sealed class SharedComponentsTests
             Assert.Contains("Garnet", html);
             Assert.Contains(timeout, html);
             Assert.Contains("3000 ms", html);
+            string stale = await RenderAsync<DependencyDetails>(new()
+            {
+                [nameof(DependencyDetails.Checks)] = checks,
+                [nameof(DependencyDetails.CheckedAt)] = DateTimeOffset.UnixEpoch,
+                [nameof(DependencyDetails.Stale)] = true
+            });
+            Assert.Contains(culture switch { "en" => "Heartbeat expired", "zh-TW" => "心跳逾時", _ => "心跳超时" }, stale);
+            Assert.DoesNotContain("1/2", stale);
+            Assert.DoesNotContain("class=\"good\"", stale);
+            Assert.Contains("SQL Server", stale);
+            Assert.Contains(timeout, stale);
+            Assert.Contains("UTC", stale);
         }
         finally { CultureInfo.CurrentUICulture = previous; }
     }

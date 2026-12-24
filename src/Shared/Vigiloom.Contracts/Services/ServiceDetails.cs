@@ -14,6 +14,7 @@ public sealed record ServiceInstanceDetails(Guid Id, string Name, DateTimeOffset
 {
     public DependencyCheck[]? Dependencies { get; init; }
     public DateTimeOffset? CheckedAt { get; init; }
+    public bool DependenciesStale { get; init; }
 }
 
 /// <summary>A bounded page of service instances.</summary>

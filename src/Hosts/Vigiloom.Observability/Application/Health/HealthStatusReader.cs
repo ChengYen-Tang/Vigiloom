@@ -18,7 +18,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
     public sealed record OverviewStatus(ServiceHealthStatus Status, DateTimeOffset? LastEvaluatedAt, bool CollectionStopped,
         IReadOnlyDictionary<Guid, ServiceHealthState>? InstanceStates = null)
     {
-        internal Dictionary<Guid, (DateTimeOffset At, DependencyCheck[] Checks)>? Dependencies { get; init; }
+        internal Dictionary<Guid, (DateTimeOffset At, DependencyCheck[] Checks, bool Stale)>? Dependencies { get; init; }
     }
 
     /// <summary>Uses the same evidence and freshness rules for a bounded page of services.</summary>
@@ -69,7 +69,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
     private static OverviewStatus Evaluate(HealthRow[] rows, bool configured, DateTimeOffset now, bool collectionStopped, bool isSelf, IEnumerable<Guid> activeInstances)
     {
         EvaluatedHealth[] states = new EvaluatedHealth[rows.Length];
-        Dictionary<Guid, (DateTimeOffset, DependencyCheck[])>? dependencies = null;
+        Dictionary<Guid, (DateTimeOffset, DependencyCheck[], bool)>? dependencies = null;
         ServiceHealthUnknownReason reasons = ServiceHealthUnknownReason.None;
         if (rows.Length == 0)
             reasons = configured ? ServiceHealthUnknownReason.Disabled : ServiceHealthUnknownReason.NotConfigured;
@@ -91,19 +91,19 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                 (HealthStreak)schedule.Streak, schedule.StreakCount, schedule.StreakAt, schedule.LastEvaluatedAt);
             HealthExpiryResult expired = HealthEvaluation.Expire(state, now, row.IntervalSeconds, row.TimeoutSeconds);
             states[i] = expired.State.State;
+            bool stale = false;
+            if (expired.State.State == EvaluatedHealth.Unknown)
+            {
+                TimeSpan freshness = TimeSpan.FromSeconds(2 * row.IntervalSeconds + row.TimeoutSeconds);
+                stale = expired.ExpiredAt is not null || schedule.LastEvaluatedAt is { } last && last + freshness <= now;
+                reasons |= stale ? ServiceHealthUnknownReason.Expired : ServiceHealthUnknownReason.Waiting;
+                if (isSelf && stale) states[i] = EvaluatedHealth.Unhealthy;
+            }
             if (isSelf && row.InstanceId is Guid instance && states[i] != EvaluatedHealth.Unknown &&
                 schedule.LastEvaluatedAt is DateTimeOffset checkedAt && schedule.DependenciesJson is string json)
             {
                 dependencies ??= [];
-                dependencies[instance] = (checkedAt, JsonSerializer.Deserialize<DependencyCheck[]>(json) ?? []);
-            }
-            if (expired.State.State == EvaluatedHealth.Unknown)
-            {
-                TimeSpan freshness = TimeSpan.FromSeconds(2 * row.IntervalSeconds + row.TimeoutSeconds);
-                reasons |= expired.ExpiredAt is not null || schedule.LastEvaluatedAt is { } last && last + freshness <= now
-                    ? ServiceHealthUnknownReason.Expired : ServiceHealthUnknownReason.Waiting;
-                if (isSelf && (expired.ExpiredAt is not null || schedule.LastEvaluatedAt is { } observed && observed + freshness <= now))
-                    states[i] = EvaluatedHealth.Unhealthy;
+                dependencies[instance] = (checkedAt, JsonSerializer.Deserialize<DependencyCheck[]>(json) ?? [], stale);
             }
         }
         Dictionary<Guid, ServiceHealthState>? instanceStates = null;
