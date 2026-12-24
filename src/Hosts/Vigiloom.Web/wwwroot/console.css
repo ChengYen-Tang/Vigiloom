@@ -615,7 +615,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .run-history a:target { scroll-margin-top: 35vh; outline: 2px solid currentColor; outline-offset: 2px; }
 .timeline-return { display: none; }
 .run-history td:nth-child(2) { color: var(--accent); }
-.run-history td:nth-child(3) { color: var(--blue); }
+.value.speed-upload, .run-history td:nth-child(3) { color: #ffb570; }
 .run-history th:nth-child(2), .run-history th:nth-child(3),
 .run-history td:nth-child(2), .run-history td:nth-child(3) { text-align: right; }
 .run-history tr > :last-child { text-align: right; }
