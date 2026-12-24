@@ -13,6 +13,38 @@ namespace Vigiloom.Infrastructure.Tests.Work;
 public sealed class OutboxDispatchTests(TestContext context)
 {
     [TestMethod]
+    public Task UnavailableTransportPreservesOrderAndLetsLocalWorkContinue() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using SchedulingDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            RecordingHandler events = new("test.event") { Offline = true };
+            RecordingHandler local = new("test.local");
+            OutboxWriter writer = new([events, local]);
+            Guid first = Guid.CreateVersion7();
+            Guid second = Guid.CreateVersion7();
+            Guid independent = Guid.CreateVersion7();
+            await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
+            {
+                await writer.WriteAsync(new(first, events.MessageType, "{}"), db, token);
+                await writer.WriteAsync(new(second, events.MessageType, "{}"), db, token);
+                await writer.WriteAsync(new(independent, local.MessageType, "{}"), db, token);
+                await transaction.CommitAsync(token);
+            }
+
+            OutboxDispatcher dispatcher = new(database.ConnectionString, [events, local], NullLogger<OutboxDispatcher>.Instance);
+            await dispatcher.DispatchAsync(token);
+            Assert.AreEqual(first, Assert.ContainsSingle(events.Delivered));
+            Assert.AreEqual(independent, Assert.ContainsSingle(local.Delivered));
+            events.Offline = false;
+            await dispatcher.DispatchAsync(token);
+            Assert.AreSequenceEqual(new[] { first, first, second }, events.Delivered);
+            Assert.HasCount(1, local.Delivered);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task TypeSpecificDispatcherClaimsOnlyMatchingReadyAndExpiredMessages() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -62,11 +94,15 @@ public sealed class OutboxDispatchTests(TestContext context)
 
     private sealed class RecordingHandler(string messageType) : IOutboxHandler
     {
+        public bool Offline { get; set; }
+        public bool KeepRetrying => true;
+        public bool IsTransportUnavailable(Exception error) => error is IOException;
         public string MessageType => messageType;
         public List<Guid> Delivered { get; } = [];
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
         {
             Delivered.Add(message.MessageId);
+            if (Offline) throw new IOException();
             return Task.CompletedTask;
         }
     }

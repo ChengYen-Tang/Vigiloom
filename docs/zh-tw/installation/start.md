@@ -4,6 +4,8 @@
 
 在[建立 `.env`](docker.md#credentials) 後，留在 `compose.yaml` 所在目錄，先確認映像版本。
 
+外部 SQL 版請在每個 `docker compose` 後加上 `-f compose.external-sql.yaml`。此模式直接啟動 `migrator`，不會執行 `sqlserver` 和 `sql-init`，檢查日誌時也請略過這兩項。
+
 ```bash
 docker compose config --images
 ```
