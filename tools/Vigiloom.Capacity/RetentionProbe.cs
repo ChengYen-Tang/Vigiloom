@@ -15,6 +15,11 @@ internal static class RetentionProbe
     public static async Task RunAsync(string database, Hosts hosts, string mode, CancellationToken token)
     {
         await hosts.InitializeAsync(token);
+        if (mode is "storage-day" or "storage-varying")
+        {
+            await MeasureDayAsync(database, hosts, mode == "storage-varying" ? new Random(42) : null, token);
+            return;
+        }
         bool simultaneous = mode == "maintenance-minute";
         int liveWaves = simultaneous ? 2 : 1;
         for (int wave = 0; wave < liveWaves; wave++)
@@ -108,8 +113,43 @@ internal static class RetentionProbe
             reservedKiB = reader.GetInt64(1), logSizeBytes = reader.GetInt64(2), recovery = reader.GetString(3) }));
     }
 
-    // Generate two reports per minute per Agent in one expired five-minute bucket. No ingestion or policy changes.
-    private static async Task SeedAsync(SqlConnection connection, Guid[] agents, DateTimeOffset start, int waves, CancellationToken token)
+    private static async Task MeasureDayAsync(string database, Hosts hosts, Random? values, CancellationToken token)
+    {
+        await using HostMonitoringDbContext db = await hosts.Contexts.CreateDbContextAsync(token);
+        Guid[] agents = await db.AgentStatuses.Select(state => state.Id).ToArrayAsync(token);
+        if (agents.Length != 100) throw new InvalidOperationException("Use the 100-Agent fixture for storage measurements.");
+        await using SqlConnection connection = new(database);
+        await connection.OpenAsync(token);
+        DateTimeOffset start = new(DateTime.UtcNow.Date.AddDays(-1), TimeSpan.Zero);
+        for (int bucket = 1; bucket <= 288; bucket++)
+        {
+            await SeedAsync(connection, agents, start.AddMinutes((bucket - 1) * 5), 10, token, checkpoint: false, values: values);
+            if (bucket is not (12 or 72 or 144 or 288)) continue;
+
+            int hours = bucket / 12;
+            int samples = bucket * agents.Length * 80;
+            if (await db.HostMetrics.CountAsync(token) != samples ||
+                await db.HostMetricRollups.CountAsync(token) != bucket * agents.Length ||
+                await db.HostMetricRollups.AnyAsync(row => row.Count != 80, token))
+                throw new InvalidOperationException("Unexpected sample or rollup count.");
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = """
+                CHECKPOINT;
+                SELECT OBJECT_NAME(p.object_id), i.name, SUM(p.used_page_count) * 8, SUM(p.reserved_page_count) * 8
+                FROM sys.dm_db_partition_stats p
+                JOIN sys.indexes i ON p.object_id = i.object_id AND p.index_id = i.index_id
+                WHERE p.object_id IN (OBJECT_ID('agent.HostMetrics'), OBJECT_ID('agent.HostMetricRollups'))
+                GROUP BY p.object_id, i.name;
+                """;
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                Console.WriteLine(JsonSerializer.Serialize(new { hours, samples, table = reader.GetString(0),
+                    index = reader.GetString(1), usedKiB = reader.GetInt64(2), reservedKiB = reader.GetInt64(3) }));
+        }
+    }
+
+    // Generate two reports per minute per Agent in one five-minute bucket. No ingestion or policy changes.
+    private static async Task SeedAsync(SqlConnection connection, Guid[] agents, DateTimeOffset start, int waves, CancellationToken token, bool checkpoint = true, Random? values = null)
     {
         using DataTable points = new();
         points.Columns.Add("AgentId", typeof(Guid));
@@ -132,7 +172,7 @@ internal static class RetentionProbe
                 DateTimeOffset received = start.AddSeconds(wave * 30 + 8 + index * 20.0 / agents.Length);
                 for (int ordinal = 0; ordinal < 8; ordinal++)
                     points.Rows.Add(agents[index], batch, ordinal, Guid.CreateVersion7(), received.AddSeconds(-ordinal),
-                        received, (int)AgentMetricKind.CpuTotalPercent, "cpu", 42d, true);
+                        received, (int)AgentMetricKind.CpuTotalPercent, "cpu", values?.NextDouble() * 100 ?? 42d, true);
                 if (points.Rows.Count < 8000 && index + 1 < agents.Length) continue;
                 await copy.WriteToServerAsync(points, token);
                 points.Clear();
@@ -142,9 +182,11 @@ internal static class RetentionProbe
         command.CommandText = """
             INSERT agent.HostMetricRollups (AgentId, Kind, Source, WindowStart, LastOccurredAt, [Count], Minimum, Maximum, [Sum])
             SELECT AgentId, Kind, Source, @start, MAX(OccurredAt), COUNT_BIG(*), MIN([Value]), MAX([Value]), SUM([Value])
-            FROM agent.HostMetrics WHERE OccurredAt < DATEADD(minute, 5, @start) GROUP BY AgentId, Kind, Source;
-            CHECKPOINT;
+            FROM agent.HostMetrics WHERE OccurredAt >= @start AND OccurredAt < DATEADD(minute, 5, @start)
+            GROUP BY AgentId, Kind, Source;
+            IF @checkpoint = 1 CHECKPOINT;
             """;
+        command.Parameters.Add(new SqlParameter("@checkpoint", SqlDbType.Bit) { Value = checkpoint });
         command.Parameters.Add(new SqlParameter("@start", SqlDbType.DateTimeOffset) { Value = start });
         await command.ExecuteNonQueryAsync(token);
     }

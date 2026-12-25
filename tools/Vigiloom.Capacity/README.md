@@ -234,3 +234,16 @@ dotnet run -c Release --project tools/Vigiloom.Capacity -- 3 busy maintenance 16
 ```
 
 Use the same fixture as [concurrent history](#concurrent-host-history-and-retention), but roll up only the expired wave before submitting the first live wave. This leaves eight unprocessed points per Agent when history reads, live uploads with retries, rollup and retention start together. The final drain processes live arrivals missed by the concurrent pass. Inspect both maintenance timers, in-flight writer flags and completed pages alongside upload and read P95 before interpreting the comparison. Require the same final exact per-Agent counts and sums.
+
+## Storage for a day of Host metrics
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 1 storage-day
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 1 storage-varying
+```
+
+Run separately. Only profile 1 is accepted to limit test disk consumption. Use a fresh database for each run. Both model 100 Agent sessions with eight CPU points every 30 seconds. The first uses a constant 42%. The second uses uniformly distributed doubles from a generator seeded with 42 to stress compression. Neither models a specific customer's readings. UUIDs are generated at backfill time, so their time distribution and page compression can differ from live data.
+
+The probe bulk loads already aggregated samples in time order and generates one rollup for each Agent per five-minute bucket. At 1, 6, 12 and 24 hours of synthetic timestamps, require exactly 96,000 points and 1,200 rollups per hour, each rollup covering 80 samples. Inspect the used and reserved KiB for each index. The clustered primary key contains the data. Sum the remaining indexes separately. Reserved pages include used pages.
+
+This measures the footprint of two tables after backfill. It excludes receipt storage, additional dimensions, scheduler load, natural expiry, in-flight rollups, concurrent writes and the transient log required for a real ingestion cycle. Use the maintenance probes for write volume and backlog. Do not use backfill runtime as an ingestion benchmark.

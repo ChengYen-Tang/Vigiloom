@@ -74,14 +74,14 @@ ushort cachePort = otlp ? ushort.Parse(args[4]) : (ushort)0;
 if (otlp && cachePort == 0) throw new ArgumentException("Expected the temporary Garnet port.");
 bool gateway = otlp || args is [_, _, "paced-gateway"] or [_, _, "paced-gateway", _];
 bool maintenance = args is [_, "serial" or "overlap" or "busy", "maintenance", _];
-bool retention = args is [_, "retention" or "retention-minute" or "maintenance-minute"];
+bool retention = args is ["1", "storage-day" or "storage-varying"] or [_, "retention" or "retention-minute" or "maintenance-minute"];
 bool metrics = retention || maintenance || args is [_, "default" or "sequential" or "row", "metrics", _];
 int lanes = (metrics || gateway) && args.Length >= 4 ? int.Parse(args[3]) : 16;
 if (lanes is < 1 or > 128) throw new ArgumentException("Specify 1–128 concurrent Agent lanes.");
 bool http = gateway || args is [_, _, "paced-http"];
 bool paced = http || args is [_, _, "paced"];
 if ((!paced && !metrics && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | speed-recovery | schedule-cost | <profile> <retention|retention-minute|maintenance-minute> | <profile> <serial|overlap|busy> maintenance <lanes> | <profile> <default|sequential|row> metrics <lanes> | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]|paced-otlp <Agent lanes> <temporary Garnet port>]");
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | speed-recovery | schedule-cost | 1 <storage-day|storage-varying> | <profile> <retention|retention-minute|maintenance-minute> | <profile> <serial|overlap|busy> maintenance <lanes> | <profile> <default|sequential|row> metrics <lanes> | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]|paced-otlp <Agent lanes> <temporary Garnet port>]");
 
 int[] workers = metrics ? [] : args[1].Split(',').Select(int.Parse).ToArray();
 if (!metrics && (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3)))
