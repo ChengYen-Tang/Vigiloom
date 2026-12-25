@@ -632,6 +632,45 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task Commit_FencesPolicyUntilSampleIsSaved(bool snapshotReads) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        (Device device, Device _) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        await store.ReconcileAsync(policy, token);
+        await DueAsync(network, token);
+        PingLease lease = (await store.ClaimAsync(policy, token)).Single(x => x.DeviceId == device.Id);
+        PingMeasurement measurement = new(PingOutcome.Success, lease.Target, 5);
+        Assert.IsFalse(await store.CommitAsync(lease, policy with { Version = policy.Version + " " }, measurement, clock.Now, "central", token));
+
+        await using NetworkDbContext db = network.CreateDbContext();
+        PauseFirstRollup gate = new();
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(db.Database.GetConnectionString()).AddInterceptors(gate).Options;
+        PingStore tested = new(new PooledDbContextFactory<NetworkDbContext>(options), new TestDevicePingSource(resources), clock);
+        const string update = "UPDATE network.PingSettings WITH (NOWAIT) SET IntervalSeconds = IntervalSeconds WHERE Name = N'central'";
+        Task<bool> commit = tested.CommitAsync(lease, policy, measurement, clock.Now, "central", token);
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            SqlException locked = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(update, token));
+            Assert.AreEqual(1222, locked.Number);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            await commit;
+        }
+        Assert.IsTrue(await commit);
+        Assert.AreEqual(1, await db.Database.ExecuteSqlRawAsync(update, token));
+    }, snapshotReads);
+
+    [TestMethod]
     public Task FencingDeviceChangesAndSettingsConflicts() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();

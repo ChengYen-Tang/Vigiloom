@@ -326,12 +326,25 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     private async Task<bool> CommitOnceAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,
         DateTimeOffset measuredAt, string location, CancellationToken token)
     {
+        byte[] version = new byte[8];
+        if (settings.Version is not { Length: 12 } || !Convert.TryFromBase64String(settings.Version, version, out int length) ||
+            length != version.Length || Convert.ToBase64String(version) != settings.Version) return false;
+
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        PingSetting current = await db.PingSettings.FromSqlRaw("SELECT * FROM [network].[PingSettings] WITH (HOLDLOCK) WHERE [Name] = N'central'").SingleAsync(token);
-        if (Convert.ToBase64String(current.Version) != settings.Version) return false;
-        PingTargetState? state = await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
-        if (state is null) return false;
+        // Keep the settings → target lock order used by settings updates. Separate statements in
+        // one command prevent a join plan from locking the target before reading the policy.
+        List<PingTargetState> targets = await db.PingTargets.FromSql($"""
+            DECLARE @current binary(8);
+            SELECT @current = [Version] FROM network.PingSettings WITH (HOLDLOCK) WHERE [Name] = N'central';
+            IF @current IS NULL THROW 50001, 'Central Ping settings are missing.', 1;
+            SELECT * FROM network.PingTargets WITH (UPDLOCK, HOLDLOCK)
+            WHERE @current = {version} AND DeviceId = {lease.DeviceId} AND Target = {lease.Target}
+              AND Generation = {lease.Generation} AND Enabled = 1
+              AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+            """).ToListAsync(token);
+        if (targets.Count == 0) return false;
+        PingTargetState state = targets.Single();
         Reachability previous = state.State;
         if (IsStale(state.MeasuredAt, measuredAt, settings.IntervalSeconds))
         {
