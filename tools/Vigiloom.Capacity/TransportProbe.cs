@@ -30,6 +30,7 @@ internal static class TransportProbe
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(),
                 (database, token) => BrokerAsync(database.ConnectionString, offlinePort, brokerPort, token), stop.Token);
             await CacheAsync(offlinePort, cachePort, stop.Token);
+            await TransportRecovery.CacheAsync(cachePort, stop.Token);
             Console.WriteLine(JsonSerializer.Serialize(new { reconciled = true }));
         }
         finally
@@ -99,6 +100,7 @@ internal static class TransportProbe
         }
         if (await channel.MessageCountAsync(queue, token) != 0) throw new InvalidOperationException("Pending duplicates.");
         Console.WriteLine(JsonSerializer.Serialize(new { name = "outbox", count, enqueueMs, offlineMs, drainMs, verifyMs = elapsed.Elapsed.TotalMilliseconds }));
+        await TransportRecovery.BrokerAsync(db, port, token);
     }
 
     private static async Task CacheAsync(int offlinePort, int port, CancellationToken token)

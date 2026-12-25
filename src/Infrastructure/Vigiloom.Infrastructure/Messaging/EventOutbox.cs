@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 
@@ -26,7 +27,10 @@ public sealed class EventOutboxHandler(RabbitEventPublisher publisher) : IOutbox
     public string MessageType => Type;
     public bool KeepRetrying => true;
     public bool ClearPayloadAfterCompletion => true;
-    public bool IsTransportUnavailable(Exception error) => error is BrokerUnreachableException;
+    // An established socket can close before the publisher observes the channel shutdown.
+    // Keep that delivery at the head of the backlog, just like a failed connection attempt.
+    public bool IsTransportUnavailable(Exception error) => error is BrokerUnreachableException or
+        AlreadyClosedException { ShutdownReason.Initiator: ShutdownInitiator.Library, ShutdownReason.ReplyCode: 0 };
     public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
         ServiceEvent item = JsonSerializer.Deserialize<ServiceEvent>(message.Payload) ?? throw new InvalidOperationException("Missing event.");
