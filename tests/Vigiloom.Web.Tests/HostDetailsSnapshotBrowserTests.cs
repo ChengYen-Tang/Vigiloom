@@ -229,6 +229,36 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
+    public Task WindowsPatchEvidenceSurvivesPaging() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid deviceId = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
+        factory.UseKestrel(0);
+        factory.StartServer();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IPage page = await browser.NewPageAsync();
+        string destination = $"/devices/{deviceId:D}/vulnerabilities?search=WIN-";
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        ILocator findings = page.Locator("dialog[data-workspace-dialog]");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("KB5143582");
+        await findings.Locator("[data-detail-open]").First.ClickAsync();
+        ILocator detail = findings.Locator("dialog[open]");
+        await Assertions.Expect(detail).ToContainTextAsync("KB5143582 取代 KB5066586");
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "windows-kb.png"), Animations = ScreenshotAnimations.Disabled });
+        await detail.Locator("[data-detail-close]").First.ClickAsync();
+        await findings.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("WIN-2");
+        await findings.Locator("[data-detail-open]").First.ClickAsync();
+        await Assertions.Expect(detail).ToContainTextAsync("更新要求重新啟動");
+    }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task SecurityEvidenceFollowsVisiblePriorityOrder() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
@@ -403,9 +433,23 @@ public sealed class HostDetailsSnapshotBrowserTests
 
     private sealed class SnapshotFindings : IVulnerabilityClient
     {
-        public Task<CurrentVulnerabilityPage?> GetCurrentAsync(Guid deviceId, int page, string? search, int? state, CancellationToken token, int gapPage = 1, string? rankingVersion = null) =>
-            Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
+        public Task<CurrentVulnerabilityPage?> GetCurrentAsync(Guid deviceId, int page, string? search, int? state, CancellationToken token, int gapPage = 1, string? rankingVersion = null)
+        {
+            if (search == "WIN-")
+            {
+                string version = new('a', 64);
+                Assert.IsTrue(page == 1 || rankingVersion == version);
+                WindowsFindingDetails details = new([], false, page == 2, false, true, ["5143582"],
+                    [new("5143582", "5066586", Guid.CreateVersion7(), DateTimeOffset.UtcNow)], MicrosoftSeverity: "Important");
+                return Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
+                    [new(Guid.CreateVersion7(), "Windows Server 2019", $"WIN-{page}", page == 1 ? 1 : 3, 0, 3,
+                        DateTimeOffset.UtcNow, null, WindowsDetails: details)], page, page == 1,
+                    Windows: new(DateTimeOffset.UtcNow, false, "Ready", [], 1, false, false),
+                    RankingVersion: version, WindowsProductDiscoveryComplete: true, WindowsCatalogComplete: false));
+            }
+            return Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
                 [new(Guid.CreateVersion7(), "example-package", "TEST-123", 0, 0, 0, DateTimeOffset.UtcNow, "1.0", FixedVersion: "1.1", UbuntuPriority: "High")], page, false));
+        }
 
         public Task<VulnerabilityHistoryPage?> GetHistoryAsync(Guid deviceId, Guid findingId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
             throw new NotSupportedException();

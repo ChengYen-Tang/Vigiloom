@@ -5,7 +5,7 @@ using Vigiloom.Security.Application.Intelligence;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
-internal enum CatalogRelationStatus { Ready, Unsupported, Unavailable, Ambiguous }
+internal enum CatalogRelationStatus { Ready, Unsupported, Unavailable, Ambiguous, Partial }
 internal sealed record CatalogRelationResult(CatalogRelationStatus Status, string? UpdateId = null, IReadOnlyList<string>? SupersededKbs = null);
 
 /// <summary>Loads product-scoped cumulative update relations from Microsoft Update Catalog.</summary>
@@ -36,19 +36,30 @@ internal sealed class MicrosoftCatalogRelations(IHttpClientFactory clients)
             Poushec.UpdateCatalogParser.Models.AdditionalProperties? properties = detail.AdditionalProperties;
             if (properties is null || !string.Equals(properties.KBArticleNumbers, kb, StringComparison.Ordinal) ||
                 properties.Supersedes.Count is 0 or > 5000) return new(CatalogRelationStatus.Unavailable);
-            HashSet<string> relations = new(StringComparer.Ordinal);
-            foreach (string? title in properties.Supersedes)
-            {
-                if (!TryTitleKb(title, scope.Value.TitleProduct, out string? superseded)) return new(CatalogRelationStatus.Ambiguous);
-                relations.Add(superseded);
-            }
-            return new(CatalogRelationStatus.Ready, updateId.ToString("D"), relations.Order(StringComparer.Ordinal).ToArray());
+            return ReadRelations(scope.Value.TitleProduct, kb, updateId, properties.Supersedes);
         }
         catch (Exception) when (token.IsCancellationRequested) { token.ThrowIfCancellationRequested(); throw; }
         catch (Exception error) when (error is HttpRequestException or IOException or TimeoutException or OperationCanceledException or InvalidOperationException or FormatException or
             CatalogErrorException or CatalogFailedToLoadSearchResultsPageException or CatalogNoResultsException or ParseHtmlPageException or
             RequestToCatalogTimedOutException or UnableToCollectUpdateDetailsException or UpdateWasNotFoundException)
         { return new(CatalogRelationStatus.Unavailable); }
+    }
+
+    internal static CatalogRelationResult ReadRelations(string titleProduct, string kb, Guid updateId, IEnumerable<string?> titles)
+    {
+        // Mixed Catalog lists may include other products or architectures. Keep each
+        // verified edge, but never use an incomplete list to infer a missing patch.
+        HashSet<string> relations = new(StringComparer.Ordinal);
+        bool complete = true;
+        foreach (string? title in titles)
+        {
+            if (TryTitleKb(title, titleProduct, out string superseded) && superseded != kb)
+                relations.Add(superseded);
+            else complete = false;
+        }
+        return relations.Count == 0 ? new(CatalogRelationStatus.Ambiguous) :
+            new(complete ? CatalogRelationStatus.Ready : CatalogRelationStatus.Partial,
+                updateId.ToString("D"), relations.Order(StringComparer.Ordinal).ToArray());
     }
 
     internal static (string CatalogProduct, string TitleProduct)? Scope(string product)

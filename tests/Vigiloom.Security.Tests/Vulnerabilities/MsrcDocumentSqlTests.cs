@@ -30,6 +30,40 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 public sealed class MsrcDocumentSqlTests(TestContext context)
 {
     [TestMethod]
+    public Task UpdateEvidenceReadsLargeDocumentsIndividuallyAndMergesTheSameCve() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            IntelligenceSource source = new() { Key = MsrcSnapshotStage.SourceKey, Enabled = true, MaximumBytes = 64 * 1024 * 1024, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            db.IntelligenceSources.Add(source);
+            await db.SaveChangesAsync(token);
+            using MsrcHandler handler = new() { AddSecond = true, PaddingBytes = 16 * 1024 * 1024 };
+            using HttpClient http = new(handler);
+            Factory factory = new(options);
+            MsrcStageResult? staged = await new MsrcSnapshotStage(factory, TimeProvider.System).StageAsync(source.Id, source.Version, new MsrcDocumentClient(http), MsrcRefresh.LicenseEvidence, token);
+            Assert.AreEqual(MsrcStageStatus.Staged, staged.Status);
+            Assert.AreEqual(IntelligencePublicationResult.Published, await new IntelligencePublication(factory, new OperationAuditWriter(), TimeProvider.System)
+                .ActivateScheduledAsync(source.Id, staged.RevisionId!.Value, null, "", token));
+            await db.IntelligenceSources.Where(x => x.Id == source.Id).ExecuteUpdateAsync(x => x.SetProperty(s => s.LastObservedRevisionId, staged.RevisionId), token);
+            MsrcCandidateLookup lookup = new(factory, TimeProvider.System);
+            string[] cves = ["CVE-2025-1234"];
+            MsrcUpdateSummary summary = new("Windows Server 2022");
+            MsrcCandidateResult result = await lookup.FindAsync(source.Id, staged.RevisionId.Value, cves, token, summary);
+            Assert.AreEqual(MsrcCandidateStatus.Ready, result.Status);
+            Assert.IsEmpty(result.Items);
+            Contracts.Vulnerabilities.WindowsUpdateCve observation = summary.Read(cves[0], ["1234567"], true, false);
+            Assert.AreEqual(2, observation.CandidateDocuments);
+            Assert.AreEqual(2, observation.ProductDocuments);
+            Assert.HasCount(2, observation.Remediations!);
+            Assert.IsTrue(observation.Remediations!.All(x => x.MatchesObservedKb));
+            Assert.IsNull(summary.Read(cves[0], [], false, false).CandidateDocuments);
+            Assert.IsNull(summary.Read(cves[0], [], true, true).Remediations);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task ExistingAndNewDocumentsRoundTripAcrossCompressionAndDowngrade() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -334,8 +368,12 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             WindowsReassessment reassessment = new(factory, new OwnerResolver(owner), new OwnerFence(true), TimeProvider.System, NullLogger<WindowsReassessment>.Instance);
             await reassessment.RunAsync(token);
             Assert.AreEqual(1, await db.VulnerabilityRuns.CountAsync(x => x.SourceId == source.Id, token));
-            view = await new WindowsVulnerabilityEvidence(factory, TimeProvider.System, NullLogger.Instance).GetAsync(owner, 1, token);
+            using MsrcUpdateCache updateCache = new();
+            WindowsVulnerabilityEvidence reader = new(factory, TimeProvider.System, NullLogger.Instance, updateCache);
+            view = await reader.GetAsync(owner, 1, token);
             Assert.IsNotNull(view?.Windows);
+            Contracts.Vulnerabilities.CurrentVulnerabilityPage? cached = await reader.GetAsync(owner, 1, token);
+            Assert.AreEqual(System.Text.Json.JsonSerializer.Serialize(view.Windows), System.Text.Json.JsonSerializer.Serialize(cached?.Windows));
             Assert.IsFalse(view.Windows.Stale);
             Assert.AreEqual("Windows Server 2022 (Server Core installation)", view.Windows.ProductName);
             Assert.AreEqual(20348, view.Windows.Build);
@@ -401,7 +439,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsFalse(expiresAfterLookup.Windows.Stale);
             Assert.AreEqual("Changed", expiresAfterLookup.Windows.IntelligenceStatus);
             Assert.IsTrue(expiresAfterLookup.Windows.Items.SelectMany(x => x.Cves).All(x => x.CandidateDocuments is null && x.ProductDocuments is null && x.Remediations is null && !x.HasCustomerActionNotice));
-            Contracts.Vulnerabilities.CurrentVulnerabilityPage? staleView = await new WindowsVulnerabilityEvidence(factory, new FixedClock(now.AddDays(15)), NullLogger.Instance).GetAsync(owner, 1, token);
+            Contracts.Vulnerabilities.CurrentVulnerabilityPage? staleView = await new WindowsVulnerabilityEvidence(factory, new FixedClock(now.AddDays(15)), NullLogger.Instance, updateCache).GetAsync(owner, 1, token);
             Assert.IsNotNull(staleView?.Windows);
             Assert.IsTrue(staleView.Windows.Stale);
             Assert.IsNull(staleView.Windows.Build);
@@ -860,6 +898,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
 
     private sealed class MsrcHandler : HttpMessageHandler
     {
+        public int PaddingBytes { get; init; }
         public bool StaleDocument { get; set; }
         public bool ChangeCatalog { get; set; }
         public bool AddSecond { get; set; }
@@ -876,6 +915,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
                 ? $"{{\"value\":[{{\"ID\":\"2025-Nov\",\"CurrentReleaseDate\":\"2025-11-0{(ChangeCatalog && CatalogCalls > 1 ? 2 : 1)}T00:00:00Z\"}}{second}]}}"
                 : request.RequestUri.AbsolutePath.EndsWith("2025-Dec", StringComparison.Ordinal) ? MsrcCvrfReaderTests.Example.Replace("2025-Nov", "2025-Dec")
                 : StaleDocument ? MsrcCvrfReaderTests.Example.Replace("2025-11-01T00:00:00", "2025-10-01T00:00:00") : MsrcCvrfReaderTests.Example;
+            if (!isCatalog && PaddingBytes > 0) content += new string(' ', PaddingBytes);
             if (!isCatalog && ExtraCves > 0)
                 content = content.Replace("\"Vulnerability\":[", "\"Vulnerability\":[" + string.Concat(Enumerable.Range(0, ExtraCves).Select(i => $"{{\"CVE\":\"CVE-2025-{i + 2000}\"{(ScopedExtraCves ? ",\"ProductStatuses\":[{\"Type\":3,\"ProductID\":[\"11924\"]}]" : "")}}},")));
             if (!isCatalog && ActionRequired)
