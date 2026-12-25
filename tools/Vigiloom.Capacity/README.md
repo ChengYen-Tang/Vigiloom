@@ -24,3 +24,18 @@ Each JSON line records a phase or a round. Durations are milliseconds. Agent and
 Two counters isolate contention seen in the mixed burst results. `PingDueRowLockMs` tracks row lock waits on the Ping due-time index. `HostMetricPageLatchMs` tracks page latch waits on the host metric clustered key. A missing counter is null. Treat negative deltas as a counter reset and repeat the run. Neither counter represents wall time.
 
 Only accept a run with a zero exit code and a final reconciled result. Each round checks the heartbeat epoch and sequence, receipts and metric counts per Agent, retry responses, cursor counts and cumulative request counts and seconds per service, and Ping generations per device. The tool stops on error, cancellation or a 15-minute timeout. After a forced termination, follow the fixture's manifest recovery instructions. Start with the smallest profile and check disk and memory headroom before scaling up.
+
+## Public Ping reads
+
+Run a separate read-only workload on 1,536 seeded devices in one public group.
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- public-ping
+```
+
+The probe hosts Gateway and Network on loopback with ephemeral ports and only the tested YARP route. A minimal Resources HTTP host runs the production publication queries against the same isolated database through a separate SQL pool. Workers and telemetry export are disabled. The Network clock stays at the sample time so startup and longer runs cannot stale the synthetic measurements. Durations come from a monotonic stopwatch. This process raises the test client's rate limit to 10,000 requests per minute to fit 9,472 single-device reads. Production limits are unchanged.
+
+* Single-device requests traverse Gateway. Warm up with 256 requests at concurrency 4, then alternate concurrency 16 and 64 three times, 1,536 requests per round.
+* Page requests use Network's internal 50-device endpoint directly. Rotate 64 overlapping pages. Warm up with 32 requests at concurrency 2, then alternate concurrency 8 and 32 three times, 384 pages per round.
+* Each result must match the device, name, order, health, unique latency and timestamp. The probe checks two policy lookups per requested ID, counting IDs within multi-device calls. A check failure, HTTP error or three-minute deadline invalidates the run.
+* The JSON line following each round gives total policy calls, checked IDs, CPU milliseconds and allocated bytes per request. CPU and allocations include client and server code in the same process and exclude SQL Server. Repeat in alternating order on both revisions with the same Release harness. Compare medians within each concurrency level and inspect the slowest round separately.

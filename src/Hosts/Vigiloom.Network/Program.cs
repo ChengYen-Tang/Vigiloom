@@ -79,6 +79,7 @@ builder.Services.AddHttpClient<IDevicePingSource, RemoteDevicePingSource>((servi
 builder.Services.AddHttpClient<ResourceDevices>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddSingleton(services => new PublicPingReads(services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
 builder.Services.AddHttpClient<PublicPing>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();

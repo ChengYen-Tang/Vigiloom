@@ -3,6 +3,12 @@ using System.Text.Json;
 using Vigiloom.Capacity;
 using Vigiloom.Testing.SqlServer;
 
+if (args is ["public-ping"])
+{
+    await PublicPingProbe.RunAsync();
+    return;
+}
+
 if (args.Length != 2 || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
     throw new ArgumentException("Usage: Vigiloom.Capacity <profile 1..4> <comma-separated Network worker counts, e.g. 1,2,3,1>");
 
