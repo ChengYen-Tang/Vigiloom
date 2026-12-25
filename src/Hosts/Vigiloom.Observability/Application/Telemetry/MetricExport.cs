@@ -1,4 +1,3 @@
-using Google.Protobuf;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -87,7 +86,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
                         SchemaUrl = group.Resource.SchemaUrl, ScopeMetrics = { new ScopeMetrics
                         { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl, Metrics = { group.Original } } } } }
                 };
-                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Metric, instance.InstanceId, payload.ToByteArray())));
+                buffered.Add((binding.ServiceId, DiagnosticBuffer.Capture(DiagnosticSignal.Metric, instance.InstanceId, payload)));
             }
             else
             {

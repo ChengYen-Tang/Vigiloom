@@ -87,7 +87,7 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
                     ResourceLogs = { new ResourceLogs { Resource = group.Resource.Resource,
                         SchemaUrl = group.Resource.SchemaUrl, ScopeLogs = { recent } } }
                 };
-                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Log, instance.InstanceId, payload.ToByteArray())));
+                buffered.Add((binding.ServiceId, DiagnosticBuffer.Capture(DiagnosticSignal.Log, instance.InstanceId, payload)));
             }
             if (items.Count == 0) continue;
             if (!sources.TryGetValue(binding.ServiceId, out SourceLogs? logs))

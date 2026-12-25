@@ -915,6 +915,46 @@ public sealed class StabilityTests(TestContext context)
         }, context.CancellationToken);
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task OversizedDiagnosticSeparatesNeighborsAndKeepsMinuteIncomplete()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        await using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint);
+        DiagnosticBuffer buffer = new(redis, new());
+        Guid service = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        CancellationToken token = context.CancellationToken;
+        DiagnosticBatch before = new(DiagnosticSignal.Trace, null, [1]);
+        DiagnosticBatch after = new(DiagnosticSignal.Trace, null, [2]);
+        ExportTraceServiceRequest request = new() { ResourceSpans = { new ResourceSpans { SchemaUrl = new string('x', 256 * 1024) } } };
+        DiagnosticBatch marker = DiagnosticBuffer.Capture(DiagnosticSignal.Trace, null, request);
+        await buffer.AppendExportAsync([(service, before), (service, marker), (service, after)], now, null, token);
+        DiagnosticMinute minute = await buffer.ReadMinuteAsync(service, now, token);
+        Assert.IsTrue(minute.Incomplete);
+        Assert.AreSequenceEqual<byte>([1, 2], minute.Batches.Select(batch => batch.Payload.Single()).Order().ToArray());
+    }
+
+    [TestMethod]
+    public void DiagnosticCapturePreservesExactLimitAndMarksLargerFragments()
+    {
+        const int limit = 256 * 1024;
+        Guid instance = Guid.CreateVersion7();
+        // Two length-delimited protobuf fields use four framing bytes each at this size.
+        ResourceLogs logs = new() { SchemaUrl = new string('a', limit - 8) };
+        ExportLogsServiceRequest request = new() { ResourceLogs = { logs } };
+        byte[] expected = request.ToByteArray();
+        Assert.HasCount(limit, expected);
+        DiagnosticBatch full = DiagnosticBuffer.Capture(DiagnosticSignal.Log, instance, request);
+        logs.SchemaUrl += "b";
+        DiagnosticBatch marker = DiagnosticBuffer.Capture(DiagnosticSignal.Log, instance, request);
+        Assert.AreSequenceEqual(expected, full.Payload);
+        Assert.IsEmpty(marker.Payload);
+        Assert.AreEqual(instance, marker.InstanceId);
+        Assert.AreEqual(DiagnosticSignal.Log, marker.Signal);
+    }
+
     private static ResourceMetrics ResourceFor(string instance, DateTimeOffset minute, int count)
     {
         ResourceMetrics resource = new() { Resource = new() };

@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using StackExchange.Redis;
 
 namespace Vigiloom.Observability.Application.Telemetry.Stability;
@@ -18,6 +19,16 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
     private const int HeaderSize = 17;
     private const int MaximumBatchBytes = 256 * 1024;
     internal StabilityOptions Options => options;
+
+    internal static DiagnosticBatch Capture(DiagnosticSignal signal, Guid? instanceId, IMessage message)
+    {
+        int size = message.CalculateSize();
+        // Pack records an empty payload as a missing-data marker, separate from adjacent fragments.
+        if (size > MaximumBatchBytes) return new(signal, instanceId, []);
+        byte[] payload = new byte[size];
+        message.WriteTo(payload.AsSpan());
+        return new(signal, instanceId, payload);
+    }
 
     internal async Task AppendExportAsync(
         IReadOnlyList<(Guid ServiceId, DiagnosticBatch Batch)> batches, DateTimeOffset receivedAt,

@@ -88,7 +88,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                         ResourceSpans = { new ResourceSpans { Resource = group.Resource.Resource,
                             SchemaUrl = group.Resource.SchemaUrl, ScopeSpans = { group.Scope } } }
                     };
-                    buffered.Add((serviceId, new(DiagnosticSignal.Trace, instance.InstanceId, payload.ToByteArray())));
+                    buffered.Add((serviceId, DiagnosticBuffer.Capture(DiagnosticSignal.Trace, instance.InstanceId, payload)));
                     durable = new() { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl };
                     foreach (Span span in group.Scope.Spans)
                         if (retained.Contains((serviceId, span.TraceId))) durable.Spans.Add(span);
