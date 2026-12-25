@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Infrastructure.Messaging;
@@ -20,21 +21,55 @@ internal static class WorkspaceChanges
     internal static async IAsyncEnumerable<string> Watch(ChangeSignals signals, bool admin,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        int pending = 0;
-        void Receive(ChangeArea area) => Interlocked.Or(ref pending, (int)(admin ? area : area & Readable));
+        using SemaphoreSlim available = new(0, 1);
+        Lock gate = new();
+        ChangeArea pending = ChangeArea.None;
+        bool closed = false;
+        void Receive(ChangeArea area)
+        {
+            ChangeArea visible = admin ? area : area & Readable;
+            if (visible == ChangeArea.None) return;
+            lock (gate)
+            {
+                if (closed) return;
+                if (pending == ChangeArea.None) available.Release();
+                pending |= visible;
+            }
+        }
         signals.Received += Receive;
         try
         {
             yield return "ready";
-            using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
-            for (int seconds = 1; await timer.WaitForNextTickAsync(cancellationToken); seconds++)
+            long? lastSent = null;
+            while (true)
             {
-                ChangeArea changes = (ChangeArea)Interlocked.Exchange(ref pending, 0);
-                if (changes != ChangeArea.None) yield return changes.ToString();
-                else if (seconds % 20 == 0) yield return "keepalive";
+                if (!await available.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken))
+                {
+                    yield return "keepalive";
+                    continue;
+                }
+                // Deliver the first change immediately. Coalesce overlapping publishers during the cooldown.
+                if (lastSent is long sent)
+                {
+                    TimeSpan remaining = TimeSpan.FromSeconds(1) - Stopwatch.GetElapsedTime(sent);
+                    if (remaining > TimeSpan.Zero) await Task.Delay(remaining, cancellationToken);
+                }
+                ChangeArea changes;
+                lock (gate)
+                {
+                    changes = pending;
+                    pending = ChangeArea.None;
+                }
+                lastSent = Stopwatch.GetTimestamp();
+                yield return changes.ToString();
             }
         }
-        finally { signals.Received -= Receive; }
+        finally
+        {
+            signals.Received -= Receive;
+            // A publisher may already have captured the delegate when the stream closes.
+            lock (gate) closed = true;
+        }
     }
 
     private const ChangeArea Configuration = ChangeArea.Settings | ChangeArea.AgentSettings |

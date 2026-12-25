@@ -79,3 +79,23 @@ The probe hosts Gateway and Network on loopback with ephemeral ports and only th
 * Page requests use Network's internal 50-device endpoint directly. Rotate 64 overlapping pages. Warm up with 32 requests at concurrency 2, then alternate concurrency 8 and 32 three times, 384 pages per round.
 * Each result must match the device, name, order, health, unique latency and timestamp. The probe checks two policy lookups per requested ID, counting IDs within multi-device calls. A check failure, HTTP error or three-minute deadline invalidates the run.
 * The JSON line following each round gives total policy calls, checked IDs, CPU milliseconds and allocated bytes per request. CPU and allocations include client and server code in the same process and exclude SQL Server. Repeat in alternating order on both revisions with the same Release harness. Compare medians within each concurrency level and inspect the slowest round separately.
+
+## Workspace notifications
+
+Run the following in a fresh PowerShell process. Only use a dedicated, empty Garnet instance because the relay publishes to the same topic on all environments.
+
+```powershell
+$cache = docker run -d -p 127.0.0.1::6379 ghcr.io/microsoft/garnet:2.2.14 --memory 128m --page 4m --index 8m
+if ($LASTEXITCODE -ne 0 -or $cache -notmatch '^[0-9a-f]{64}$') { throw 'Could not start temporary Garnet' }
+try {
+    $env:VIGILOOM_CAPACITY_GARNET = docker port $cache 6379/tcp
+    if (!$env:VIGILOOM_CAPACITY_GARNET) { throw 'Missing port' }
+    dotnet test tests/Vigiloom.Web.Tests -c Release --filter 'FullyQualifiedName~WorkspaceFanoutTests|FullyQualifiedName~WorkspaceChangesTests|FullyQualifiedName~PublicStatusStreamTests' --logger 'console;verbosity=detailed'
+    if ($LASTEXITCODE -ne 0) { throw 'Web tests failed' }
+} finally {
+    Remove-Item Env:VIGILOOM_CAPACITY_GARNET -ErrorAction SilentlyContinue
+    docker rm -f -v $cache
+}
+```
+
+Warm up the listener subscription and wait for every loopback HTTP stream to report ready. The first wave times 50,000 in-process marks combined into one publication at publisher startup. The next wave marks two different areas immediately after the last client receives the first wave. Verify both messages on every stream, alternating administrator and read-only claims. A mismatch or a 45-second timeout fails the test. Repeat three times per revision with the same test files. This measures two relays and the Web SSE endpoint with injected roles. It excludes login, Gateway, browser refresh and rendering.
