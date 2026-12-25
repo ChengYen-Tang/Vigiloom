@@ -38,6 +38,14 @@ public sealed class LogCursorTests(TestContext context)
             await cycle.RunAsync(AgentLogSettingsSnapshot.Create([renamed]), Guid.CreateVersion7(), () => true, token);
             Assert.AreEqual(1, reader.Initializations);
             Assert.AreEqual(new LogCursor(renamed.Generation, "ptail"), await queue.ReadLogCursorAsync(owner, source.SourceId, token));
+            Guid resetGeneration = Guid.CreateVersion7();
+            Assert.IsTrue(await queue.BindLogSourceAsync(owner, source.SourceId, renamed.Generation, resetGeneration, true, token));
+            Assert.IsTrue(await queue.BindLogSourceAsync(owner, source.SourceId, resetGeneration, renamed.Generation, false, token, "pupdated"));
+            IReadOnlyList<LogSourceCycleResult> next = await cycle.RunAsync(AgentLogSettingsSnapshot.Create([renamed]),
+                Guid.CreateVersion7(), () => true, token);
+            Assert.AreEqual(LogSourceCycleStatus.End, next.Single().Status);
+            Assert.AreEqual("pupdated", reader.Position);
+            Assert.AreEqual(1, reader.Initializations);
         }
         finally
         {
