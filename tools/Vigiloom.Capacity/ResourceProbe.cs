@@ -29,7 +29,9 @@ internal sealed class ResourceProbe : IAsyncDisposable
         server = ProbeServer.Start<ResourcesHost::Program>(new() { ["ConnectionStrings:Resources"] = pool.ConnectionString });
     }
 
-    public async Task SeedAsync(int count, CancellationToken token)
+    public string Address => ProbeServer.Address(server.Services);
+
+    public async Task SeedAsync(int count, CancellationToken token, AgentTraffic? agents)
     {
         IDbContextFactory<ResourcesDbContext> factory = server.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
         await using ResourcesDbContext db = await factory.CreateDbContextAsync(token);
@@ -37,13 +39,25 @@ internal sealed class ResourceProbe : IAsyncDisposable
         DateTimeOffset now = DateTimeOffset.UtcNow;
         for (int i = 0; i < count; i++)
         {
-            db.Devices.Add(new Device($"Device {i}", $"host-{i}.invalid", false, now));
+            bool monitored = i < (agents?.Identities.Length ?? 0);
+            Device device = new($"Device {i}", $"host-{i}.invalid", monitored, now);
+            db.Devices.Add(device);
+            if (monitored) agents!.Register(db, device, i);
             if ((i + 1) % 1000 == 0 || i == count - 1)
             {
                 await db.SaveChangesAsync(token);
                 db.ChangeTracker.Clear();
             }
         }
+    }
+
+    public async Task RevokeAsync(Guid id, CancellationToken token)
+    {
+        IDbContextFactory<ResourcesDbContext> factory = server.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+        await using ResourcesDbContext db = await factory.CreateDbContextAsync(token);
+        RegisteredAgent agent = await db.Agents.SingleAsync(entry => entry.Id == id, token);
+        agent.RevokedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(token);
     }
 
     public RemoteDevicePingSource CreateSource()

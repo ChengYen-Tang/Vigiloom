@@ -53,6 +53,20 @@ This variant adds a fourth SQL schema, a separate Resources pool and one loopbac
 
 Each worker uses the production HTTP client to verify leases before the simulated probe and recheck each device during commit. The tool counts device IDs in outbound verification payloads and requires two checks per stored sample per device, with no extra IDs. The single and batch timings run from the client handler to the response headers. They exclude reading and decoding the response body and applying the catalog. HTTP calls have a 15-second timeout. This workload still uses local Agent and application ingestion, simulated ICMP and no transition sinks. It does not test Gateway or deployment discovery.
 
+### Agent reports through Gateway
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 1,2,3,1 paced-gateway
+```
+
+This adds a loopback Gateway and Host Monitoring server to the HTTP variant. The first devices in the Resources catalog have deep monitoring enabled. The fixture seeds a unique Agent identity and random credential per monitored device. It bypasses enrollment. Gateway authenticates through Resources. Gateway and Host Monitoring share ephemeral data protection keys scoped to this process. Only the three tested POST routes are configured. All SQL pools still use one temporary database.
+
+The session phase opens each queue session through Gateway at concurrency 16. Every 30 seconds each Agent posts a heartbeat, one eight-point CPU batch and an identical replay. Each POST must return HTTP 204 within 20 seconds. The generator uses one reusable client and per-request credentials. Agent latency spans all three requests. The report distinguishes time in a lane from total time since scheduled arrival.
+
+Append a lane count (1–128, default 16) after `paced-gateway` to vary only the Agent report concurrency. The tool reports `busyFraction` as the sum of processing durations divided by elapsed time and configured lanes. It includes waiting on network and SQL work and excludes waiting for scheduled arrivals. High occupancy with increasing queue age calls for a second run with more generator lanes. Check whether backlog shrinks or simply moves to SQL or the server.
+
+After the run the probe checks stored heartbeat sequences and requires one receipt and eight metrics per Agent per window. It then revokes one fixture credential directly in the test database, requires HTTP 401 for that Agent's next heartbeat and checks the SQL totals and sequences again. This verifies enforcement on the next request, excluding administrative revocation events. The application feed still starts at the stability writer. There are no open Agent hub connections, external probes or real host operations.
+
 ## Ping takeover and retention
 
 ```powershell

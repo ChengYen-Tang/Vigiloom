@@ -21,10 +21,13 @@ if (args is ["transport", string rabbit, string garnet])
     return;
 }
 
-bool http = args is [_, _, "paced-http"];
+bool gateway = args is [_, _, "paced-gateway"] or [_, _, "paced-gateway", _];
+int lanes = gateway && args.Length == 4 ? int.Parse(args[3]) : 16;
+if (lanes is < 1 or > 128) throw new ArgumentException("Specify 1–128 concurrent Agent lanes.");
+bool http = gateway || args is [_, _, "paced-http"];
 bool paced = http || args is [_, _, "paced"];
 if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http]");
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]]");
 
 int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
 if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
@@ -40,16 +43,18 @@ if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
 
 using CancellationTokenSource stop = new(TimeSpan.FromMinutes(15));
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, http, Environment.ProcessorCount, Environment.Version }));
+Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, http, gateway, Environment.ProcessorCount, Environment.Version }));
 try
 {
     await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using WorkloadPool hostPool = new(database.ConnectionString, "hosts");
         using WorkloadPool applicationPool = new(database.ConnectionString, "applications");
-        Hosts hosts = new(hostPool.ConnectionString, agents);
         Applications apps = new(applicationPool.ConnectionString, services);
         await using ResourceProbe? resources = http ? new(database.ConnectionString) : null;
+        await using AgentTraffic? traffic = gateway ? new(hostPool.ConnectionString, resources!.Address, agents) : null;
+        if (resources is not null) await resources.SeedAsync(devices, token, traffic);
+        Hosts hosts = new(hostPool.ConnectionString, agents, traffic, lanes);
         using Probes probes = new(database.ConnectionString, devices, workers.Max(), resources);
         await hosts.InitializeAsync(token);
         await apps.InitializeAsync(token);
@@ -57,6 +62,7 @@ try
         if (paced)
         {
             await Schedule.MeasureAsync(database.ConnectionString, hosts, apps, probes, workers, token);
+            if (traffic is not null) await hosts.VerifyRevocationAsync(resources!, workers.Length, token);
             return;
         }
         using Process process = Process.GetCurrentProcess();

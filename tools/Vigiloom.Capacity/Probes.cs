@@ -35,7 +35,6 @@ internal sealed partial class Probes(string connection, int count, int maximum, 
         await settings.EnsureAsync(token);
         if (resources is not null)
         {
-            await resources.SeedAsync(count, token);
             PingStore store = new(contexts, resources.CreateSource(), TimeProvider.System);
             if (await store.ReconcileAsync(await settings.GetAsync(token), token) is null ||
                 await db.PingTargets.CountAsync(token) != count)

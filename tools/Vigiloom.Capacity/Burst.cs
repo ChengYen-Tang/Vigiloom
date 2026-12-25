@@ -41,6 +41,7 @@ internal static class Burst
         Console.WriteLine(JsonSerializer.Serialize(new
         {
             name, count, concurrency, perSecond = count / clock.Elapsed.TotalSeconds,
+            busyFraction = processing.Sum() / (concurrency * clock.Elapsed.TotalMilliseconds),
             p50 = processing[count / 2], p95 = processing[count * 95 / 100], p99 = processing[count * 99 / 100],
             completionP95 = endToEnd[count * 95 / 100], drainMs = clock.Elapsed.TotalMilliseconds
         }));
