@@ -79,8 +79,8 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<Device> devices = PublicDevices(db, groupId);
         if (!string.IsNullOrWhiteSpace(search)) devices = devices.Where(d => d.Name.Contains(search));
-        Device[] rows = await devices.OrderBy(d => d.Name).ThenBy(d => d.RowId)
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
+        PublicDeviceRow[] rows = await DeviceRows(devices.OrderBy(d => d.Name).ThenBy(d => d.RowId)
+            .Skip((page - 1) * PageSize).Take(PageSize + 1)).ToArrayAsync(token);
         PublishedDevicePolicy[] items = rows.Select(MapDevice).OfType<PublishedDevicePolicy>().ToArray();
         return new(items.Take(PageSize).ToArray(), page, rows.Length > PageSize);
     }
@@ -120,7 +120,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
     public async Task<PublishedDevicePolicy?> DeviceAsync(Guid id, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        Device? device = await PublicDevices(db, null).SingleOrDefaultAsync(d => d.Id == id, token);
+        PublicDeviceRow? device = await DeviceRows(PublicDevices(db, null).Where(d => d.Id == id)).SingleOrDefaultAsync(token);
         return device is null ? null : MapDevice(device);
     }
 
@@ -128,11 +128,16 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
     {
         if (ids.Length == 0) return [];
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        Device[] devices = await PublicDevices(db, null).Where(d => ids.Contains(d.Id)).ToArrayAsync(token);
+        PublicDeviceRow[] devices = await DeviceRows(PublicDevices(db, null).Where(d => ids.Contains(d.Id))).ToArrayAsync(token);
         return devices.Select(MapDevice).OfType<PublishedDevicePolicy>().ToArray();
     }
 
-    private static PublishedDevicePolicy? MapDevice(Device device)
+    private sealed record PublicDeviceRow(Guid Id, string Name, string Address, bool IsEnabled, DateTimeOffset? PublicSince, byte[] Version);
+
+    private static IQueryable<PublicDeviceRow> DeviceRows(IQueryable<Device> devices) =>
+        devices.Select(d => new PublicDeviceRow(d.Id, d.Name, d.Address, d.IsEnabled, d.PublicSince, d.Version));
+
+    private static PublishedDevicePolicy? MapDevice(PublicDeviceRow device)
     {
         if (!PublicationPolicy.TryValidateName(device.Name, out string name)) return null;
         return new(device.Id, name, device.Address, device.IsEnabled && device.Address.Length > 0,

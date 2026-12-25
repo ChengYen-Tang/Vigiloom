@@ -110,6 +110,46 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    public Task StatusRetainsSettingsWithoutTargetsAndTargetsWithoutSettings() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        (Device device, _) = await SeedAsync(resources, token);
+        Guid id = device.Id;
+        byte[] version = device.Version;
+        string address = device.Address;
+        Task<DevicePingStatus> ReadAsync() => store.GetStatusAsync(id, [address], Convert.ToBase64String(version), token);
+
+        DevicePingStatus empty = await ReadAsync();
+        Assert.AreEqual(new PingPolicy(30, 2, 3, 2), empty.Policy);
+        Assert.AreEqual(Reachability.Unknown, empty.Targets.Single().State);
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            db.PingTargets.Add(new PingTargetState
+            {
+                DeviceId = id, DeviceVersion = version, Target = address, Enabled = true, DueAt = clock.Now,
+                State = Reachability.Reachable, MeasuredAt = clock.Now, Outcome = PingOutcome.Success
+            });
+            await db.SaveChangesAsync(token);
+        }
+        DevicePingStatus current = await ReadAsync();
+        Assert.AreEqual(empty.Policy, current.Policy);
+        Assert.AreEqual(Reachability.Reachable, current.Targets.Single().State);
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            db.PingSettings.Add(new PingSetting { IntervalSeconds = 75, TimeoutSeconds = 4, FailureThreshold = 5, SuccessThreshold = 1 });
+            await db.PingTargets.ExecuteUpdateAsync(update => update.SetProperty(t => t.Enabled, false), token);
+            await db.SaveChangesAsync(token);
+        }
+        DevicePingStatus disabled = await ReadAsync();
+        Assert.AreEqual(new PingPolicy(75, 4, 5, 1), disabled.Policy);
+        Assert.AreEqual(Reachability.Unknown, disabled.Targets.Single().State);
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await store.GetStatusesAsync([new(id, version, [address])], token);
+        Assert.AreEqual(disabled.Policy, batch[id].Policy);
+        Assert.AreEqual(disabled.Targets.Single(), batch[id].Targets.Single());
+    });
+
+    [TestMethod]
     public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
