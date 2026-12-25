@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Vigiloom.Contracts.Services;
 using Vigiloom.Web.Client.Components;
+using Vigiloom.Web.Components.Applications;
 
 namespace Vigiloom.Web.Tests.Fixtures;
 
@@ -33,10 +35,9 @@ public sealed class ChartHarness : ComponentBase
         builder.AddAttribute(2, nameof(TimeSeriesChart.Title), "延遲");
         builder.AddAttribute(3, nameof(TimeSeriesChart.Unit), "ms");
         DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-        builder.AddAttribute(4, nameof(TimeSeriesChart.Points), new[]
-        {
-            new TimeSeriesPoint(start, 10), new TimeSeriesPoint(start.AddMinutes(1), null), new TimeSeriesPoint(start.AddHours(12), 20)
-        });
+        ServiceStabilityBucket first = new(start, false, 1, 0, 10, false, false) { P95Milliseconds = 10 };
+        ServiceStabilityBucket last = first with { Start = start.AddHours(12), MeanMilliseconds = 20, P95Milliseconds = 20 };
+        builder.AddAttribute(4, nameof(TimeSeriesChart.Points), ApplicationWorkspace.ChartPoints([first, last]));
         builder.AddComponentRenderMode(new InteractiveAutoRenderMode());
         builder.CloseComponent();
         builder.AddMarkupContent(5, "<script src=\"/_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js\"></script><script src=\"/_framework/blazor.web.js\"></script></body></html>");
