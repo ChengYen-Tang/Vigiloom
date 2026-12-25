@@ -13,15 +13,22 @@ internal static class PingRollupWriter
         return new DateTimeOffset(ticks - ticks % TimeSpan.FromMinutes(5).Ticks, TimeSpan.Zero);
     }
 
-    internal static async Task AddAsync(NetworkDbContext db, PingSample sample, CancellationToken token)
+    internal static async Task AddAsync(NetworkDbContext db, PingSample sample, bool backfill, CancellationToken token)
     {
         DateTimeOffset start = WindowStart(sample.OccurredAt);
         string? target = sample.Target;
-        // Lock the bucket key or its insertion range in the unique index.
-        PingRollup? bucket = await db.PingRollups.FromSqlRaw("""
+        // Live writers already hold the target lock. Reserving an empty index range here
+        // would serialize unrelated devices. Only backfill needs the range lock.
+        const string liveSql = """
+            SELECT * FROM [network].[PingRollups]
+            WITH (UPDLOCK, INDEX(IX_PingRollups_DeviceId_WindowStart_Target_Location), FORCESEEK)
+            """;
+        const string backfillSql = """
             SELECT * FROM [network].[PingRollups]
             WITH (UPDLOCK, HOLDLOCK, INDEX(IX_PingRollups_DeviceId_WindowStart_Target_Location), FORCESEEK)
-            """).SingleOrDefaultAsync(row => row.DeviceId == sample.DeviceId && row.WindowStart == start &&
+            """;
+        PingRollup? bucket = await db.PingRollups.FromSqlRaw(backfill ? backfillSql : liveSql)
+            .SingleOrDefaultAsync(row => row.DeviceId == sample.DeviceId && row.WindowStart == start &&
                 row.Target == target && row.Location == sample.Location && row.AdapterId == sample.AdapterId, token);
         if (bucket is null)
         {

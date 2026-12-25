@@ -298,20 +298,26 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         for (int attempt = 1; ; attempt++)
         {
             try { return await CommitOnceAsync(lease, settings, measurement, measuredAt, location, token); }
-            catch (Exception ex) when (attempt < maxAttempts && IsDeadlock(ex))
+            catch (Exception ex) when (attempt < maxAttempts && IsRetryableConflict(ex))
             {
-                // SQL Server has rolled back the victim transaction. Retry from a fresh context
-                // and revalidate the lease, device, and settings before writing the same result.
+                // The failed transaction has been disposed. Revalidate the lease, device and
+                // settings in a fresh context before writing the same measurement.
                 await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(10, 51) * attempt), token);
             }
         }
     }
 
-    private static bool IsDeadlock(Exception ex)
+    private static bool IsRetryableConflict(Exception ex)
     {
         // EF Core can wrap a transient SqlException in InvalidOperationException or DbUpdateException.
         for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
+        {
             if (cause is SqlException { Number: 1205 }) return true;
+            // Backfill can insert the missing bucket between the live read and SaveChanges.
+            if (cause is SqlException { Number: 2601 } collision &&
+                collision.Message.Contains("IX_PingRollups_DeviceId_WindowStart_Target_Location", StringComparison.Ordinal))
+                return true;
+        }
         return false;
     }
 
@@ -345,7 +351,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         PingSample sample = new(lease.DeviceId, lease.Target, measurement.Address, location, lease.Generation,
             measuredAt, receivedAt, measurement.Outcome, measurement.LatencyMilliseconds) { AdapterId = state.AdapterId };
         db.PingSamples.Add(sample);
-        await PingRollupWriter.AddAsync(db, sample, token);
+        await PingRollupWriter.AddAsync(db, sample, backfill: false, token);
         if (previous != state.State)
         {
             db.PingStateEvents.Add(new PingStateEvent { DeviceId = lease.DeviceId, Target = lease.Target, Generation = lease.Generation,
