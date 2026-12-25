@@ -9,9 +9,15 @@ if (args is ["public-ping"])
     return;
 }
 
+if (args is ["ping-recovery"])
+{
+    await Probes.RecoveryAsync();
+    return;
+}
+
 bool paced = args is [_, _, "paced"];
 if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced]");
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced]");
 
 int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
 if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))

@@ -43,6 +43,16 @@ Read the results in three steps.
 2. Check timeliness. `lateFeedRounds` counts Agent and application rounds separately (up to two per window). `pendingAtDeadline` counts targets due strictly before the window boundary without a receipt timestamp by that boundary, including unclaimed work. The timestamp precedes commit. `oldestPendingMs` measures the oldest of these targets. `inFlightOverrunMs` includes the final sampler and the time to finish active work. Polling stops without draining unclaimed targets.
 3. Compare `received` and `ideal`, `unmeasuredTargets`, and the number of targets below one measurement per window across the entire run (`missedIdealCadence`). Watch queue age and feed overruns over consecutive windows at a fixed load. Repeated growth indicates a capacity problem. A small cadence shortfall can also arise from the receipt-based schedule. Repeat longer before recommending a deployment size.
 
+## Ping takeover and retention
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- ping-recovery
+```
+
+Allow four minutes for this isolated scenario. Two successful waves establish 500 reachable targets. One worker claims 64 leases and stops making progress. The remaining workers measure the other targets with real timeout delays. The probe checks for premature claims before expiry, waits on the SQL clock, then reclaims the exact abandoned set under new generations. A fixed cutoff excludes work that falls due again during the wait. The replacement commits timeout results directly. All late successes from the original owner must be rejected.
+
+Force two further waves of timed-out measurements and two successful waves, with two, three, two and one polling workers respectively. The last wave runs alongside the retention job, with 2,500 expired, already aggregated samples. The probe checks their removal and verifies the live samples, rollup totals and state transitions per device. Wave spacing is compressed except for actual timeout and lease waits. This exercises the SQL protocol without process termination, real ICMP, alert dispatch or a machine failure.
+
 ## Public Ping reads
 
 Run a separate read-only workload on 1,536 seeded devices in one public group.

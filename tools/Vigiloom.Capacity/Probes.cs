@@ -61,7 +61,7 @@ internal sealed partial class Probes(string connection, int count, int maximum) 
         if (probes.Sum(p => p.Calls) != count) throw new InvalidOperationException("Unexpected probe count.");
     }
 
-    private PingRunner Runner(Probe probe, int index)
+    private PingRunner Runner(IPingProbe probe, int index)
     {
         PooledDbContextFactory<NetworkDbContext> factory = CreateFactory(pools[index].ConnectionString);
         return new(new PingSettings(factory, TimeProvider.System, this),
