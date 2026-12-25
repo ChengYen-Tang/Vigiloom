@@ -13,7 +13,7 @@ using Vigiloom.Network.Persistence;
 
 namespace Vigiloom.Capacity;
 
-internal sealed partial class Probes(string connection, int count, int maximum) : IDevicePingSource, IOperationAuditWriter<OperationAudit>, IDisposable
+internal sealed partial class Probes(string connection, int count, int maximum, ResourceProbe? resources = null) : IDevicePingSource, IOperationAuditWriter<OperationAudit>, IDisposable
 {
     private readonly WorkloadPool[] pools = Enumerable.Range(0, maximum).Select(i => new WorkloadPool(connection, $"network{i}")).ToArray();
     private readonly PooledDbContextFactory<NetworkDbContext> contexts = CreateFactory(connection);
@@ -31,7 +31,17 @@ internal sealed partial class Probes(string connection, int count, int maximum) 
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         await db.Database.MigrateAsync(token);
-        await new PingSettings(contexts, TimeProvider.System, this).EnsureAsync(token);
+        PingSettings settings = new(contexts, TimeProvider.System, this);
+        await settings.EnsureAsync(token);
+        if (resources is not null)
+        {
+            await resources.SeedAsync(count, token);
+            PingStore store = new(contexts, resources.CreateSource(), TimeProvider.System);
+            if (await store.ReconcileAsync(await settings.GetAsync(token), token) is null ||
+                await db.PingTargets.CountAsync(token) != count)
+                throw new InvalidOperationException("The HTTP catalog was incomplete.");
+            return;
+        }
         for (int i = 0; i < count; ++i)
         {
             db.PingTargets.Add(new PingTargetState { DeviceId = Guid.CreateVersion7(), Target = $"host-{i}.invalid",
@@ -64,8 +74,9 @@ internal sealed partial class Probes(string connection, int count, int maximum) 
     private PingRunner Runner(IPingProbe probe, int index)
     {
         PooledDbContextFactory<NetworkDbContext> factory = CreateFactory(pools[index].ConnectionString);
+        IDevicePingSource source = resources is null ? this : resources.CreateSource();
         return new(new PingSettings(factory, TimeProvider.System, this),
-            new PingStore(factory, this, TimeProvider.System), probe, TimeProvider.System);
+            new PingStore(factory, source, TimeProvider.System), probe, TimeProvider.System);
     }
 
     public async Task VerifyAsync(int round, CancellationToken token)
@@ -82,7 +93,7 @@ internal sealed partial class Probes(string connection, int count, int maximum) 
             p50 = latency[count / 2], p95 = latency[count * 95 / 100], p99 = latency[count * 99 / 100] }));
     }
 
-    // No ICMP, HTTP, or product catalog traffic. Only SQL leasing, verification and sample storage are under test.
+    // No ICMP traffic. The optional Resources probe uses HTTP for catalog and eligibility checks.
     private sealed class Probe : IPingProbe
     {
         public int Calls;

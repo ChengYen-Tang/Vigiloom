@@ -8,7 +8,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Gateway/Vigiloom.Gateway.csproj" Aliases="GatewayHost" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Network/Vigiloom.Network.csproj" Aliases="global,NetworkHost" />
-    <ProjectReference Include="../../src/Hosts/Vigiloom.Resources/Vigiloom.Resources.csproj" />
+    <ProjectReference Include="../../src/Hosts/Vigiloom.Resources/Vigiloom.Resources.csproj" Aliases="global,ResourcesHost" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Observability/Vigiloom.Observability.csproj" />
     <ProjectReference Include="../../tests/Vigiloom.Testing.SqlServer/Vigiloom.Testing.SqlServer.csproj" />
   </ItemGroup>

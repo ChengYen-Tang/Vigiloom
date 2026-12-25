@@ -43,6 +43,16 @@ Read the results in three steps.
 2. Check timeliness. `lateFeedRounds` counts Agent and application rounds separately (up to two per window). `pendingAtDeadline` counts targets due strictly before the window boundary without a receipt timestamp by that boundary, including unclaimed work. The timestamp precedes commit. `oldestPendingMs` measures the oldest of these targets. `inFlightOverrunMs` includes the final sampler and the time to finish active work. Polling stops without draining unclaimed targets.
 3. Compare `received` and `ideal`, `unmeasuredTargets`, and the number of targets below one measurement per window across the entire run (`missedIdealCadence`). Watch queue age and feed overruns over consecutive windows at a fixed load. Repeated growth indicates a capacity problem. A small cadence shortfall can also arise from the receipt-based schedule. Repeat longer before recommending a deployment size.
 
+### Network to Resources over HTTP
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 1,2,3,1 paced-http
+```
+
+This variant adds a fourth SQL schema, a separate Resources pool and one loopback Kestrel Resources host. It disables background services and uses ephemeral data protection keys. Seed one address per device, reconcile the entire catalog before timing, then let each active Network worker fetch the catalog on entry and check its revision approximately every 30 seconds. A worker finishes its current scan before leaving. The clients remain allocated during inactive windows.
+
+Each worker uses the production HTTP client to verify leases before the simulated probe and recheck each device during commit. The tool counts device IDs in outbound verification payloads and requires two checks per stored sample per device, with no extra IDs. The single and batch timings run from the client handler to the response headers. They exclude reading and decoding the response body and applying the catalog. HTTP calls have a 15-second timeout. This workload still uses local Agent and application ingestion, simulated ICMP and no transition sinks. It does not test Gateway or deployment discovery.
+
 ## Ping takeover and retention
 
 ```powershell

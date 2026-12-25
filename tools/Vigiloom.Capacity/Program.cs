@@ -21,9 +21,10 @@ if (args is ["transport", string rabbit, string garnet])
     return;
 }
 
-bool paced = args is [_, _, "paced"];
+bool http = args is [_, _, "paced-http"];
+bool paced = http || args is [_, _, "paced"];
 if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced]");
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http]");
 
 int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
 if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
@@ -39,7 +40,7 @@ if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
 
 using CancellationTokenSource stop = new(TimeSpan.FromMinutes(15));
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, Environment.ProcessorCount, Environment.Version }));
+Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, http, Environment.ProcessorCount, Environment.Version }));
 try
 {
     await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -48,7 +49,8 @@ try
         using WorkloadPool applicationPool = new(database.ConnectionString, "applications");
         Hosts hosts = new(hostPool.ConnectionString, agents);
         Applications apps = new(applicationPool.ConnectionString, services);
-        using Probes probes = new(database.ConnectionString, devices, workers.Max());
+        await using ResourceProbe? resources = http ? new(database.ConnectionString) : null;
+        using Probes probes = new(database.ConnectionString, devices, workers.Max(), resources);
         await hosts.InitializeAsync(token);
         await apps.InitializeAsync(token);
         await probes.InitializeAsync(token);
