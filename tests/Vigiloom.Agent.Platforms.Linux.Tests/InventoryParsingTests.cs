@@ -10,6 +10,32 @@ namespace Vigiloom.Agent.Platforms.Linux.Tests;
 public sealed class InventoryParsingTests(TestContext context)
 {
     [TestMethod]
+    public void SystemdRowsPreserveDescriptionAndFallbackStartupMode()
+    {
+        InventoryReadResult<ServiceObservation> result = ServiceReader.Parse(
+            (InventoryReadStatus.Complete, "  a.service\tenabled  disabled\nb.service    static\n"),
+            (InventoryReadStatus.Complete, "Id=a.service\nActiveState=active\nDescription=測試=a\n\nId=c.service\nActiveState=failed\nUnitFileState=masked\n"),
+            context.CancellationToken);
+        Assert.AreEqual(InventoryReadStatus.Complete, result.Status);
+        Assert.AreSequenceEqual(new ServiceObservation[]
+        {
+            new("a.service", "測試=a", "active", "enabled"),
+            new("b.service", "b.service", "not-loaded", "static"),
+            new("c.service", "c.service", "failed", "masked")
+        }, result.Items.OrderBy(item => item.Key, StringComparer.Ordinal));
+    }
+
+    [TestMethod]
+    public void InvalidSystemdRowsKeepValidUnitsAndMarkSnapshotPartial()
+    {
+        InventoryReadResult<ServiceObservation> result = ServiceReader.Parse(
+            (InventoryReadStatus.Complete, "broken\nvalid.service enabled\n"),
+            (InventoryReadStatus.Complete, "Id=invalid.service\ninvalid\n"), context.CancellationToken);
+        Assert.AreEqual(InventoryReadStatus.Partial, result.Status);
+        Assert.AreEqual("valid.service", result.Items.Single().Key);
+    }
+
+    [TestMethod]
     public void DpkgDistinguishesInstalledPackagesFromUninstalledAndMalformedRows()
     {
         (PackageCommand.LineStatus status, InstalledSoftware? package) =
