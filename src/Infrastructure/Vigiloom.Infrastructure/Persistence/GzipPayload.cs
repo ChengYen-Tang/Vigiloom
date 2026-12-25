@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 
 namespace Vigiloom.Infrastructure.Persistence;
@@ -20,14 +21,19 @@ public static class GzipPayload
         using MemoryStream input = new(payload, writable: false);
         using GZipStream gzip = new(input, CompressionMode.Decompress);
         using MemoryStream output = new();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = gzip.Read(buffer)) != 0)
+        const int chunkSize = 8192;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
+        try
         {
-            if (output.Length + count > maximumBytes)
-                throw new InvalidDataException("Stored payload exceeds its maximum size.");
-            output.Write(buffer, 0, count);
+            int count;
+            while ((count = gzip.Read(buffer, 0, chunkSize)) != 0)
+            {
+                if (output.Length + count > maximumBytes)
+                    throw new InvalidDataException("Stored payload exceeds its maximum size.");
+                output.Write(buffer, 0, count);
+            }
+            return output.ToArray();
         }
-        return output.ToArray();
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 }
