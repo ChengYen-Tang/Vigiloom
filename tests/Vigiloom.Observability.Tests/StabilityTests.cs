@@ -145,7 +145,7 @@ public sealed class StabilityTests(TestContext context)
                 point.ExplicitBounds.Add(2);
                 point.BucketCounts.Add([count, 0]);
                 MetricIngestion.MetricGroup group = new(3, metric, [new(point, point.TimeUnixNano, start)]);
-                await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, null, resource, scope, group, now, new(), token);
+                await new StabilityMetricWriter(db).RecordAsync(service.Id, service.Id, null, resource, scope, group, now, new(), token);
                 await db.SaveChangesAsync(token);
             }
             StabilityMetric measured = await db.StabilityMetrics.AsNoTracking().SingleAsync(token);
@@ -754,7 +754,7 @@ public sealed class StabilityTests(TestContext context)
             ScopeMetrics scope = Assert.ContainsSingle(resource.ScopeMetrics);
             Assert.IsTrue(MetricIngestion.TryPrepare(resource, scope, Assert.ContainsSingle(scope.Metrics), out MetricIngestion.MetricGroup? data));
             Assert.IsNotNull(data);
-            await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, instance, resource, scope, data, cutover.AddMinutes(1), new(), token);
+            await new StabilityMetricWriter(db).RecordAsync(service.Id, service.Id, instance, resource, scope, data, cutover.AddMinutes(1), new(), token);
             await db.SaveChangesAsync(token);
 
             ResourceMetrics delayed = ResourceFor("node", cutover.AddMinutes(-1), 5);
@@ -763,7 +763,7 @@ public sealed class StabilityTests(TestContext context)
             Assert.IsTrue(MetricIngestion.TryPrepare(delayed, delayedScope, Assert.ContainsSingle(delayedScope.Metrics),
                 out MetricIngestion.MetricGroup? delayedData));
             Assert.IsNotNull(delayedData);
-            await StabilityMetricWriter.RecordAsync(db, service.Id, service.Id, instance, delayed, delayedScope, delayedData,
+            await new StabilityMetricWriter(db).RecordAsync(service.Id, service.Id, instance, delayed, delayedScope, delayedData,
                 cutover.AddMinutes(2), new(), token);
             await db.SaveChangesAsync(token);
             Assert.AreEqual(cutover, await db.StabilityServiceStates.AsNoTracking().Select(x => x.FirstHttpMinute).SingleAsync(token));
@@ -873,6 +873,38 @@ public sealed class StabilityTests(TestContext context)
                     (traceId is null || log.TraceId == Convert.ToHexStringLower(traceId))).ToArray()
                 : [], [], false, false));
     }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task ExportReusesPendingCursorsAndMinutesAcrossGroupsWithoutMixingInstances() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-3));
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid first = await AddInstanceAsync(db, service.Id, "first", token);
+            Guid second = await AddInstanceAsync(db, service.Id, "second", token);
+            StabilityMetricWriter writer = new(db);
+            foreach ((Guid instance, DateTimeOffset at, int count) in new[]
+                { (first, minute, 2), (first, minute, 3), (second, minute, 4), (first, minute.AddMinutes(1), 1) })
+            {
+                ResourceMetrics resource = ResourceFor("node", at, count);
+                ScopeMetrics scope = resource.ScopeMetrics.Single();
+                Assert.IsTrue(MetricIngestion.TryPrepare(resource, scope, scope.Metrics.Single(), out MetricIngestion.MetricGroup? group));
+                Assert.IsNotNull(group);
+                await writer.RecordAsync(service.Id, service.Id, instance, resource, scope, group, minute.AddMinutes(3), new(), token);
+            }
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(2, await db.StabilityMetricCursors.CountAsync(token));
+            StabilityMetric[] rows = await db.StabilityMetrics.AsNoTracking().ToArrayAsync(token);
+            Assert.HasCount(3, rows);
+            Assert.AreEqual(3L, rows.Single(x => x.InstanceId == first && x.Start == minute).Requests);
+            Assert.AreEqual(4L, rows.Single(x => x.InstanceId == second).Requests);
+            Assert.AreEqual(1L, rows.Single(x => x.Start == minute.AddMinutes(1)).Requests);
+        }, context.CancellationToken);
 
     [TestMethod]
     [TestCategory("Integration")]
