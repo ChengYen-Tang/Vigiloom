@@ -10,7 +10,7 @@ internal static class HostMetricRollupCore
 {
     internal const int BatchSize = 250;
 
-    internal static async Task<int> RunBatchAsync(DbContext db, CancellationToken token)
+    internal static async Task<int?> RunBatchAsync(DbContext db, CancellationToken token)
     {
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
@@ -21,12 +21,13 @@ internal static class HostMetricRollupCore
             SET NOCOUNT ON;
             DECLARE @lock int;
             EXEC @lock = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
-                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-            IF @lock < 0
+                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 1000;
+            IF @lock = -1
             BEGIN
-                SELECT 0;
+                SELECT CAST(NULL AS int);
                 RETURN;
             END;
+            IF @lock < 0 THROW 51000, 'Host metric maintenance lock could not be acquired.', 1;
 
             DECLARE @points TABLE (
                 AgentId uniqueidentifier NOT NULL, Kind int NOT NULL, [Source] varbinary(256) NOT NULL,
@@ -84,7 +85,9 @@ internal static class HostMetricRollupCore
             END;
             SELECT @processed;
             """;
-        int processed = Convert.ToInt32(await command.ExecuteScalarAsync(token));
+        object? result = await command.ExecuteScalarAsync(token);
+        if (result is DBNull) return null;
+        if (result is not int processed) throw new InvalidOperationException("SQL rollup did not report its batch count.");
         await transaction.CommitAsync(token);
         return processed;
     }

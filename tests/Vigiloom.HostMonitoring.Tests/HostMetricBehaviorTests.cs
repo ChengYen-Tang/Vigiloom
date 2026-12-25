@@ -410,33 +410,36 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task RetentionRetriesAfterRollupLockTimeout() =>
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task MetricMaintenanceRetriesAfterSharedLockTimeout(bool retain) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
             PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
             await using HostMonitoringDbContext observer = await factory.CreateDbContextAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            Guid expired = Guid.CreateVersion7();
+            Guid message = Guid.CreateVersion7();
             observer.HostMetrics.Add(new HostMetric(Guid.CreateVersion7(), Guid.CreateVersion7(), 0,
-                new(expired, now.AddHours(-25), AgentMetricKind.CpuTotalPercent, "cpu", null, 10), now));
+                new(message, retain ? now.AddHours(-25) : now, AgentMetricKind.CpuTotalPercent, "cpu", null, 10), now));
             await observer.SaveChangesAsync(token);
 
-            await using HostMonitoringDbContext rollup = await factory.CreateDbContextAsync(token);
-            await using IDbContextTransaction transaction = await rollup.Database.BeginTransactionAsync(token);
-            await rollup.Database.ExecuteSqlRawAsync("""
+            await using HostMonitoringDbContext holder = await factory.CreateDbContextAsync(token);
+            await using IDbContextTransaction transaction = await holder.Database.BeginTransactionAsync(token);
+            await holder.Database.ExecuteSqlRawAsync("""
                 DECLARE @result int;
                 EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
                     @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-                IF @result < 0 THROW 51000, 'The rollup lock fixture could not start.', 1;
+                IF @result < 0 THROW 51000, 'The maintenance lock fixture could not start.', 1;
                 """, token);
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            Task retention = new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance).RetainAsync(deadline.Token);
+            HostMetricMaintenance maintenance = new(factory, NullLogger<HostMetricMaintenance>.Instance);
+            Task job = retain ? maintenance.RetainAsync(deadline.Token) : maintenance.RollupAsync(deadline.Token);
             try
             {
                 bool waiting = false;
-                while (!retention.IsCompleted && !waiting)
+                while (!job.IsCompleted && !waiting)
                 {
                     waiting = await observer.Database.SqlQueryRaw<int>("""
                         SELECT COUNT(*) AS [Value] FROM sys.dm_tran_locks
@@ -444,17 +447,22 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                         """).SingleAsync(deadline.Token) != 0;
                     if (!waiting) await Task.Delay(15, deadline.Token);
                 }
-                Assert.IsTrue(waiting, "Retention should wait while rollup holds the maintenance lock.");
+                Assert.IsTrue(waiting, "The job should wait while another transaction holds the maintenance lock.");
                 // Keep the lock beyond the first one-second SQL lock wait.
                 await Task.Delay(TimeSpan.FromMilliseconds(1250), deadline.Token);
-                Assert.IsFalse(retention.IsCompleted, "A lock timeout should leave the retention run active.");
+                Assert.IsFalse(job.IsCompleted, "A lock timeout should leave the maintenance run active.");
             }
             finally
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                await retention;
+                await job;
             }
-            Assert.IsFalse(await observer.HostMetrics.AnyAsync(metric => metric.MessageId == expired, token));
+            if (retain) Assert.IsFalse(await observer.HostMetrics.AnyAsync(metric => metric.MessageId == message, token));
+            else
+            {
+                Assert.IsTrue(await observer.HostMetrics.AnyAsync(metric => metric.MessageId == message && metric.Aggregated, token));
+                Assert.AreEqual(1L, await observer.HostMetricRollups.SumAsync(bucket => bucket.Count, token));
+            }
         }, context.CancellationToken);
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

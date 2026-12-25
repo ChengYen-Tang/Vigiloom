@@ -213,6 +213,16 @@ dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 retention
 
 Use profiles 1–4. Each fresh database starts with eight live CPU points and one receipt per Agent through the application. After rolling up the live data, the fixture bulk loads ten already aggregated batches of eight expired points per Agent into one UTC five-minute interval. It adds the corresponding rollups and issues a checkpoint in the temporary database. Only the live batch has a receipt. This isolates the scheduled cleanup cost from ingestion, competing rollups and network delays.
 
-A first pass with pending samples fails the single invocation capacity check. The probe calls the same job again immediately if needed to measure recovery, up to five passes total. The last reconciliation checks fresh receipts, samples and rollup counts after all passes. Production jobs have a 45-second loop budget, can finish an in-progress batch beyond that deadline and normally run five minutes apart.
+A first pass with pending samples fails the single invocation capacity check. The probe calls the same job again immediately if needed to measure recovery, up to five passes total. The last reconciliation checks fresh receipts, samples and rollup counts after all passes. Both production jobs now run every minute with a 45-second loop budget. A batch already started may finish past that deadline. The five-minute profile models accumulated work.
+
+Use `2 retention-minute` to seed one minute of expiry and one already aggregated live burst. Use `2 maintenance-minute` to overlap expiration with aggregation of two live bursts. Change the profile number to test other sizes. Both one-minute modes still expire one rollup per Agent, representing a bucket boundary. The combined timer and log counters include both jobs. A single pending live sample fails reconciliation. The probe invokes application code directly and excludes scheduling overhead.
 
 Space checkpoints include used and reserved pages of both metric tables with all their indexes. Pages can remain allocated after rows are deleted. They do not measure operating system free space. Log size covers the entire temporary database. Compare start, finish and sampled peak occupation (roughly 500 ms plus query time between samples) with bytes written during each job. Short peaks may be missed. Log file allocation includes growth during setup.
+
+## Hangfire scheduling cost
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- schedule-cost
+```
+
+Use an isolated fixture with one lightweight Hangfire worker. The probe manually triggers the real recurring retention job against empty metric tables. It checks for succeeded jobs with expiration timestamps at 288 and 1,440 executions, the respective daily counts at five-minute and one-minute cadence. Compare the difference in used and reserved pages of the Hangfire schema and database log bytes written since baseline. The compressed timeline omits natural expiry, periodic scheduler scans and any competing jobs. These are costs for a day's worth of successful work before expiry, not a measurement of permanent daily growth.

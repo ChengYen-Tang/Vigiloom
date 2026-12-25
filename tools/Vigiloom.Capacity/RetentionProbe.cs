@@ -12,24 +12,33 @@ namespace Vigiloom.Capacity;
 
 internal static class RetentionProbe
 {
-    public static async Task RunAsync(string database, Hosts hosts, CancellationToken token)
+    public static async Task RunAsync(string database, Hosts hosts, string mode, CancellationToken token)
     {
         await hosts.InitializeAsync(token);
-        await hosts.RunAsync(0, token);
-        await hosts.VerifyAsync(0, token);
+        bool simultaneous = mode == "maintenance-minute";
+        int liveWaves = simultaneous ? 2 : 1;
+        for (int wave = 0; wave < liveWaves; wave++)
+        {
+            await hosts.RunAsync(wave, token);
+            await hosts.VerifyAsync(wave, token);
+        }
         await using HostMonitoringDbContext db = await hosts.Contexts.CreateDbContextAsync(token);
         Guid[] agents = await db.InboxStates.Select(state => state.Id).ToArrayAsync(token);
         HostMetricMaintenance jobs = new(hosts.Contexts, NullLogger<HostMetricMaintenance>.Instance);
-        await jobs.RollupAsync(token);
-        if (await db.HostMetrics.AnyAsync(point => !point.Aggregated, token))
-            throw new InvalidOperationException("Incomplete live rollup before retention.");
+        if (!simultaneous)
+        {
+            await jobs.RollupAsync(token);
+            if (await db.HostMetrics.AnyAsync(point => !point.Aggregated, token))
+                throw new InvalidOperationException("Incomplete live rollup before retention.");
+        }
         DateTimeOffset old = new(DateTime.UtcNow.Date.AddDays(-2), TimeSpan.Zero);
         await using SqlConnection connection = new(database);
         await connection.OpenAsync(token);
         await ReportSpaceAsync(connection, "live", token);
-        await SeedAsync(connection, agents, old, token);
+        int waves = mode == "retention" ? 10 : 2;
+        await SeedAsync(connection, agents, old, waves, token);
         await ReportSpaceAsync(connection, "seeded", token);
-        int remaining = agents.Length * 80;
+        int remaining = agents.Length * waves * 8;
         if (await db.HostMetrics.CountAsync(point => point.OccurredAt < old.AddMinutes(5), token) != remaining ||
             await db.HostMetricRollups.CountAsync(bucket => bucket.WindowStart == old, token) != agents.Length)
             throw new InvalidOperationException("Unexpected expired fixture size.");
@@ -43,7 +52,9 @@ internal static class RetentionProbe
             long peak = initial;
             int samples = 1;
             Stopwatch timer = Stopwatch.StartNew();
-            Task cleanup = jobs.RetainAsync(token);
+            Task cleanup = simultaneous && pass == 1
+                ? Task.WhenAll(jobs.RetainAsync(token), jobs.RollupAsync(token))
+                : jobs.RetainAsync(token);
             try
             {
                 while (!cleanup.IsCompleted && await Task.WhenAny(cleanup, Task.Delay(500, token)) != cleanup)
@@ -64,10 +75,10 @@ internal static class RetentionProbe
             remaining = pending;
         }
 
-        await hosts.VerifyAsync(0, token);
-        if (remaining != 0 || await db.HostMetrics.AnyAsync(point => point.OccurredAt < old.AddMinutes(5), token) ||
+        await hosts.VerifyAsync(liveWaves - 1, token);
+        if (remaining != 0 || await db.HostMetrics.AnyAsync(point => !point.Aggregated || point.OccurredAt < old.AddMinutes(5), token) ||
             await db.HostMetricRollups.AnyAsync(bucket => bucket.WindowStart == old, token) ||
-            await db.HostMetricRollups.SumAsync(bucket => bucket.Count, token) != agents.Length * 8)
+            await db.HostMetricRollups.SumAsync(bucket => bucket.Count, token) != agents.Length * liveWaves * 8)
             throw new InvalidOperationException("Retention did not reconcile.");
         await ReportSpaceAsync(connection, "drained", token);
     }
@@ -88,8 +99,8 @@ internal static class RetentionProbe
             reservedKiB = reader.GetInt64(1), logSizeBytes = reader.GetInt64(2), recovery = reader.GetString(3) }));
     }
 
-    // Generate ten reports per Agent in one expired five-minute bucket. No ingestion or policy changes.
-    private static async Task SeedAsync(SqlConnection connection, Guid[] agents, DateTimeOffset start, CancellationToken token)
+    // Generate two reports per minute per Agent in one expired five-minute bucket. No ingestion or policy changes.
+    private static async Task SeedAsync(SqlConnection connection, Guid[] agents, DateTimeOffset start, int waves, CancellationToken token)
     {
         using DataTable points = new();
         points.Columns.Add("AgentId", typeof(Guid));
@@ -104,7 +115,7 @@ internal static class RetentionProbe
         points.Columns.Add("Aggregated", typeof(bool));
         using SqlBulkCopy copy = new(connection) { DestinationTableName = "agent.HostMetrics" };
         foreach (DataColumn field in points.Columns) copy.ColumnMappings.Add(field.ColumnName, field.ColumnName);
-        for (int wave = 0; wave < 10; wave++)
+        for (int wave = 0; wave < waves; wave++)
         {
             for (int index = 0; index < agents.Length; index++)
             {
