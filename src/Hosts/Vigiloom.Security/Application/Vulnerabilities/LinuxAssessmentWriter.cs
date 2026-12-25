@@ -30,7 +30,7 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
             string.IsNullOrWhiteSpace(assessment.Ecosystem) || assessment.Ecosystem.Length > 256)
             throw new ArgumentException("A complete assessment is required.", nameof(assessment));
         byte[] digest = LinuxAssessmentDigest.Compute(assessment);
-        string matcherVersion = assessment.IsDebian ? DebianMatcherVersion : MatcherVersion;
+        string matcherVersion = assessment.Matcher;
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (!await LinuxAssessmentFence.LockCurrentAsync(db, owners, owner, assessment, clock, maximumAge, token)) return LinuxWriteResult.Changed;

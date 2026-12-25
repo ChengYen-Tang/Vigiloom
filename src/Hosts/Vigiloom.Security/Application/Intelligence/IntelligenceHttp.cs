@@ -9,6 +9,7 @@ public static class IntelligenceHttp
     public const string KevClientName = "cisa-kev";
     public const string AdvisoryClientName = "github-advisories";
     public const string RepositoryClientName = "intelligence-repositories";
+    public const string FedoraClientName = "fedora-updateinfo";
     public const string DebianClientName = "debian-security";
     public const string UbuntuClientName = "ubuntu-osv";
     public const string MsrcClientName = "msrc-cvrf";

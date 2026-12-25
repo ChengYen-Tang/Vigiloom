@@ -30,7 +30,7 @@ internal static class LinuxAssessmentFence
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, owner.DeviceId, token)) return false;
         Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
-        if (source is null || source.Key != (assessment.IsDebian ? DebianRevisionStage.SourceKey : UbuntuRevisionStage.SourceKey) || !source.Enabled || source.LastObservedRevisionId != revisionId ||
+        if (source is null || source.Key != (assessment.FedoraTarget?.Key ?? (assessment.IsDebian ? DebianRevisionStage.SourceKey : UbuntuRevisionStage.SourceKey)) || !source.Enabled || source.LastObservedRevisionId != revisionId ||
             !source.Version.AsSpan().SequenceEqual(assessment.SourceVersion) || source.LastSuccessfulCheckAt is not { } checkedAt ||
             checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds)) return false;
         bool available = await db.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
@@ -38,7 +38,8 @@ internal static class LinuxAssessmentFence
         if (!available) return false;
         Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (active is null || active.RevisionId != revisionId || !active.Version.AsSpan().SequenceEqual(assessment.ActivationVersion) ||
-            !(assessment.IsDebian ? await DebianRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token) :
+            !(assessment.FedoraTarget is not null ? await Fedora.FedoraRevision.EligibleAsync(db, sourceId, revisionId, token) :
+                assessment.IsDebian ? await DebianRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token) :
                 await UbuntuRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, now, token))) return false;
         System.Data.Common.DbConnection? connection = db.Database.GetDbConnection();
         System.Data.Common.DbTransaction? sqlTransaction = transaction.GetDbTransaction();
@@ -46,7 +47,7 @@ internal static class LinuxAssessmentFence
             !await InventoryAgentLock.TryAcquireAsync(connection, sqlTransaction, owner.AgentId, 5000, token)) return false;
         now = clock.GetUtcNow();
         if (checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds)) return false;
-        return await SnapshotCurrentAsync(InventorySource.HostSystem, hostId) && await SnapshotCurrentAsync(InventorySource.LinuxDpkg, packageId);
+        return await SnapshotCurrentAsync(InventorySource.HostSystem, hostId) && await SnapshotCurrentAsync(assessment.FedoraTarget is null ? InventorySource.LinuxDpkg : InventorySource.LinuxRpm, packageId);
 
         async Task<bool> SnapshotCurrentAsync(InventorySource kind, Guid expected) => await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on new { state.AgentId, state.Source, Generation = state.CurrentGeneration }

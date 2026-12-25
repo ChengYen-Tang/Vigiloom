@@ -14,6 +14,7 @@ using Vigiloom.Contracts.Vulnerabilities;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Security.Application.Inventory;
+using Vigiloom.Security.Application.Vulnerabilities.Fedora;
 using Vigiloom.Security.Application.Vulnerabilities;
 using Vigiloom.Security.Persistence;
 using Vigiloom.Security.Domain.Intelligence;
@@ -37,6 +38,94 @@ public sealed class LinuxInventorySqlTests(TestContext context)
         public Task WriteBatchAsync(IReadOnlyList<NotificationRequest> requests, DbConnection connection, DbTransaction transaction, CancellationToken token) =>
             throw new InvalidOperationException("Simulated notification failure");
     }
+    [TestMethod]
+    public Task Fedora_CentralCatalogWorksWithoutDnfAndTracksUpdates() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            MutableClock clock = new(now);
+            Factory factory = new(options);
+            OwnerResolver resolver = new(owner);
+            using FedoraHttp http = new();
+            FedoraReassessment job = new(factory, resolver, new OwnerFence(true), clock, NullLogger<FedoraReassessment>.Instance,
+                http, new IntelligencePublication(factory, new OperationAuditWriter(), clock));
+            VulnerabilityMonitoring monitoring = new(factory, new DeviceSource(owner), resolver, clock,
+                new KevCatalog(factory, clock), NullLogger<VulnerabilityMonitoring>.Instance);
+            await PublishAsync(db, owner, now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
+                new("host", "host", "6.1", "X64", OperatingSystem: "Linux", ProcessArchitecture: "X64",
+                    Runtime: ".NET 11", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "fedora", DistributionVersion: "42"), 1);
+            await Send("0:2.84.3-1.fc42", 1);
+            await job.RunAsync(token);
+            CurrentVulnerabilityPage before = await Read("CVE-2025-7039");
+            Assert.AreEqual(VulnerabilityCoverageStatus.Current, before.Status);
+            Assert.AreEqual(new FedoraCoverage(true, 1, 0, 0, 1), before.Fedora);
+            Assert.AreEqual(3, before.PackageCount);
+            Assert.AreEqual(1, before.UnknownPackageCount);
+            Assert.AreEqual("other.x86_64", before.CoverageGaps!.Single().PackageKey);
+            Assert.IsFalse(before.GapsHaveMore);
+            CurrentVulnerability row = before.Items.Single();
+            Assert.AreEqual(0, row.State);
+            Assert.AreEqual("FEDORA-2025-16acfe9927", row.AdvisoryId);
+            Assert.AreEqual("CVE-2025-7039", row.Fedora!.ReferencedCves.Single());
+            Assert.AreEqual("0:2.84.4-1.fc42", row.FixedVersion);
+            Assert.IsEmpty((await Read("CVE-2025-0000")).Items);
+            await job.RunAsync(token);
+            Assert.AreEqual(1, await db.VulnerabilityRuns.CountAsync(token));
+            await Send("0:2.84.4-1.fc42", 2);
+            Assert.AreEqual(VulnerabilityCoverageStatus.Stale, (await Read(null)).Status);
+            await job.RunAsync(token);
+            CurrentVulnerabilityPage updated = await Read(null);
+            Assert.AreEqual(new FedoraCoverage(true, 0, 1, 0, 1), updated.Fedora);
+            CurrentVulnerability after = updated.Items.Single();
+            Assert.AreEqual(row.Id, after.Id);
+            Assert.AreEqual(1, after.State);
+            Assert.AreEqual(2, await db.VulnerabilityEvaluations.CountAsync(token));
+            Assert.AreEqual(1, http.Downloads);
+            VulnerabilityHistoryPage? history = await monitoring.GetHistoryAsync(owner.DeviceId, row.Id, now.AddDays(-1), now.AddMinutes(1), null, token);
+            Assert.IsNotNull(history);
+            Assert.HasCount(2, history.Items);
+            Assert.AreSequenceEqual(new[] { 0, 1 }, history.Items.Select(x => x.State).Order());
+            await db.IntelligenceSources.Where(x => x.Key == "fedora-42-x86_64").ExecuteUpdateAsync(s => s.SetProperty(x => x.Enabled, false), token);
+            Assert.AreEqual(VulnerabilityCoverageStatus.Missing, (await Read(null)).Status);
+
+            Task Send(string version, long generation) => PublishAsync(db, owner, now, token, InventorySource.LinuxRpm,
+                InventoryChunkCodec.SchemaVersion, new($"glib2:x86_64:{version}", "glib2", version, "x86_64", "Fedora Project"), generation,
+                new("acl:x86_64:0:2.3.2-3.fc42", "acl", "0:2.3.2-3.fc42", "x86_64", "Fedora Project"),
+                new("other:x86_64:0:2-1.fc42", "other", "0:2-1.fc42", "x86_64", "Third party"));
+            async Task<CurrentVulnerabilityPage> Read(string? search) =>
+                await monitoring.GetCurrentAsync(owner.DeviceId, 1, search, null, token) ?? throw new AssertFailedException();
+        }, context.CancellationToken);
+
+    private sealed class FedoraHttp : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Downloads { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host == "dl.fedoraproject.org")
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+            Assert.AreEqual("archives.fedoraproject.org", request.RequestUri.Host);
+            using MemoryStream bytes = new();
+            using (SharpCompress.Compressors.ZStandard.CompressionStream stream = new(bytes, 3, 0, true))
+                stream.Write(Encoding.UTF8.GetBytes(FedoraTests.Xml));
+            byte[] data = bytes.ToArray();
+            string hash = Convert.ToHexStringLower(SHA256.HashData(data));
+            string metadata = $"""
+                <repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="updateinfo">
+                <checksum type="sha256">{hash}</checksum><location href="repodata/{hash}-updateinfo.xml.zst"/></data></repomd>
+                """;
+            bool manifest = request.RequestUri.AbsolutePath.EndsWith("repomd.xml", StringComparison.Ordinal);
+            if (!manifest) Downloads++;
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(manifest ? Encoding.UTF8.GetBytes(metadata) : data) });
+        }
+    }
+
     [TestMethod]
     public Task Rpm_HidesMissingAndStaleEvidenceAndPagesPendingVendorUpdates() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -89,12 +178,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
         }, context.CancellationToken);
 
     private static async Task PublishAsync(SecurityAnalysisDbContext db, InventoryOwner owner, DateTimeOffset now, CancellationToken token,
-        InventorySource kind, int schema, InventoryEntry item, long generation)
+        InventorySource kind, int schema, InventoryEntry item, long generation, params InventoryEntry[] additional)
     {
-        InventoryEntry[] items = [item];
+        InventoryEntry[] items = [item, .. additional];
         (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items);
         InventoryChunk chunk = new(schema, Guid.CreateVersion7(), now, Guid.CreateVersion7(), generation, kind, now,
-            InventoryOutcome.Complete, 0, 1, 1, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
+            InventoryOutcome.Complete, 0, 1, items.Length, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         InventoryStaging.Result? staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
         Assert.AreEqual(InventoryStaging.Disposition.Ready, staged.Disposition);

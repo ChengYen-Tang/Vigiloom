@@ -117,7 +117,7 @@ public sealed class IntelligenceStatus(IDbContextFactory<SecurityAnalysisDbConte
             row.ActiveVersion is null ? "" : Convert.ToBase64String(row.ActiveVersion), row.Source.ProtectedCredential is not null,
             Describe(row.Source.Key) is { } description && localNames.TryGetValue(row.Source.Id, out string? localName) ? description with { Name = localName } : Describe(row.Source.Key),
             row.ActiveUnavailable || unavailableBaselines.Contains(row.Source.Id) || row.Source.Key == "github-reviewed" && advisoryUnavailable || row.Source.Key == SigmaRefresh.SourceKey && sigmaUnavailable || row.Source.Key == "signature-base" && iocUnavailable || row.Source.Key == DebianRevisionStage.SourceKey && debianUnavailable || row.Source.Key == UbuntuRevisionStage.SourceKey && ubuntuUnavailable || row.Source.Key == MsrcSnapshotStage.SourceKey && msrcUnavailable || row.Source.Key == EpssSnapshotStage.SourceKey && epssUnavailable,
-            row.Source.Key is UbuntuRevisionStage.SourceKey or DebianRevisionStage.SourceKey && row.ActiveId != null && row.Source.LastObservedRevisionId != row.ActiveId,
+            (row.Source.Key is UbuntuRevisionStage.SourceKey or DebianRevisionStage.SourceKey || row.Source.Key.StartsWith("fedora-", StringComparison.Ordinal)) && row.ActiveId != null && row.Source.LastObservedRevisionId != row.ActiveId,
             row.Source.IocDetectionEnabled)).ToArray();
         return new(items, page, rows.Length > PageSize && page < 1000);
     }
@@ -132,6 +132,10 @@ public sealed class IntelligenceStatus(IDbContextFactory<SecurityAnalysisDbConte
             "https://api.github.com/advisories",
             "GitHub-reviewed package advisories; excludes unreviewed and malware advisories and does not establish asset applicability.",
             AdvisoryRevisionBuilder.LicenseEvidence, "Open-source package ecosystems reported by each advisory; asset applicability is not determined here."),
+        string fedora when fedora.StartsWith("fedora-", StringComparison.Ordinal) => new(fedora, "distribution-advisories",
+            "https://dl.fedoraproject.org/pub/fedora/linux/updates/",
+            "Stable security updates by RPM version. Archived releases lack continuing coverage.",
+            Vulnerabilities.Fedora.FedoraRevision.License, "Fedora release and architecture in the source name."),
         "debian-security" => new("Debian Security Tracker", "distribution-advisories",
             "https://security-tracker.debian.org/tracker/data/json",
             "Debian source package vulnerability status by release; inventory matching relies on stated origin assumptions.",

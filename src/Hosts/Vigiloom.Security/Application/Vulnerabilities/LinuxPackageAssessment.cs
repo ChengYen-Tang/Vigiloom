@@ -8,4 +8,8 @@ internal sealed record LinuxPackageFinding(string PackageKey, string? AdvisoryId
 internal sealed record LinuxPackageAssessment(LinuxEvaluationStatus Status, LinuxInventoryStatus? InventoryStatus = null,
     Guid? RevisionId = null, Guid? HostSnapshotId = null, Guid? PackageSnapshotId = null,
     IReadOnlyList<LinuxPackageFinding>? Findings = null, Guid? SourceId = null, string? Ecosystem = null,
-    byte[]? SourceVersion = null, byte[]? ActivationVersion = null, Guid? RunId = null, bool IsDebian = false);
+    byte[]? SourceVersion = null, byte[]? ActivationVersion = null, Guid? RunId = null, bool IsDebian = false, Fedora.FedoraTarget? FedoraTarget = null)
+{
+    internal string Matcher => FedoraTarget is not null ? Fedora.FedoraRevision.Matcher :
+        IsDebian ? LinuxAssessmentWriter.DebianMatcherVersion : LinuxAssessmentWriter.MatcherVersion;
+}

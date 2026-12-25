@@ -19,7 +19,7 @@
             <tbody>
                 @foreach (VulnerabilityHistoryEntry row in history.Items)
                 {
-                    <tr><td data-label="UTC">@ConsoleText.Time(row.EvaluatedAt)</td><td data-label="@T("狀態", "状态", "Status")">@Status(row.State)</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? row.SourceVersion ?? "—")</td>
+                    <tr><td data-label="UTC">@ConsoleText.Time(row.EvaluatedAt)</td><td data-label="@T("狀態", "状态", "Status")">@Status(row.State, row.RequiresManualReview)</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? row.SourceVersion ?? "—")</td>
                         <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td><td data-label="@T("來源", "来源", "Source")">@row.Ecosystem · @row.MatcherVersion</td></tr>
                 }
             </tbody>
@@ -45,11 +45,13 @@
     private DateTimeOffset end;
     private VulnerabilityHistoryPage? history;
     private bool failed;
-    internal static string Status(int state) => state switch
+    internal static string Status(int state, bool requiresManualReview = false) => state switch
     {
         0 => T("待修補", "待修复", "Affected"),
         1 => T("已修補", "已修复", "Fixed"),
         2 => T("未受影響", "未受影响", "Not affected"),
+        3 when requiresManualReview => T("需要人工確認", "需要人工确认", "Manual review required"),
+        3 => T("無法判定", "无法判定", "Inconclusive"),
         4 => T("不支援", "不支持", "Unsupported"),
         5 => T("尚未評估", "尚未评估", "Not evaluated"),
         _ => T("未知", "未知", "Unknown")

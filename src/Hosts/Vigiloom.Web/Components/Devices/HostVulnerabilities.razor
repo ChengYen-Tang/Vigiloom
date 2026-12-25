@@ -16,7 +16,7 @@
     else
     {
     <section class="card">
-        <div class="heading"><h2>@(page?.Rpm is null ? T("漏洞紀錄", "漏洞记录", "Findings") : T("待套用的安全更新", "待应用的安全更新", "Pending security updates"))</h2>
+        <div class="heading"><h2>@(page?.Fedora is not null ? T("Fedora 安全公告", "Fedora 安全公告", "Fedora security advisories") : page?.Rpm is null ? T("漏洞紀錄", "漏洞记录", "Findings") : T("待套用的安全更新", "待应用的安全更新", "Pending security updates"))</h2>
             <form class="actions" method="get">
                 <InventoryFields />
                 @if (Timeline is string timeline) { <input type="hidden" name="timeline" value="@timeline" /> }
@@ -52,6 +52,31 @@
                     </AuthorizeView>
                 }
             }
+            @if (view.Fedora is { } fedora)
+            {
+                <div class="actions">
+                    <strong>@T("套件修補", "软件包修复", "Package fixes")</strong>
+                    <span class="status-mark @(fedora.Pending > 0 ? "bad" : "neutral")">@T("待修補", "待修复", "Pending") @fedora.Pending</span>
+                    <span class="status-mark good">@T("已修補", "已修复", "Fixed") @fedora.Fixed</span>
+                    @if (fedora.Uncertain > 0) { <span>@T("無法判定", "无法判定", "Inconclusive") @fedora.Uncertain</span> }
+                    <span class="muted">@view.SourceProvider</span>
+                </div>
+                @if (fedora.Archived)
+                {
+                    <p class="warn">@T("此版本已封存，僅能比對歷史公告。", "此版本已归档，仅能比对历史公告。", "This release is archived. Only historical advisories are available.")</p>
+                }
+                <div class="actions muted">
+                    <span>@T($"盤點 {view.PackageCount} 個套件", $"盘点 {view.PackageCount} 个软件包", $"{view.PackageCount} packages inventoried")</span>
+                    @if (fedora.NoKnownAdvisoryCount > 0)
+                    {
+                        <span>@T("無已知安全公告", "无已知安全公告", "No known security advisory") @fedora.NoKnownAdvisoryCount</span>
+                    }
+                    @if (view.UnknownPackageCount > 0)
+                    {
+                        <span>@T("無法判定", "无法判定", "Inconclusive") @view.UnknownPackageCount</span>
+                    }
+                </div>
+            }
             @if (view.Rpm is { } rpm)
             {
                 <p class="muted">@rpm.Distribution · @T("本機 DNF 安全更新快取", "本机 DNF 安全更新缓存", "Local DNF security update cache") @rpm.ObservedAt?.ToString("yyyy-MM-dd HH:mm 'UTC'")</p>
@@ -83,21 +108,28 @@
             bool windows = view.Windows is not null;
             string installedLabel = windows ? WindowsPatchDisplay.Installed : Installed;
             string fixedLabel = windows ? WindowsPatchDisplay.Replaced : Fixed;
-            <div class="table record-table"><table>
-                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@installedLabel</th><th>@fixedLabel</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+            <div class="table record-table @(view.Fedora is null ? null : "fedora-findings")"><table>
+                <thead><tr><th>@AdvisoryLabel(view)</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@installedLabel</th><th>@fixedLabel</th>@if (view.Fedora is null) { <th>UTC</th> }<th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
                 {
-                    <tr @key="row.Id"><td data-label="@T("漏洞", "漏洞", "Advisory")">@row.AdvisoryId</td>
+                    <tr @key="row.Id"><td data-label="@AdvisoryLabel(view)">@row.AdvisoryId
+                        @if (row.Fedora is { ReferencedCves.Count: > 0 } info)
+                        {
+                            <div class="muted">@info.ReferencedCves[0]@(info.ReferencedCves.Count > 1 ? $" +{info.ReferencedCves.Count - 1}" : "")</div>
+                        }
+                    </td>
                         <td data-label="@Severity">@SeverityLabel(row)</td>
-                        <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State)</span></td>
+                        <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State, row.RequiresManualReview)</span></td>
                         <td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? "—")</td>
-                        <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td><td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
+                        <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td>
+                        @if (view.Fedora is null) { <td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td> }
+                        <td>
                         <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
                                       Subtitle="@($"{device?.Name} · {ConsoleText.Time(row.LastEvaluatedAt)} UTC")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
                             <ChildContent>
                             <div class="cards">
                                 <StatCard Title="@Severity" Value="@SeverityLabel(row)" />
-                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State)" Tone="@RemediationTone(row)" />
+                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State, row.RequiresManualReview)" Tone="@RemediationTone(row)" />
                             </div>
                             <dl class="detail-fields">
                                 <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
@@ -133,7 +165,17 @@
                                     <div><dt>@Installed</dt><dd>@row.BinaryVersion</dd></div>
                                     <div><dt>@Fixed</dt><dd>@(row.FixedVersion ?? "—")</dd></div>
                                 }
-                                <div><dt>EPSS</dt><dd>@(row.EpssProbability?.ToString("P2") ?? "—")</dd></div>
+                                @if (row.Fedora is { } update)
+                                {
+                                    <div><dt>@T("公告提及的 CVE", "公告提及的 CVE", "CVEs mentioned in the advisory")</dt>
+                                        <dd>@(update.ReferencedCves.Count > 0 ? string.Join(", ", update.ReferencedCves) : "—")</dd></div>
+                                    <div><dt>@T("判定依據", "判定依据", "Assessment basis")</dt>
+                                        <dd>@T("依 RPM 套件版本判定公告修補狀態，未逐一驗證 CVE。", "按 RPM 软件包版本判断公告修复状态，未逐一验证 CVE。", "Status reflects the RPM version. Individual CVEs have not been verified.")</dd></div>
+                                }
+                                else
+                                {
+                                    <div><dt>EPSS</dt><dd>@(row.EpssProbability?.ToString("P2") ?? "—")</dd></div>
+                                }
                                 <div><dt>@T("來源", "来源", "Source")</dt><dd>@(view.SourceProvider ?? (windows ? "Microsoft Security Update Guide" : "—"))</dd></div>
                             </dl>
                             </ChildContent>
@@ -143,9 +185,9 @@
                 }</tbody>
             </table></div>
             }
-            @if (view.Rpm is null && view.Items.Count == 0 && Notice(view) is null)
+            @if (view.Rpm is null && view.Items.Count == 0 && (view.Fedora is not null || Notice(view) is null))
             {
-                <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
+                <p class="muted">@(view.Fedora is null && view.Page == 1 && string.IsNullOrWhiteSpace(Search)
                     ? T("已完成評估，未發現漏洞", "已完成评估，未发现漏洞", "Assessment complete. No vulnerabilities found.")
                     : T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings"))</p>
             }
@@ -195,8 +237,15 @@
     private static string Installed => T("目前版本", "当前版本", "Installed");
     private static string Fixed => T("修補版本", "修复版本", "Fixed");
     private static string Severity => T("嚴重度", "严重程度", "Severity");
-    private static string SeverityLabel(CurrentVulnerability row) => row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—";
-    private static string RemediationTone(CurrentVulnerability row) => row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral";
+    private static string AdvisoryLabel(CurrentVulnerabilityPage view) => view.Fedora is null ? T("漏洞", "漏洞", "Advisory") : Advisory;
+    private static string SeverityLabel(CurrentVulnerability row) => row.Fedora is { } advisory ? (advisory.Severity == "None" ? "—" : advisory.Severity) : row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—";
+    private static string RemediationTone(CurrentVulnerability row) => row.State switch
+    {
+        0 => "bad",
+        1 or 2 => "good",
+        _ when row.RequiresManualReview => "warn",
+        _ => "neutral"
+    };
     private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
     internal static string? Notice(CurrentVulnerabilityPage view) => view switch
     {
@@ -220,6 +269,7 @@
             T("部分 Microsoft 公告無法確認適用產品", "部分 Microsoft 公告无法确认适用产品", "Some Microsoft advisories lack a clear product mapping"),
         { WindowsCatalogComplete: false } =>
             T("Microsoft 更新目錄比對未完成", "Microsoft 更新目录比对未完成", "Microsoft Update Catalog checks are incomplete"),
+        { Fedora: not null } => null,
         { UnknownPackageCount: > 0 } or
             { Windows: not null, WindowsProductDiscoveryComplete: null } or { Windows: not null, WindowsCatalogComplete: null } or
             { Windows.IntelligenceStatus: not "Ready" } => T("評估範圍不完整", "评估范围不完整", "Assessment coverage is incomplete"),

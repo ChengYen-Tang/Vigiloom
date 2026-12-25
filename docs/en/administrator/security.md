@@ -10,9 +10,26 @@
 
 ![Three Windows-VM vulnerability findings marked Fixed](../images/vulnerability-list.jpg)
 
-All three visible findings are marked **Fixed**. The warning indicates incomplete Microsoft product mappings and update catalog checks. Other findings may still show **Unknown**.
+All three visible findings are marked **Fixed**. The warning indicates incomplete Microsoft product mappings and update catalog checks.
+
+- **Manual review required** means Microsoft identifies the product as affected and requires additional action, but the platform cannot confirm remediation. Open the details and check the settings and updates specified in the advisory.
+- **Inconclusive** means the evidence is insufficient, for example when product applicability is unclear or a restart is pending. Open the details to see why.
+- **Fixed** indicates evidence of an installed or superseding update. The details still show any additional action required by the vendor.
 
 ## Linux
+
+### Fedora security advisories
+
+The platform retrieves official advisories by Fedora release and architecture. Hosts only need to report RPM inventory. Search by package, advisory ID, or a CVE mentioned in the advisory. Open **Details** to compare installed and fixed versions and review the remediation history.
+
+- Each row represents one advisory for one package and architecture. Several packages can share an advisory. CVE references help you find an advisory but do not establish individual CVE applicability.
+- **No known security advisory** means the current catalog has no match for the package name and architecture. These packages count toward inventory only. This does not guarantee safety.
+- **Inconclusive** means reliable evidence is missing, for example because of multiple installed versions, a vendor mismatch, or conflicting fix versions.
+- An archived release only has historical coverage. Installing every listed fix cannot rule out later vulnerabilities.
+
+### Local DNF cache
+
+While central assessment is unavailable, the platform can still display pending updates reported by the Agent.
 
 ![Pending security updates on Linux with a warning that recent advisories may be missing from the local DNF cache](../images/security-updates.jpg)
 
