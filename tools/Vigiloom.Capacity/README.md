@@ -191,3 +191,16 @@ dotnet run -c Release --project tools/Vigiloom.Capacity -- speed-recovery
 Use LocalDB or an isolated server that exposes the test sessions in `sys.dm_exec_requests`. The command creates three Network applications with separate SQL pools and disabled hosted services. It calls their production settings and queue services directly. It holds the settings lock, waits for a blocked SQL request and cancels the writer. It then submits 16 administrator edits using the same version. Require one matching setting and exactly one matching audit event in the outbox.
 
 The schedule is forced due once per round with 1, 2, 3 and 1 participating queues. Require one accepted request and one lease in each round. In the third round advance only that lease's expiry into the past in the temporary database. A different participant recovers the interrupted run and is the sole worker for the fourth round. Require the stale owner to fail both continuation and completion while the new job is running. Verify three successful synthetic measurements and one interruption. The probe does not invoke Hangfire or a public speed provider, wait for a real timeout, or deliver the audit to the broker.
+
+## Concurrent Host history and retention
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 serial maintenance 16
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 overlap maintenance 16
+```
+
+Run both orders on fresh databases. Profiles 1–4 select 100, 1,000, 5,000 or 10,000 Agents. The last argument bounds simultaneous writers. Each of three bursts uses the same heartbeat, eight CPU points and identical retry as the insert probe. The fixture ages wave one by 25 hours, adds wave two, then runs the production rollup job. Wave three includes eight concurrent history readers covering every device once. Only retention timing varies. In `serial` it starts after the writers and readers finish. In `overlap` it starts alongside them. Check the pending writer flags and pages completed during cleanup before interpreting the result. They measure application overlap, not individual lock lifetimes.
+
+The jobs run directly with their production batch and time limits. The probe checks heartbeat sequences, durable receipts, device ownership, retained sample counts, aggregate counts and sums. The final rollup must drain the remaining wave. A failure to drain within one invocation is a failed capacity check even if a later scheduled invocation might catch up.
+
+Compare the registration index separately from the other inbox indexes. The first checkpoint follows session creation, before the first batch creates inbox rows. Used and reserved KiB come from partition statistics. Leaf counters count SQL index operations across partitions, including the fixture's timestamp edits. They can reset if the SQL engine evicts metadata. Compare physical log bytes per phase separately from occupied space. The mixed phase excludes initial registration and includes retention. The fixture uses a single CPU series per Agent and does not reproduce a full day of resident metrics.

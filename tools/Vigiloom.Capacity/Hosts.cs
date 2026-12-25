@@ -17,6 +17,8 @@ internal sealed class Hosts(string connection, int count, AgentTraffic? traffic,
         .Select(_ => new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1)).ToArray();
     private readonly Guid epoch = Guid.CreateVersion7();
 
+    internal IDbContextFactory<HostMonitoringDbContext> Contexts => contexts;
+
     public async Task InitializeAsync(CancellationToken token)
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);

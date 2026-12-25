@@ -52,6 +52,8 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         inbox.Property(x => x.Id).ValueGeneratedNever();
         inbox.Property(x => x.RowId).UseIdentityColumn();
         inbox.HasIndex(x => x.RowId).IsUnique().IsClustered();
+        // Serve device history from immutable registration fields without scanning the replay state updated on every batch.
+        inbox.HasIndex(x => new { x.DeviceId, x.DeviceGeneration }).IncludeProperties(x => x.Id);
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentReplayPolicy> replay = modelBuilder.Entity<AgentReplayPolicy>();
         replay.ToTable("ReplayPolicies", table =>
         {

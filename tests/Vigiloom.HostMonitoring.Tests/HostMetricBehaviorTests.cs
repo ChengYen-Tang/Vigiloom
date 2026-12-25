@@ -19,6 +19,54 @@ namespace Vigiloom.HostMonitoring.Tests;
 public sealed class HostMetricBehaviorTests(TestContext context)
 {
     [TestMethod]
+    public Task MetricHistoryReadsRegistrationsWhileBatchStateIsLockedAfterUpgrade() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            await using HostMonitoringDbContext writer = await factory.CreateDbContextAsync(token);
+            IMigrator migrator = writer.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261222142100_CompressLogIdentities", token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid device = Guid.CreateVersion7();
+            Guid first = Guid.CreateVersion7();
+            Guid current = Guid.CreateVersion7();
+            for (int i = 0; i < 256; i++)
+                writer.InboxStates.Add(new HostInboxState { Id = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 });
+            AddSample(first, device, 1);
+            AddSample(current, device, 2);
+            AddSample(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            await writer.SaveChangesAsync(token);
+            await migrator.MigrateAsync(null, token);
+            string[] columns = await writer.Database.SqlQueryRaw<string>("""
+                SELECT CONCAT(ic.key_ordinal, '/', ic.is_included_column, '/', COL_NAME(ic.object_id, ic.column_id)) AS [Value]
+                FROM sys.index_columns ic JOIN sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+                WHERE i.object_id = OBJECT_ID('agent.HostInboxStates') AND i.name = 'IX_HostInboxStates_DeviceId_DeviceGeneration'
+                ORDER BY ic.index_column_id
+                """).ToArrayAsync(token);
+            Assert.AreSequenceEqual(new[] { "1/0/DeviceId", "2/0/DeviceGeneration", "0/1/Id" }, columns);
+
+            await using IDbContextTransaction transaction = await writer.Database.BeginTransactionAsync(token);
+            Assert.AreEqual(1, await writer.Database.ExecuteSqlAsync(
+                $"UPDATE agent.HostInboxStates WITH (ROWLOCK) SET LastBatchReceivedAt = {now} WHERE Id = {current}", token));
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            HostMetricPage? page = await new HostMetricReader(factory, new FixedClock(now)).GetAsync(
+                device, now.AddMinutes(-1), now, null, AgentMetricKind.CpuTotalPercent, timeout.Token);
+            Assert.IsNotNull(page);
+            Assert.HasCount(2, page.Items);
+            Assert.Contains(first, page.Items.Select(item => item.AgentId));
+            Assert.Contains(current, page.Items.Select(item => item.AgentId));
+            await transaction.RollbackAsync(token);
+
+            void AddSample(Guid agent, Guid owner, long generation)
+            {
+                writer.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = owner, DeviceGeneration = generation });
+                writer.HostMetrics.Add(new HostMetric(agent, Guid.CreateVersion7(), 0,
+                    new(Guid.CreateVersion7(), now.AddSeconds(-1), AgentMetricKind.CpuTotalPercent, "cpu", null, 42), now));
+            }
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task MetricSettingsInheritAndOverridePlatformValues() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
