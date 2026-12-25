@@ -144,9 +144,31 @@ public sealed class PingSqlTests
         DevicePingStatus disabled = await ReadAsync();
         Assert.AreEqual(new PingPolicy(75, 4, 5, 1), disabled.Policy);
         Assert.AreEqual(Reachability.Unknown, disabled.Targets.Single().State);
+        DevicePingStatus noTargets = await store.GetStatusAsync(id, [], Convert.ToBase64String(version), token);
+        Assert.IsEmpty(noTargets.Targets);
+        Assert.AreEqual(disabled.Policy, noTargets.Policy);
         IReadOnlyDictionary<Guid, DevicePingStatus> batch = await store.GetStatusesAsync([new(id, version, [address])], token);
         Assert.AreEqual(disabled.Policy, batch[id].Policy);
         Assert.AreEqual(disabled.Targets.Single(), batch[id].Targets.Single());
+    });
+
+    [TestMethod]
+    public Task StatusQueriesSupportIndependentModelsInOneProcess() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        await using NetworkDbContext setup = network.CreateDbContext();
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(setup.Database.GetConnectionString(), sql => sql.UseCompatibilityLevel(150))
+            .EnableServiceProviderCaching(false).Options;
+        Factory<NetworkDbContext> isolated = new(() => new NetworkDbContext(options));
+        TestDevicePingSource source = new(resources);
+        TestClock clock = new();
+        PingStore first = new(network, source, clock);
+        PingStore second = new(isolated, source, clock);
+        Guid id = Guid.CreateVersion7();
+        DevicePingStatus single = await first.GetStatusAsync(id, ["a"], "AQ==", token);
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await second.GetStatusesAsync([new(id, [1], ["a"])], token);
+        Assert.AreEqual(single.Policy, batch[id].Policy);
+        Assert.AreEqual(single.Targets.Single(), batch[id].Targets.Single());
     });
 
     [TestMethod]

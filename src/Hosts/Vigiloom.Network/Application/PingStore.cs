@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
 using System.Data;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Devices;
@@ -375,8 +377,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     public async Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string deviceVersion, CancellationToken token)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        IQueryable<PingTargetState> query = db.PingTargets.Where(x => x.DeviceId == id && x.Enabled && targets.Contains(x.Target));
-        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, query, token);
+        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, [id], targets.ToArray(), token);
         return MapStatus(id, targets, deviceVersion, rows, policy, clock.GetUtcNow());
     }
 
@@ -387,8 +388,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         Guid[] ids = devicesToRead.Select(x => x.Id).ToArray();
         string[] targets = devicesToRead.SelectMany(x => x.Targets).Distinct(StringComparer.Ordinal).ToArray();
-        IQueryable<PingTargetState> query = db.PingTargets.Where(x => ids.Contains(x.DeviceId) && x.Enabled && targets.Contains(x.Target));
-        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, query, token);
+        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, ids, targets, token);
         ILookup<Guid, StatusTarget> lookup = rows.ToLookup(x => x.DeviceId);
         DateTimeOffset now = clock.GetUtcNow();
         return devicesToRead.ToDictionary(x => x.Id, x => MapStatus(x.Id, x.Targets, Convert.ToBase64String(x.Version), lookup[x.Id], policy, now));
@@ -397,17 +397,22 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     private sealed record StatusTarget(Guid DeviceId, string Target, byte[] DeviceVersion, string? ResolvedAddress,
         string Location, Reachability State, PingOutcome? Outcome, double? LatencyMilliseconds, DateTimeOffset? MeasuredAt);
 
-    private static async Task<(StatusTarget[], PingPolicy)> ReadStatusAsync(NetworkDbContext db, IQueryable<PingTargetState> targets, CancellationToken token)
-    {
-        // The central setting is unique. Keep it for empty target lists, and keep targets before settings initialization.
-        IQueryable<StatusRow> query =
+    // Each compiled query is bound to exactly one EF model. Do not keep retired models alive.
+    private static readonly ConditionalWeakTable<IModel, Func<NetworkDbContext, Guid[], string[], IAsyncEnumerable<StatusRow>>> TargetQueries = new();
+
+    // Keep settings when no targets match and targets before settings initialization.
+    private static Func<NetworkDbContext, Guid[], string[], IAsyncEnumerable<StatusRow>> CompileTargets(IModel _) =>
+        EF.CompileAsyncQuery((NetworkDbContext db, Guid[] ids, string[] names) =>
             from setting in db.PingSettings.Where(x => x.Name == "central").DefaultIfEmpty()
-            from target in targets.DefaultIfEmpty()
+            from target in db.PingTargets.Where(x => ids.Contains(x.DeviceId) && x.Enabled && names.Contains(x.Target)).DefaultIfEmpty()
             select new StatusRow(
                 target == null ? null : new StatusTarget(target.DeviceId, target.Target, target.DeviceVersion,
                     target.ResolvedAddress, target.Location, target.State, target.Outcome, target.LatencyMilliseconds, target.MeasuredAt),
-                setting == null ? null : new PingPolicy(setting.IntervalSeconds, setting.TimeoutSeconds, setting.FailureThreshold, setting.SuccessThreshold));
-        StatusRow[] rows = await query.ToArrayAsync(token);
+                setting == null ? null : new PingPolicy(setting.IntervalSeconds, setting.TimeoutSeconds, setting.FailureThreshold, setting.SuccessThreshold)));
+
+    private static async Task<(StatusTarget[], PingPolicy)> ReadStatusAsync(NetworkDbContext db, Guid[] ids, string[] names, CancellationToken token)
+    {
+        StatusRow[] rows = await TargetQueries.GetValue(db.Model, CompileTargets)(db, ids, names).ToArrayAsync(token);
         return (rows.Select(x => x.Target).OfType<StatusTarget>().ToArray(), rows[0].Policy ?? new PingPolicy(30, 2, 3, 2));
     }
 
