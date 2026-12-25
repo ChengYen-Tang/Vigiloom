@@ -129,8 +129,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                         .Select(x => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(x.Key))));
                     string? values = string.Join("\0", attributes.Select(x => Convert.ToBase64String(x.ToByteArray())));
                     Guid instance = row.InstanceId.Value;
-                    Metric? metricMetadata = metric.Clone();
-                    metricMetadata.Histogram.DataPoints.Clear();
+                    Metric metricMetadata = metric.CloneWithoutPoints();
                     if (resource.Resource is null || !MetricSeriesIdentity.TryCreate(sourceId, serviceId, instance, resource.Resource,
                         scope.Scope, resource.SchemaUrl, scope.SchemaUrl, metricMetadata, [], out MetricSeriesIdentity? identity) || identity is null)
                         return Unavailable("AmbiguousSource");

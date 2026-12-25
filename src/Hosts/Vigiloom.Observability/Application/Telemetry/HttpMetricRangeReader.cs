@@ -66,10 +66,8 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             string scopeKey = $"{scope.Name}\0{scope.Version}";
             if (scopeIdentity is not null && scopeIdentity != scopeKey) return Empty("AmbiguousSource");
             scopeIdentity = scopeKey;
-            Metric? metadata = metric.Clone();
-            metadata.Histogram.DataPoints.Clear();
             if (!MetricSeriesIdentity.TryCreate(source.MetricSeriesScope, serviceId, point.InstanceId, resource, scope,
-                    point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metadata, [], out MetricSeriesIdentity? profileIdentity) || profileIdentity is null)
+                    point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metric, [], out MetricSeriesIdentity? profileIdentity) || profileIdentity is null)
                 return Empty("AmbiguousSource");
             string dimensions = string.Join("\0", histogram.Attributes.OrderBy(x => x.Key, StringComparer.Ordinal)
                 .Where(x => x.Key is not ("error.type" or "http.response.status_code" or "http.route" or "aspnetcore.request.is_unhandled" or "network.protocol.version"))
@@ -146,8 +144,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
                         if (metric.Name != "http.server.request.duration") continue;
                         if (resource.Resource is null || metric.Histogram is null || (projection.QualityFlags & ~permitted) != 0)
                             return Empty("Incomplete");
-                        Metric metadata = metric.Clone();
-                        metadata.Histogram.DataPoints.Clear();
+                        Metric metadata = metric.CloneWithoutPoints();
                         MetricContext context = new()
                         { ServiceId = serviceId, ResourcePayload = resource.Resource.ToByteArray(),
                             ScopePayload = scope.Scope?.ToByteArray() ?? [], MetricPayload = metadata.ToByteArray(),

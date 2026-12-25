@@ -22,7 +22,7 @@ internal static class MetricWindowRevisions
             _ => false
         };
         if (!changes.TryGetValue(serviceId, out HashSet<DateTimeOffset>? windows)) changes.Add(serviceId, windows = []);
-        foreach (MetricIngestion.MetricValue? point in data.Points)
+        foreach (MetricIngestion.MetricValue point in data.Points)
         {
             if (!(delta ? MetricWindow.TryForDeltaEnd(point.Time, out MetricWindow window) : MetricWindow.TryForSample(point.Time, out window)))
                 return false;

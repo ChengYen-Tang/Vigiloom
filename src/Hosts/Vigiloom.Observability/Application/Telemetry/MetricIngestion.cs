@@ -61,18 +61,10 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         if (resource.Resource is null || metric.CalculateSize() > MaximumMetricBytes || resource.Resource.CalculateSize() > MaximumContextBytes ||
             (scope.Scope?.CalculateSize() ?? 0) > MaximumContextBytes || resource.SchemaUrl.Length > 2048 || scope.SchemaUrl.Length > 2048)
             return false;
-        int count = metric.DataCase switch
-        {
-            Metric.DataOneofCase.Gauge => metric.Gauge.DataPoints.Count,
-            Metric.DataOneofCase.Sum => metric.Sum.DataPoints.Count,
-            Metric.DataOneofCase.Histogram => metric.Histogram.DataPoints.Count,
-            Metric.DataOneofCase.ExponentialHistogram => metric.ExponentialHistogram.DataPoints.Count,
-            Metric.DataOneofCase.Summary => metric.Summary.DataPoints.Count,
-            _ => 0
-        };
-        if (count is 0 or > 10_000) return false;
-        data = Extract(metric);
-        if (data is null || data.Points.Count is 0 or > 10_000 || data.Metadata.CalculateSize() > MaximumContextBytes ||
+        int count = Count(metric);
+        if (count is <= 0 or > 10_000) return false;
+        data = Extract(metric, count);
+        if (data.Metadata.CalculateSize() > MaximumContextBytes ||
             data.Points.Any(p => p.Message.CalculateSize() > MaximumPointBytes || p.Time == 0 || !TryTime(p.Time, out _) || p.Start > p.Time))
         { data = null; return false; }
         return true;
@@ -108,7 +100,7 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
                 .ToListAsync(token);
             shared = candidates.FirstOrDefault(item => Matches(item, proposed)) ?? proposed;
         }
-        foreach (MetricValue? point in data.Points)
+        foreach (MetricValue point in data.Points)
         {
             TryTime(point.Time, out DateTimeOffset occurred);
             db.MetricPoints.Add(new MetricPoint { ServiceId = binding.Service.ServiceId, InstanceId = binding.InstanceId,
@@ -123,26 +115,51 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         left.MetricPayload.AsSpan().SequenceEqual(right.MetricPayload) &&
         left.ResourceSchemaUrl == right.ResourceSchemaUrl && left.ScopeSchemaUrl == right.ScopeSchemaUrl;
 
-    private static MetricGroup? Extract(Metric metric)
+    internal static int Count(Metric metric) => metric.DataCase switch
     {
-        Metric metadata = metric.Clone();
-        List<MetricValue> values;
+        Metric.DataOneofCase.Gauge => metric.Gauge.DataPoints.Count,
+        Metric.DataOneofCase.Sum => metric.Sum.DataPoints.Count,
+        Metric.DataOneofCase.Histogram => metric.Histogram.DataPoints.Count,
+        Metric.DataOneofCase.ExponentialHistogram => metric.ExponentialHistogram.DataPoints.Count,
+        Metric.DataOneofCase.Summary => metric.Summary.DataPoints.Count,
+        _ => -1
+    };
+
+    private static MetricGroup Extract(Metric metric, int count)
+    {
+        MetricValue[] values = new MetricValue[count];
+        int index = 0;
         byte kind;
         switch (metric.DataCase)
         {
             case Metric.DataOneofCase.Gauge:
-                kind = 1; values = metric.Gauge.DataPoints.Select(p => new MetricValue(p, p.TimeUnixNano, 0)).ToList(); metadata.Gauge.DataPoints.Clear(); break;
+                kind = 1;
+                foreach (NumberDataPoint point in metric.Gauge.DataPoints)
+                    values[index++] = new(point, point.TimeUnixNano, 0);
+                break;
             case Metric.DataOneofCase.Sum:
-                kind = 2; values = metric.Sum.DataPoints.Select(p => new MetricValue(p, p.TimeUnixNano, p.StartTimeUnixNano)).ToList(); metadata.Sum.DataPoints.Clear(); break;
+                kind = 2;
+                foreach (NumberDataPoint point in metric.Sum.DataPoints)
+                    values[index++] = new(point, point.TimeUnixNano, point.StartTimeUnixNano);
+                break;
             case Metric.DataOneofCase.Histogram:
-                kind = 3; values = metric.Histogram.DataPoints.Select(p => new MetricValue(p, p.TimeUnixNano, p.StartTimeUnixNano)).ToList(); metadata.Histogram.DataPoints.Clear(); break;
+                kind = 3;
+                foreach (HistogramDataPoint point in metric.Histogram.DataPoints)
+                    values[index++] = new(point, point.TimeUnixNano, point.StartTimeUnixNano);
+                break;
             case Metric.DataOneofCase.ExponentialHistogram:
-                kind = 4; values = metric.ExponentialHistogram.DataPoints.Select(p => new MetricValue(p, p.TimeUnixNano, p.StartTimeUnixNano)).ToList(); metadata.ExponentialHistogram.DataPoints.Clear(); break;
+                kind = 4;
+                foreach (ExponentialHistogramDataPoint point in metric.ExponentialHistogram.DataPoints)
+                    values[index++] = new(point, point.TimeUnixNano, point.StartTimeUnixNano);
+                break;
             case Metric.DataOneofCase.Summary:
-                kind = 5; values = metric.Summary.DataPoints.Select(p => new MetricValue(p, p.TimeUnixNano, p.StartTimeUnixNano)).ToList(); metadata.Summary.DataPoints.Clear(); break;
-            default: return null;
+                kind = 5;
+                foreach (SummaryDataPoint point in metric.Summary.DataPoints)
+                    values[index++] = new(point, point.TimeUnixNano, point.StartTimeUnixNano);
+                break;
+            default: throw new InvalidOperationException("Unknown metric kind.");
         }
-        return new(kind, metadata, values);
+        return new(kind, metric.CloneWithoutPoints(), values);
     }
 
     private static bool TryTime(ulong nanos, out DateTimeOffset value)
@@ -153,6 +170,6 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         return true;
     }
 
-    internal sealed record MetricValue(IMessage Message, ulong Time, ulong Start);
-    internal sealed record MetricGroup(byte Kind, Metric Metadata, List<MetricValue> Points);
+    internal readonly record struct MetricValue(IMessage Message, ulong Time, ulong Start);
+    internal sealed record MetricGroup(byte Kind, Metric Metadata, MetricValue[] Points);
 }
