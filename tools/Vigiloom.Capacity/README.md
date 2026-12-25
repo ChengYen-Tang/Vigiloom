@@ -67,6 +67,16 @@ Append a lane count (1–128, default 16) after `paced-gateway` to vary only the
 
 After the run the probe checks stored heartbeat sequences and requires one receipt and eight metrics per Agent per window. It then revokes one fixture credential directly in the test database, requires HTTP 401 for that Agent's next heartbeat and checks the SQL totals and sequences again. This verifies enforcement on the next request, excluding administrative revocation events. The application feed still starts at the stability writer. There are no open Agent hub connections, external probes or real host operations.
 
+## Host metric insert contention
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 3 default metrics 32
+```
+
+The profile sets the Agent count only. The last argument sets simultaneous report lanes (1–128). Use `default` for the migrated schema, `sequential` for OPTIMIZE_FOR_SEQUENTIAL_KEY, or `row` for ROW compression. Only the temporary database's HostMetrics clustered key is varied. All other indexes keep their migrated settings. Run variants in both orders in separate processes. Each invocation initializes Host Monitoring, opens sessions, then drives four consecutive bursts directly into its application code. Each Agent sends a heartbeat, eight metric points and an identical retry. Each burst must reconcile before the next starts. Treat the first as warmup.
+
+Compare warm Agent cycles per second and processing P95. The final per-index counters include warmup, reconciliation and any migration effects. Waits are cumulative across SQL sessions. Compare the sum of used KiB across the six indexes as well as the clustered index. This workload excludes Gateway, Ping and rollup maintenance. Do not apply the DDL to a deployment on the strength of a microbenchmark.
+
 ## Ping takeover and retention
 
 ```powershell

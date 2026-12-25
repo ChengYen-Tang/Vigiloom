@@ -22,15 +22,16 @@ if (args is ["transport", string rabbit, string garnet])
 }
 
 bool gateway = args is [_, _, "paced-gateway"] or [_, _, "paced-gateway", _];
-int lanes = gateway && args.Length == 4 ? int.Parse(args[3]) : 16;
+bool metrics = args is [_, "default" or "sequential" or "row", "metrics", _];
+int lanes = (metrics || gateway) && args.Length == 4 ? int.Parse(args[3]) : 16;
 if (lanes is < 1 or > 128) throw new ArgumentException("Specify 1–128 concurrent Agent lanes.");
 bool http = gateway || args is [_, _, "paced-http"];
 bool paced = http || args is [_, _, "paced"];
-if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]]");
+if ((!paced && !metrics && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile> <default|sequential|row> metrics <lanes> | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]]");
 
-int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
-if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
+int[] workers = metrics ? [] : args[1].Split(',').Select(int.Parse).ToArray();
+if (!metrics && (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3)))
     throw new ArgumentException("Specify 1–12 rounds with 1–3 workers each.");
 
 (int agents, int devices, int services) = profile switch
@@ -43,12 +44,19 @@ if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
 
 using CancellationTokenSource stop = new(TimeSpan.FromMinutes(15));
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, http, gateway, Environment.ProcessorCount, Environment.Version }));
+Console.WriteLine(metrics
+    ? JsonSerializer.Serialize(new { agents, lanes, variant = args[1], Environment.ProcessorCount, Environment.Version })
+    : JsonSerializer.Serialize(new { agents, devices, services, workers, paced, http, gateway, Environment.ProcessorCount, Environment.Version }));
 try
 {
     await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using WorkloadPool hostPool = new(database.ConnectionString, "hosts");
+        if (metrics)
+        {
+            await MetricProbe.RunAsync(database.ConnectionString, new Hosts(hostPool.ConnectionString, agents, null, lanes), args[1], token);
+            return;
+        }
         using WorkloadPool applicationPool = new(database.ConnectionString, "applications");
         Applications apps = new(applicationPool.ConnectionString, services);
         await using ResourceProbe? resources = http ? new(database.ConnectionString) : null;
