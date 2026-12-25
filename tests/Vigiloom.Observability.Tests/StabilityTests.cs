@@ -1009,6 +1009,38 @@ public sealed class StabilityTests(TestContext context)
 
     [TestMethod]
     [TestCategory("Integration")]
+    public async Task DiagnosticWritesIsolateServicesPreserveOriginalScoresAndDetectOverflow()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        await using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint);
+        DiagnosticBuffer buffer = new(redis, new() { BatchesPerMinute = 64 });
+        Guid service = Guid.CreateVersion7();
+        Guid other = Guid.CreateVersion7();
+        DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow);
+        CancellationToken token = context.CancellationToken;
+        List<(Guid ServiceId, DiagnosticBatch Batch)> export = [];
+        for (int i = 0; i < 64; i++)
+            export.Add((service, new(DiagnosticSignal.Log, Guid.CreateVersion7(), [(byte)i])));
+        export.Add((other, new(DiagnosticSignal.Metric, null, [100])));
+        export.Add((service, export[0].Batch));
+        await buffer.AppendExportAsync(export, minute, null, token);
+        await buffer.AppendExportAsync(export, minute.AddSeconds(1), null, token);
+        DiagnosticMinute result = await buffer.ReadMinuteAsync(service, minute, token);
+        Assert.IsFalse(result.Incomplete);
+        Assert.HasCount(64, result.Batches);
+        Assert.IsTrue(result.Batches.All(batch => batch.ReceivedAt == minute && batch.Signal == DiagnosticSignal.Log));
+        Assert.HasCount(64, result.Batches.Select(batch => batch.InstanceId).Distinct());
+        DiagnosticBatch separate = Assert.ContainsSingle((await buffer.ReadMinuteAsync(other, minute, token)).Batches);
+        Assert.AreEqual(DiagnosticSignal.Metric, separate.Signal);
+        Assert.AreEqual(minute.AddSeconds(1), await buffer.LastReceivedAsync(other, DiagnosticSignal.Metric, token));
+        export.Insert(64, (service, new(DiagnosticSignal.Log, Guid.CreateVersion7(), [64])));
+        await buffer.AppendExportAsync(export, minute.AddSeconds(2), null, token);
+        Assert.IsTrue((await buffer.ReadMinuteAsync(service, minute, token)).Incomplete);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
     public async Task OversizedDiagnosticSeparatesNeighborsAndKeepsMinuteIncomplete()
     {
         string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
