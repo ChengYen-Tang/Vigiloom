@@ -14,7 +14,7 @@ public sealed record JournalObservation(DateTimeOffset OccurredAt, string Conten
     string? Level = null, string? User = null, string? Process = null);
 public sealed record JournalReadResult(JournalReadStatus Status, JournalObservation? Observation = null, string? NextCursor = null);
 
-/// <summary>Reads one local journal entry, preserving text and binary fields without loss.</summary>
+/// <summary>Reads consecutive local journal entries, preserving text and binary fields without loss.</summary>
 [SupportedOSPlatform("linux")]
 public static partial class JournalSource
 {
@@ -58,7 +58,10 @@ public static partial class JournalSource
     }
 
     // The journal handle is opened, used and closed synchronously on the same thread.
-    public static unsafe JournalReadResult ReadNext(string? cursor, CancellationToken token)
+    public static JournalReadResult ReadNext(string? cursor, CancellationToken token)
+        => ReadFrom(cursor, token).First();
+
+    internal static IEnumerable<JournalReadResult> ReadFrom(string? cursor, CancellationToken token)
     {
         if (cursor is not null && (cursor.Length is 0 or > MaximumCursorCharacters || cursor.Contains('\0')))
             throw new ArgumentException("Invalid journal cursor.", nameof(cursor));
@@ -68,42 +71,53 @@ public static partial class JournalSource
         {
             Check(Native.SetDataThreshold(journal, MaximumFieldBytes + 1));
             Check(cursor is null ? Native.SeekHead(journal) : Native.SeekCursor(journal, cursor));
-            int moved = Check(Native.Next(journal));
-            if (cursor is not null)
+            if (cursor is not null && (Check(Native.Next(journal)) == 0 || Check(Native.TestCursor(journal, cursor)) == 0))
             {
-                if (moved == 0 || Check(Native.TestCursor(journal, cursor)) == 0)
-                    return new(JournalReadStatus.CursorMissing);
+                yield return new(JournalReadStatus.CursorMissing);
                 token.ThrowIfCancellationRequested();
-                moved = Check(Native.Next(journal));
+                Check(Native.SeekHead(journal));
             }
-            if (moved == 0) return new(JournalReadStatus.End);
-            string next = GetCursor(journal);
-            Check(Native.GetRealtimeUsec(journal, out ulong usec));
-            DateTimeOffset occurredAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)usec * 10));
-            List<JournalField> fields = new();
-            int total = 0;
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                int result = Native.EnumerateData(journal, out nint data, out nuint length);
-                // Linux E2BIG / ENOBUFS: the field or compressed entry cannot be read at this size.
-                if (result is -7 or -105) return new(JournalReadStatus.Oversized, NextCursor: next);
-                Check(result);
-                if (result == 0) break;
-                if (length > MaximumFieldBytes || fields.Count == MaximumFields || length > (nuint)(MaximumEntryBytes - total))
-                    return new(JournalReadStatus.Oversized, NextCursor: next);
-                int size = checked((int)length);
-                total += size;
-                ReadOnlySpan<byte> bytes = new((void*)data, size);
-                fields.Add(JournalFieldEncoding.Encode(bytes));
+                if (Check(Native.Next(journal)) == 0)
+                {
+                    yield return new(JournalReadStatus.End);
+                    yield break;
+                }
+                yield return ReadCurrent(journal, token);
             }
-            string content = JsonSerializer.Serialize(fields);
-            if (content.Length > AgentLogBatchCodec.MaximumContentCharacters)
-                return new(JournalReadStatus.Oversized, NextCursor: next);
-            JournalMetadata metadata = JournalMetadata.FromFields(fields);
-            return new(JournalReadStatus.Record, new(occurredAt, content, metadata.Provider, metadata.Level, metadata.User, metadata.Process), next);
         }
         finally { Native.Close(journal); }
+    }
+
+    private static unsafe JournalReadResult ReadCurrent(nint journal, CancellationToken token)
+    {
+        string next = GetCursor(journal);
+        Check(Native.GetRealtimeUsec(journal, out ulong usec));
+        DateTimeOffset occurredAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)usec * 10));
+        List<JournalField> fields = new();
+        int total = 0;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            int result = Native.EnumerateData(journal, out nint data, out nuint length);
+            // Linux E2BIG / ENOBUFS: the field or compressed entry cannot be read at this size.
+            if (result is -7 or -105) return new(JournalReadStatus.Oversized, NextCursor: next);
+            Check(result);
+            if (result == 0) break;
+            if (length > MaximumFieldBytes || fields.Count == MaximumFields || length > (nuint)(MaximumEntryBytes - total))
+                return new(JournalReadStatus.Oversized, NextCursor: next);
+            int size = checked((int)length);
+            total += size;
+            ReadOnlySpan<byte> bytes = new((void*)data, size);
+            fields.Add(JournalFieldEncoding.Encode(bytes));
+        }
+        string content = JsonSerializer.Serialize(fields);
+        if (content.Length > AgentLogBatchCodec.MaximumContentCharacters)
+            return new(JournalReadStatus.Oversized, NextCursor: next);
+        JournalMetadata metadata = JournalMetadata.FromFields(fields);
+        return new(JournalReadStatus.Record, new(occurredAt, content, metadata.Provider, metadata.Level, metadata.User, metadata.Process), next);
     }
 
     private static int Check(int result) => result < 0 ? throw new Win32Exception(-result) : result;

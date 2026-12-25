@@ -17,6 +17,12 @@ public interface ILogSourceReader
     ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token);
 }
 
+/// <summary>Read on one thread until the source ends or the collector declines further records.</summary>
+public interface INativeLogSourceReader : ILogSourceReader
+{
+    void ReadBatch(string? cursor, Func<LogReadResult, bool> accept, CancellationToken token);
+}
+
 public sealed record LogSource(Guid Id, Guid Generation, AgentLogSourceKind Kind, string Name, int ParserVersion);
 public enum LogCollectStatus { End, Queued, Full, ExceedsCapacity, CursorConflict, BatchConflict, OwnerChanged, SettingsChanged }
 public sealed record LogCollectBatchResult(LogCollectStatus Status, int Count, bool MayHaveMore);
@@ -43,16 +49,22 @@ public sealed class LogCollector(DurableBatchQueue queue, TimeProvider clock)
         // Reserve envelope and per-record overhead to stay below the transport limit.
         long estimatedBytes = 8192 + 6L * source.Name.Length;
         bool mayHaveMore = false;
-        while (items.Count < maximumItems)
+        bool settingsChanged = false;
+        if (!stillCurrent()) return new(LogCollectStatus.SettingsChanged, 0, false);
+        if (reader is INativeLogSourceReader native)
+            native.ReadBatch(position, Accept, token);
+        else
+            while (Accept(await reader.ReadAsync(position, token))) { }
+
+        bool Accept(LogReadResult result)
         {
-            if (!stillCurrent()) return new(LogCollectStatus.SettingsChanged, 0, false);
-            LogReadResult result = await reader.ReadAsync(position, token);
-            if (!stillCurrent()) return new(LogCollectStatus.SettingsChanged, 0, false);
+            token.ThrowIfCancellationRequested();
+            if (!stillCurrent()) { settingsChanged = true; return false; }
             if (result.Status == LogReadStatus.End)
             {
                 if (result.NextCursor is not null || result.Record is not null || result.Gap is not null)
                     throw new InvalidDataException("An end-of-source result cannot advance the cursor or contain data.");
-                break;
+                return false;
             }
             if (string.IsNullOrEmpty(result.NextCursor) || string.Equals(position, result.NextCursor, StringComparison.Ordinal) ||
                 (result.Status == LogReadStatus.Record && (result.Record is null || result.Record.Content is null || result.Gap is not null)) ||
@@ -61,12 +73,14 @@ public sealed class LogCollector(DurableBatchQueue queue, TimeProvider clock)
             LogObservation? observation = result.Record;
             long size = 512L + 6L * ((observation?.Content.Length ?? 0) + (observation?.Provider?.Length ?? 0) +
                 (observation?.Level?.Length ?? 0) + (observation?.User?.Length ?? 0) + (observation?.Process?.Length ?? 0));
-            if (items.Count != 0 && estimatedBytes + size > AgentBatchCodec.MaximumBytes) { mayHaveMore = true; break; }
+            if (items.Count != 0 && estimatedBytes + size > AgentBatchCodec.MaximumBytes) { mayHaveMore = true; return false; }
             estimatedBytes += size;
             items.Add(new AgentLogRecord(Guid.CreateVersion7(), observation is null ? now : observation.OccurredAt, observation?.Content ?? "",
                 observation?.Provider, observation?.EventId, observation?.Level, observation?.User, observation?.Process, result.Gap));
             position = result.NextCursor;
+            return items.Count < maximumItems;
         }
+        if (settingsChanged) return new(LogCollectStatus.SettingsChanged, 0, false);
         if (items.Count == 0) return new(LogCollectStatus.End, 0, false);
         mayHaveMore |= items.Count == maximumItems;
         AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, source.Id,

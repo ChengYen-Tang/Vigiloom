@@ -5,7 +5,7 @@ using Vigiloom.Contracts.Agent;
 namespace Vigiloom.Agent.Platforms.Linux.Logs;
 
 [SupportedOSPlatform("linux")]
-public sealed class JournalLogReader : ILogSourceReader
+public sealed class JournalLogReader : INativeLogSourceReader
 {
     public string InitialCursor(CancellationToken token)
     {
@@ -16,11 +16,24 @@ public sealed class JournalLogReader : ILogSourceReader
 
     public ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token)
     {
-        JournalReadResult result;
-        try { result = JournalSource.ReadNext(NativeLogCursor.Decode(cursor), token); }
+        LogReadResult? result = null;
+        ReadBatch(cursor, item => { result = item; return false; }, token);
+        return ValueTask.FromResult(result!);
+    }
+
+    public void ReadBatch(string? cursor, Func<LogReadResult, bool> accept, CancellationToken token)
+    {
+        try
+        {
+            foreach (JournalReadResult result in JournalSource.ReadFrom(NativeLogCursor.Decode(cursor), token))
+                if (!accept(ConvertResult(result))) break;
+        }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
         { throw new IOException("System journal support is unavailable.", exception); }
-        return ValueTask.FromResult(result.Status switch
+    }
+
+    private static LogReadResult ConvertResult(JournalReadResult result) =>
+        result.Status switch
         {
             JournalReadStatus.End => new LogReadResult(LogReadStatus.End),
             JournalReadStatus.CursorMissing => new LogReadResult(LogReadStatus.Gap, NativeLogCursor.Restart,
@@ -31,6 +44,5 @@ public sealed class JournalLogReader : ILogSourceReader
                 NativeLogCursor.Encode(result.NextCursor!), new(result.Observation.OccurredAt, result.Observation.Content,
                     result.Observation.Provider, null, result.Observation.Level, result.Observation.User, result.Observation.Process)),
             _ => throw new InvalidDataException("Invalid journal observation.")
-        });
-    }
+        };
 }
