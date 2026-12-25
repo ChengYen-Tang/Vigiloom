@@ -874,6 +874,47 @@ public sealed class StabilityTests(TestContext context)
                 : [], [], false, false));
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task SharedDescriptorKeepsSeriesDistinctAndDiagnosticsExcludeRejectedMetrics()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        return ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint!);
+            DiagnosticBuffer buffer = new(redis, new());
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-2));
+            MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            ResourceMetrics resource = ResourceFor("node", minute, 1);
+            ScopeMetrics scope = resource.ScopeMetrics.Single();
+            Histogram histogram = scope.Metrics.Single().Histogram;
+            HistogramDataPoint success = histogram.DataPoints.Single().Clone();
+            success.Attributes.Single().Value.IntValue = 200;
+            histogram.DataPoints.Add(success);
+            ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
+            byte[] expected = request.ToByteArray();
+            scope.Metrics.Add(new Metric { Name = "invalid", Gauge = new() { DataPoints = { new NumberDataPoint() } } });
+            byte[] original = request.ToByteArray();
+
+            MetricExport export = new(factory, new RecordingCandidateObserver(), buffer);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(false, request, token)).Status);
+            Assert.AreSequenceEqual(original, request.ToByteArray());
+            Assert.AreEqual(2, await db.StabilityMetricCursors.CountAsync(token));
+            StabilityMetric row = await db.StabilityMetrics.SingleAsync(token);
+            Assert.AreEqual(2L, row.Requests);
+            Assert.AreEqual(1L, row.Errors);
+            DateTimeOffset? received = await buffer.LastReceivedAsync(service.Id, DiagnosticSignal.Metric, token);
+            Assert.IsNotNull(received);
+            DiagnosticMinute capture = await buffer.ReadMinuteAsync(service.Id, received.Value, token);
+            Assert.AreSequenceEqual(expected, capture.Batches.Single().Payload);
+        }, context.CancellationToken);
+    }
+
     private static ResourceMetrics ResourceFor(string instance, DateTimeOffset minute, int count)
     {
         ResourceMetrics resource = new() { Resource = new() };

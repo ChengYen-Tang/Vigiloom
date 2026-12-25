@@ -15,7 +15,8 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
     private const int MaximumGroups = 256;
     private const int MaximumPoints = 10_000;
-    private sealed record Group(ResourceMetrics Resource, ScopeMetrics Scope, ResourceIdentity Identity, MetricIngestion.MetricGroup Data);
+    private sealed record Group(ResourceMetrics Resource, ScopeMetrics Scope, ResourceIdentity Identity,
+        Metric Original, MetricIngestion.MetricGroup Data);
 
     internal async Task<ExportResult> WriteAsync(bool isSelf, ExportMetricsServiceRequest request, CancellationToken token)
     {
@@ -44,7 +45,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
                 if (identity is null ||
                     !MetricIngestion.TryPrepare(resource, scope, metric, out MetricIngestion.MetricGroup? data) || data is null)
                     rejected += count;
-                else groups.Add(new(resource, scope, identity, data));
+                else groups.Add(new(resource, scope, identity, metric, data));
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
@@ -79,23 +80,12 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             {
                 await StabilityMetricWriter.RecordAsync(db, binding.MetricSeriesScope, binding.ServiceId, instance.InstanceId,
                     group.Resource, group.Scope, group.Data, received, policy!, token);
-                Metric metric = group.Data.Metadata.Clone();
-                foreach (MetricIngestion.MetricValue value in group.Data.Points)
-                {
-                    switch (value.Message)
-                    {
-                        case HistogramDataPoint point: metric.Histogram.DataPoints.Add(point); break;
-                        case ExponentialHistogramDataPoint point: metric.ExponentialHistogram.DataPoints.Add(point); break;
-                        case SummaryDataPoint point: metric.Summary.DataPoints.Add(point); break;
-                        case NumberDataPoint point when metric.Gauge is not null: metric.Gauge.DataPoints.Add(point); break;
-                        case NumberDataPoint point: metric.Sum.DataPoints.Add(point); break;
-                    }
-                }
+                // Admission is per metric. Serialize that metric alone, excluding any rejected siblings.
                 ExportMetricsServiceRequest payload = new()
                 {
                     ResourceMetrics = { new ResourceMetrics { Resource = group.Resource.Resource,
                         SchemaUrl = group.Resource.SchemaUrl, ScopeMetrics = { new ScopeMetrics
-                        { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl, Metrics = { metric } } } } }
+                        { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl, Metrics = { group.Original } } } } }
                 };
                 buffered.Add((binding.ServiceId, new(DiagnosticSignal.Metric, instance.InstanceId, payload.ToByteArray())));
             }
