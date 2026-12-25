@@ -36,7 +36,7 @@
                 <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
                 @if (!string.IsNullOrWhiteSpace(Search))
                 {
-                    <a class="button" href="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["search"] = null, ["page"] = null, ["finding"] = null })">@T("清除篩選", "清除筛选", "Clear filters")</a>
+                    <a class="button" href="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["search"] = null, ["page"] = null, ["rankingVersion"] = null, ["finding"] = null })">@T("清除篩選", "清除筛选", "Clear filters")</a>
                 }
             </form>
         </div>
@@ -80,14 +80,18 @@
             }
             else if (view.Items.Count > 0)
             {
+            bool windows = view.Windows is not null;
+            string installedLabel = windows ? WindowsPatchDisplay.Installed : Installed;
+            string fixedLabel = windows ? WindowsPatchDisplay.Replaced : Fixed;
             <div class="table record-table"><table>
-                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@Severity</th><th>@T("修補狀態", "修复状态", "Remediation")</th><th>@T("套件", "软件包", "Package")</th><th>@installedLabel</th><th>@fixedLabel</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
                 {
                     <tr @key="row.Id"><td data-label="@T("漏洞", "漏洞", "Advisory")">@row.AdvisoryId</td>
                         <td data-label="@Severity">@SeverityLabel(row)</td>
                         <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State)</span></td>
-                        <td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@T("目前版本", "当前版本", "Installed")">@row.BinaryVersion</td><td data-label="@T("修補版本", "修复版本", "Fixed")">@(row.FixedVersion ?? "—")</td><td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
+                        <td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? "—")</td>
+                        <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td><td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
                         <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
                                       Subtitle="@($"{device?.Name} · {ConsoleText.Time(row.LastEvaluatedAt)} UTC")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
                             <ChildContent>
@@ -97,11 +101,40 @@
                             </div>
                             <dl class="detail-fields">
                                 <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
-                                <div><dt>@T("目前版本", "当前版本", "Installed")</dt><dd>@row.BinaryVersion</dd></div>
-                                <div><dt>@T("修補版本", "修复版本", "Fixed")</dt><dd>@(row.FixedVersion ?? "—")</dd></div>
+                                @if (windows)
+                                {
+                                    <div><dt>@installedLabel</dt><dd>@WindowsPatchDisplay.InstalledKbs(row.WindowsDetails)</dd></div>
+                                    @if (row.WindowsDetails is { CatalogReferences.Count: > 0 } details)
+                                    {
+                                        <div><dt>@fixedLabel</dt><dd>
+                                            @foreach (WindowsCatalogReference pair in details.CatalogReferences)
+                                            {
+                                                <div>KB@(pair.InstalledKb) @T("取代", "取代", "replaces") KB@(pair.SupersededKb)</div>
+                                            }
+                                            @if (details.CatalogReferencesTruncated) { <small>@WindowsPatchDisplay.Partial</small> }
+                                        </dd></div>
+                                    }
+                                    @if (row.WindowsDetails?.Cumulative is { } link)
+                                    {
+                                        <div><dt>@T("累積更新取代關係", "累积更新替代关系", "Cumulative update chain")</dt>
+                                            <dd>KB@(link.InstalledKb) (@link.InstalledBuild) @T("涵蓋", "包含", "includes") KB@(link.ReplacedKb) (@link.FixedBuild)</dd></div>
+                                    }
+                                    @if (WindowsPatchDisplay.Reason(row.State, row.WindowsDetails, view.WindowsCatalogComplete) is string reason)
+                                    {
+                                        <div><dt>@T("判定依據", "判定依据", "Assessment")</dt><dd>@reason</dd></div>
+                                    }
+                                    @if (row.WindowsDetails?.HasCustomerActionNotice == true)
+                                    {
+                                        <div><dt>Microsoft</dt><dd>@T("公告要求額外操作，請確認已完成。", "公告要求额外操作，请确认已完成。", "The advisory requires additional action. Verify completion.")</dd></div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div><dt>@Installed</dt><dd>@row.BinaryVersion</dd></div>
+                                    <div><dt>@Fixed</dt><dd>@(row.FixedVersion ?? "—")</dd></div>
+                                }
                                 <div><dt>EPSS</dt><dd>@(row.EpssProbability?.ToString("P2") ?? "—")</dd></div>
-                                @if (row.WindowsDetails is { } windows) { <div><dt>KB</dt><dd>@string.Join(", ", windows.ObservedKbs)</dd></div> }
-                                <div><dt>@T("來源", "来源", "Source")</dt><dd>@(view.SourceProvider ?? "—")</dd></div>
+                                <div><dt>@T("來源", "来源", "Source")</dt><dd>@(view.SourceProvider ?? (windows ? "Microsoft Security Update Guide" : "—"))</dd></div>
                             </dl>
                             </ChildContent>
                             <Actions><a class="button primary" href="@Navigation.GetUriWithQueryParameter("finding", row.Id)">@T("查看修補紀錄", "查看修复记录", "Remediation history")</a></Actions>
@@ -117,8 +150,8 @@
                     : T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings"))</p>
             }
             <nav class="actions" aria-label="Pagination">
-                @if (view.Page > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                @if (view.HasMore) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+                @if (view.Page > 1) { <a class="button" href="@PageUrl(view.RankingChanged ? 1 : view.Page - 1, view.RankingVersion)">@(view.RankingChanged ? T("回到第一頁", "返回第一页", "First page") : T("上一頁", "上一页", "Previous"))</a> }
+                @if (view.HasMore) { <a class="button" href="@PageUrl(view.Page + 1, view.RankingVersion)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         }
         else { <p class="muted">@T("尚無可用的漏洞資料", "暂无可用的漏洞数据", "No vulnerability data available")</p> }
@@ -147,6 +180,13 @@
     [SupplyParameterFromQuery] private Guid? Finding { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private string? Search { get; set; }
+    [SupplyParameterFromQuery] private string? RankingVersion { get; set; }
+
+    private string PageUrl(int number, string? version) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+    {
+        ["page"] = number > 1 ? number : null,
+        ["rankingVersion"] = number > 1 ? version : null
+    });
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private DeviceDetails? device;
     private CurrentVulnerabilityPage? page;
@@ -169,6 +209,8 @@
         { Windows.InventoryStatus: InventoryOutcome.PermissionDenied } => T("Windows Update 盤點權限不足，漏洞評估未完成", "Windows Update 盘点权限不足，漏洞评估未完成", "Windows Update access denied. Assessment incomplete."),
         { Windows.InventoryStatus: InventoryOutcome.Error } => T("Windows Update 盤點失敗，漏洞評估未完成", "Windows Update 盘点失败，漏洞评估未完成", "Windows Update inventory failed. Assessment incomplete."),
         { Windows: { ObservedAt: null } } => T("等待 Windows 更新盤點", "等待 Windows 更新盘点", "Waiting for Windows Update inventory"),
+        { Windows.IntelligenceStatus: "TooLarge" } => T("更新關聯超出查詢上限，部分漏洞明細無法顯示", "更新关联超出查询上限，部分漏洞明细无法显示", "The update lookup exceeded its limit. Some advisory details are unavailable."),
+        { Windows.IntelligenceStatus: "Changed" } => T("更新情報已變更，請重新查詢", "更新情报已变更，请重新查询", "Update intelligence changed. Refresh the results."),
         { Windows.IntelligenceStatus: "Unavailable" } => T("Microsoft 漏洞情報尚未就緒", "Microsoft 漏洞情报尚未就绪", "Microsoft vulnerability intelligence is unavailable"),
         { Status: VulnerabilityCoverageStatus.Missing } => T("等待漏洞評估", "等待漏洞评估", "Awaiting vulnerability assessment"),
         { Status: VulnerabilityCoverageStatus.Stale } or { Windows.Stale: true } => T("評估資料已過期", "评估数据已过期", "Assessment data is stale"),
@@ -190,6 +232,7 @@
         device = await Devices.GetAsync(Id, token);
         page = null;
         if (device is not null && Finding is not { Version: 7 })
-            page = await Vulnerabilities.GetCurrentAsync(Id, Math.Clamp(Page ?? 1, 1, 10000), Search is { Length: <= 100 } ? Search : null, null, token);
+            page = await Vulnerabilities.GetCurrentAsync(Id, Math.Clamp(Page ?? 1, 1, 5000), Search is { Length: <= 100 } ? Search : null, null, token,
+                rankingVersion: RankingVersion is { Length: 64 } ? RankingVersion : null);
     }
 }

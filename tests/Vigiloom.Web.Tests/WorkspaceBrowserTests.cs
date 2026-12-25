@@ -319,6 +319,9 @@ public sealed class WorkspaceBrowserTests
             await using IBrowserContext context = await browser.NewContextAsync();
             IPage page = await context.NewPageAsync();
             await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
+            // Simulate a dormant circuit. Leave SignalR's automatic refresh pending until the page
+            // closes so only the other tab can renew the cookie before the manual session check.
+            await page.RouteAsync("**/_blazor/refresh", _ => Task.CompletedTask);
             await page.GotoAsync(baseAddress + "/workspace");
             await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");

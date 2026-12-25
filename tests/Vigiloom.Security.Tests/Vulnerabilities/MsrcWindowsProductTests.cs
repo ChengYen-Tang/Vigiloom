@@ -13,6 +13,18 @@ public sealed class MsrcWindowsProductTests
         WindowsRevision: 3000, WindowsInstallationType: installation);
 
     [TestMethod]
+    public void OnlyReferencedIdsCanDisambiguateRepeatedProductLabels()
+    {
+        MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
+        const string target = "Windows Server 2022";
+        doc = doc with { Products = new Dictionary<string, string>(doc.Products) { ["another"] = target } };
+        MsrcCandidate item = new(doc.Id, doc, doc.Advisories.Single());
+        Assert.IsTrue(MsrcWindowsProduct.HasProductReference(item, target));
+        MsrcAdvisory mixed = item.Advisory with { ProductStatuses = [.. item.Advisory.ProductStatuses, new("another", 3)] };
+        Assert.IsNull(MsrcWindowsProduct.HasProductReference(item with { Advisory = mixed }, target));
+    }
+
+    [TestMethod]
     public void ProductName_RecognizesWindows11Enterprise26H2OnlyWithMatchingClientEvidence()
     {
         InventoryEntry client = Host("Client") with { WindowsBuild = 26300, WindowsRelease = "26H2", WindowsEdition = "Enterprise" };

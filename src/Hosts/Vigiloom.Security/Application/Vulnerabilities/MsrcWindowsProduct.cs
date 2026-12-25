@@ -37,12 +37,18 @@ internal static class MsrcWindowsProduct
         if (candidate.Document.DuplicateAdvisoryIds.Contains(candidate.Advisory.Cve) || candidate.Advisory.HasUnscopedStatus) return null;
         if (candidate.Advisory.ProductStatuses.Any(x => candidate.Document.AmbiguousProductIds.Contains(x.ProductId)) ||
             candidate.Advisory.Remediations.Any(x => candidate.Document.AmbiguousProductIds.Contains(x.ProductId))) return null;
-        string[] ids = candidate.Document.Products.Where(x => string.Equals(x.Value, productName, StringComparison.Ordinal))
-            .Select(x => x.Key).Take(2).ToArray();
-        if (ids.Length == 0) return false;
-        if (ids.Length != 1 || candidate.Document.AmbiguousProductIds.Contains(ids[0])) return null;
-        return candidate.Advisory.ProductStatuses.Any(x => x.ProductId == ids[0]) ||
-            candidate.Advisory.Remediations.Any(x => x.ProductId == ids[0]);
+        // Product trees can list the same label under several IDs. Only the IDs
+        // actually referenced by this advisory can disambiguate the target.
+        string? matched = null;
+        foreach (string id in candidate.Advisory.ProductStatuses.Select(status => status.ProductId)
+                     .Concat(candidate.Advisory.Remediations.Select(fix => fix.ProductId)))
+        {
+            if (!candidate.Document.Products.TryGetValue(id, out string? name)) return null;
+            if (!string.Equals(name, productName, StringComparison.Ordinal)) continue;
+            if (matched is not null && matched != id) return null;
+            matched = id;
+        }
+        return matched is not null;
     }
 
     // MSRC JSON Type 3 corresponds to "Known Affected" in the same CVRF XML document.

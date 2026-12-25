@@ -6,6 +6,23 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 public sealed class MicrosoftCatalogCacheTests(TestContext context)
 {
     [TestMethod]
+    public async Task MixedCatalogKeepsOnlyVerifiedRelationsWithoutClaimingCompleteness()
+    {
+        const string product = "Windows Server 2019";
+        CatalogRelationResult mixed = MicrosoftCatalogRelations.ReadRelations(product, "5143582", Guid.CreateVersion7(),
+        [
+            "Cumulative Update for Windows Server 2019 for x64-based Systems (KB5066586)",
+            "Cumulative Update for Windows Server 2019 for ARM64-based Systems (KB1111111)",
+            "Cumulative Update for Windows Server 2022 for x64-based Systems (KB2222222)",
+            "Cumulative Update for Windows Server 2019 for x64-based Systems (KB5143582)"
+        ]);
+        using MicrosoftCatalogCache cache = new((_, _, _) => Task.FromResult(mixed), TimeProvider.System);
+        CatalogBatchResult result = await cache.GetBatchAsync(product, ["5143582"], context.CancellationToken);
+        Assert.IsFalse(result.Complete);
+        Assert.AreEqual("5066586", result.Evidence.Single().SupersededKbs.Single());
+    }
+
+    [TestMethod]
     public async Task Cache_SharesProductDataAndBoundsRequestsAcrossBatches()
     {
         int calls = 0;

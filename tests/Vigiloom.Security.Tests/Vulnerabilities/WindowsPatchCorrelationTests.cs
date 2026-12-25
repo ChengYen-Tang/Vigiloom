@@ -7,6 +7,44 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 public sealed class WindowsPatchCorrelationTests(TestContext context)
 {
     [TestMethod]
+    public void CumulativeUpdateRequiresAnUnbrokenScopedChainAndTheRunningBuild()
+    {
+        const string product = "Windows Server 2019";
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        WindowsPatchEvidence installed = new(InventorySource.WindowsUpdate, Guid.CreateVersion7(), InventoryOutcome.Partial, now,
+            [new("item", "patch", UpdateInstalled: true, UpdateRebootRequired: false, UpdateKbs: ["5143582"])]);
+        WindowsCatalogEvidence root = new(product, "5143582", Guid.CreateVersion7().ToString("D"), now, ["5134640"]);
+        WindowsProductCandidate current = Candidate("5143582", "10.0.17763.9625", null);
+        WindowsProductCandidate bridge = Candidate("5134640", "10.0.17763.9623", "5131085");
+        WindowsProductCandidate target = Candidate("5131085", "10.0.17763.9487", null);
+        WindowsProductAssessment assessment = new(WindowsEvaluationStatus.Ready, Product: product, Updates: installed,
+            Candidates: [current, bridge, target], RunningBuild: new Version(10, 0, 17763, 9625));
+        WindowsCveEvidence result = Evaluate(assessment, root);
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(result, false));
+        Assert.AreEqual("5131085", result.Cumulative?.ReplacedKb);
+        Assert.AreEqual("5143582", result.SupersedingKbs!.Single());
+        Assert.IsEmpty(result.CatalogReferences!);
+        Assert.AreEqual(result.Cumulative, WindowsFindingDetailsReader.Read(System.Text.Json.JsonSerializer.Serialize(result))!.Cumulative);
+        AssertUnknown(assessment with { RunningBuild = null }, root);
+        AssertUnknown(assessment with { RunningBuild = new Version(10, 0, 17763, 9626) }, root);
+        AssertUnknown(assessment with { Candidates = [current, target] }, root);
+        AssertUnknown(assessment with { Candidates = [current, bridge with { ProductReference = null }, target] }, root);
+        AssertUnknown(assessment with { Candidates = [current, bridge, Candidate("5134640", "10.0.17763.9623", "5131086"), target] }, root);
+        AssertUnknown(assessment with { Candidates = [current, bridge, Candidate("5131085", "10.0.20348.1000", null)] }, root);
+        AssertUnknown(assessment with { Candidates = [current, bridge, Candidate("5131085", "10.0.17763.9624", null)] }, root);
+        AssertUnknown(assessment with { Updates = installed with { Items = [installed.Items.Single() with { UpdateRebootRequired = true }] } }, root);
+        AssertUnknown(assessment, root with { Product = "Windows Server 2022" });
+        AssertUnknown(assessment, root with { ObservedAt = now.AddDays(-2) });
+
+        static WindowsProductCandidate Candidate(string kb, string build, string? previous) =>
+            new("2026-Dec", $"CVE-2026-{kb}", true, [new("p", kb, build, previous, "Security Update")], false, true);
+        WindowsCveEvidence Evaluate(WindowsProductAssessment input, WindowsCatalogEvidence relation) =>
+            WindowsPatchCorrelation.Correlate(input, [relation], now, context.CancellationToken).Single(x => x.Cve == target.Cve);
+        void AssertUnknown(WindowsProductAssessment input, WindowsCatalogEvidence relation) =>
+            Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(Evaluate(input, relation), false));
+    }
+
+    [TestMethod]
     public void Correlate_UsesOnlyInstalledObservationsAndKeepsActionAndRebootEvidence()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;

@@ -26,7 +26,8 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
 
     internal void ClearPage() => previousPage?.Clear();
 
-    internal async Task<MsrcCandidateResult> FindAsync(Guid sourceId, Guid revisionId, IReadOnlyCollection<string> cves, CancellationToken token)
+    internal async Task<MsrcCandidateResult> FindAsync(Guid sourceId, Guid revisionId, IReadOnlyCollection<string> cves, CancellationToken token,
+        MsrcUpdateSummary? summary = null)
     {
         if (sourceId.Version != 7 || revisionId.Version != 7 || cves.Count > MaximumCves ||
             cves.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 64 || x.Any(char.IsControl))) throw new ArgumentException("Invalid MSRC candidate request.");
@@ -48,7 +49,9 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
                 .Where(a => a.Digest == x.Digest).Select(a => a.OriginalLength ?? (int?)a.Content.Length).FirstOrDefault()))
             .ToArrayAsync(token);
         if (documents.Any(x => x.Length is null)) return new(MsrcCandidateStatus.Unavailable, []);
-        if (documents.Length > MaximumDocuments || documents.Sum(x => (long)x.Length!.Value) > maximumBytes)
+        // Full candidates retain the document graph. The update view projects one verified
+        // document at a time and retains only bounded, per-CVE fields.
+        if (documents.Length > MaximumDocuments || summary is null && documents.Sum(x => (long)x.Length!.Value) > maximumBytes)
             return new(MsrcCandidateStatus.TooLarge, []);
         if (previousPage is { Count: > 0 } && documents.Length > 0)
         {
@@ -57,6 +60,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
                 if (!needed.Contains(digest)) previousPage.Remove(digest);
         }
         List<MsrcCandidate> matches = new();
+        int candidateCount = 0;
         foreach (DocumentReference entry in documents)
         {
             token.ThrowIfCancellationRequested();
@@ -74,8 +78,10 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             foreach (MsrcAdvisory? advisory in parsed.Advisories)
                 if (requested.Contains(advisory.Cve))
                 {
-                    if (matches.Count == MaximumCandidates) return new(MsrcCandidateStatus.TooLarge, []);
-                    matches.Add(new(entry.DocumentId, parsed, advisory));
+                    if (++candidateCount > MaximumCandidates) return new(MsrcCandidateStatus.TooLarge, []);
+                    MsrcCandidate candidate = new(entry.DocumentId, parsed, advisory);
+                    if (summary is null) matches.Add(candidate);
+                    else summary.Add(candidate);
                 }
         }
         Domain.Intelligence.IntelligenceSource? latestSource = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);

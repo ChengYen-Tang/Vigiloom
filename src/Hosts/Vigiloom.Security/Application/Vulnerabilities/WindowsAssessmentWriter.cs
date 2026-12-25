@@ -21,7 +21,7 @@ internal enum WindowsWriteResult { Written, AlreadyWritten, Conflict, Changed }
 internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerVerifier owners, TimeProvider clock,
     INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
-    internal const string MatcherVersion = "windows-msrc-v6";
+    internal const string MatcherVersion = "windows-msrc-v7";
     private sealed record Previous(VulnerabilityFinding Finding, VulnerabilityEvaluation? Evidence, string? Detail);
 
     internal async Task<WindowsWriteResult> WriteAsync(InventoryOwner owner, WindowsProductAssessment assessment, TimeSpan maximumAge, CancellationToken token)
