@@ -3,7 +3,7 @@ using Microsoft.Data.SqlClient;
 namespace Vigiloom.Capacity;
 
 internal readonly record struct Storage(long UsedKiB, long ReadBytes, long WrittenBytes, long WriteWaitMs, long RowLockWaitMs,
-    long? PingDueRowLockMs, long? HostMetricPageLatchMs)
+    long? PingDueRowLockMs, long? HostMetricPageLatchMs, long? PingDueScans, long? PingDueRowLocks)
 {
     public static async Task<Storage> ReadAsync(string database, CancellationToken token)
     {
@@ -19,7 +19,11 @@ internal readonly record struct Storage(long UsedKiB, long ReadBytes, long Writt
                 SUM(CASE WHEN i.object_id = OBJECT_ID('network.PingTargets') AND i.name = 'IX_PingTargets_Enabled_DueAt'
                     THEN s.row_lock_wait_in_ms END),
                 SUM(CASE WHEN i.object_id = OBJECT_ID('agent.HostMetrics') AND i.name = 'PK_HostMetrics'
-                    THEN s.page_latch_wait_in_ms END)
+                    THEN s.page_latch_wait_in_ms END),
+                SUM(CASE WHEN i.object_id = OBJECT_ID('network.PingTargets') AND i.name = 'IX_PingTargets_Enabled_DueAt'
+                    THEN s.range_scan_count END),
+                SUM(CASE WHEN i.object_id = OBJECT_ID('network.PingTargets') AND i.name = 'IX_PingTargets_Enabled_DueAt'
+                    THEN s.row_lock_count END)
             FROM sys.dm_db_index_operational_stats(DB_ID(), NULL, NULL, NULL) s
             JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.index_id
             """;
@@ -32,10 +36,12 @@ internal readonly record struct Storage(long UsedKiB, long ReadBytes, long Writt
         await data.NextResultAsync(token);
         await data.ReadAsync(token);
         return new(used, read, written, stalls, data.GetInt64(0),
-            data.IsDBNull(1) ? null : data.GetInt64(1), data.IsDBNull(2) ? null : data.GetInt64(2));
+            data.IsDBNull(1) ? null : data.GetInt64(1), data.IsDBNull(2) ? null : data.GetInt64(2),
+            data.IsDBNull(3) ? null : data.GetInt64(3), data.IsDBNull(4) ? null : data.GetInt64(4));
     }
 
     public Storage Since(Storage start) => new(UsedKiB - start.UsedKiB, ReadBytes - start.ReadBytes, WrittenBytes - start.WrittenBytes,
         WriteWaitMs - start.WriteWaitMs, RowLockWaitMs - start.RowLockWaitMs,
-        PingDueRowLockMs - start.PingDueRowLockMs, HostMetricPageLatchMs - start.HostMetricPageLatchMs);
+        PingDueRowLockMs - start.PingDueRowLockMs, HostMetricPageLatchMs - start.HostMetricPageLatchMs,
+        PingDueScans - start.PingDueScans, PingDueRowLocks - start.PingDueRowLocks);
 }

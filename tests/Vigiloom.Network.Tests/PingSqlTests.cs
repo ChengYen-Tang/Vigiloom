@@ -865,6 +865,37 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task RunnerPicksUpSkippedTargetOnNextPoll(bool snapshotReads) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
+    {
+        (Device locked, Device available) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, TimeProvider.System, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), TimeProvider.System);
+        await store.ReconcileAsync(await settings.GetAsync(token), token);
+        await DueAsync(network, token);
+        CountingProbe probe = new();
+        PingRunner runner = new(settings, store, probe, TimeProvider.System);
+        await using NetworkDbContext db = network.CreateDbContext();
+        await using (IDbContextTransaction owner = await db.Database.BeginTransactionAsync(token))
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE network.PingTargets WITH (ROWLOCK) SET Generation = Generation + 1
+                WHERE DeviceId = {locked.Id}
+                """, token);
+            await runner.RunOnceAsync(token, "current", refreshCatalog: false);
+            Assert.AreEqual(2, probe.Calls);
+            Assert.AreEqual(2, await db.PingSamples.CountAsync(x => x.DeviceId == available.Id, token));
+            await owner.RollbackAsync(token);
+        }
+        await runner.RunOnceAsync(token, "current", refreshCatalog: false);
+        Assert.AreEqual(3, probe.Calls);
+        Assert.AreEqual(1, await db.PingSamples.CountAsync(x => x.DeviceId == locked.Id, token));
+        Assert.IsTrue(await db.PingTargets.AllAsync(x => x.Generation == 1 && x.LeaseUntil == null, token));
+    }, snapshotReads);
+
+    [TestMethod]
     public Task RunnerSamplesEachConfiguredTargetExactlyOnce() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();

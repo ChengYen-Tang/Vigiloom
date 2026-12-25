@@ -273,7 +273,9 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 FROM OPENJSON({payload}) AS entry
                 CROSS APPLY OPENJSON(entry.[value])
                     WITH (DeviceId uniqueidentifier, Target nvarchar(253), Generation bigint) AS claim
-                INNER JOIN network.PingTargets AS state ON state.DeviceId = claim.DeviceId
+                -- Nested OPENJSON can overestimate this small batch and scan unrelated locked targets.
+                INNER JOIN network.PingTargets AS state WITH (FORCESEEK (PK_PingTargets (DeviceId, Target)))
+                    ON state.DeviceId = claim.DeviceId
                     AND state.Target = claim.Target AND state.Generation = claim.Generation
                 WHERE state.Enabled = 1 AND state.LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
                 """).ToArrayAsync(token);
