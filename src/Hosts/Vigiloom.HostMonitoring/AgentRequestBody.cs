@@ -12,7 +12,8 @@ internal sealed class AgentRequestBody : IDisposable
     {
         if (buffer.Length != 0) throw new InvalidOperationException("The request body has already been read.");
         if (contentLength > limit) return false;
-        int initial = Math.Min(limit, contentLength is > 0 and < 16384 ? (int)contentLength + 1 : 16384);
+        // Reserve room for the EOF check, but still enforce the limit on the actual stream.
+        int initial = contentLength is > 0 ? (int)Math.Min(limit, contentLength.Value + 1) : Math.Min(limit, 16384);
         buffer = ArrayPool<byte>.Shared.Rent(initial);
         int count = 0;
         while (count < limit)
