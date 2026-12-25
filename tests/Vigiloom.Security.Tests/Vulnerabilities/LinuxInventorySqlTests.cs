@@ -63,7 +63,11 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             await job.RunAsync(token);
             CurrentVulnerabilityPage before = await Read("CVE-2025-7039");
             Assert.AreEqual(VulnerabilityCoverageStatus.Current, before.Status);
-            Assert.AreEqual(new FedoraCoverage(true, 1, 0, 0), before.Fedora);
+            Assert.AreEqual(new FedoraCoverage(true, 1, 0, 0, 1), before.Fedora);
+            Assert.AreEqual(3, before.PackageCount);
+            Assert.AreEqual(1, before.UnknownPackageCount);
+            Assert.AreEqual("other.x86_64", before.CoverageGaps!.Single().PackageKey);
+            Assert.IsFalse(before.GapsHaveMore);
             CurrentVulnerability row = before.Items.Single();
             Assert.AreEqual(0, row.State);
             Assert.AreEqual("FEDORA-2025-16acfe9927", row.AdvisoryId);
@@ -76,7 +80,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual(VulnerabilityCoverageStatus.Stale, (await Read(null)).Status);
             await job.RunAsync(token);
             CurrentVulnerabilityPage updated = await Read(null);
-            Assert.AreEqual(new FedoraCoverage(true, 0, 1, 0), updated.Fedora);
+            Assert.AreEqual(new FedoraCoverage(true, 0, 1, 0, 1), updated.Fedora);
             CurrentVulnerability after = updated.Items.Single();
             Assert.AreEqual(row.Id, after.Id);
             Assert.AreEqual(1, after.State);
@@ -90,7 +94,9 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual(VulnerabilityCoverageStatus.Missing, (await Read(null)).Status);
 
             Task Send(string version, long generation) => PublishAsync(db, owner, now, token, InventorySource.LinuxRpm,
-                InventoryChunkCodec.SchemaVersion, new($"glib2:x86_64:{version}", "glib2", version, "x86_64", "Fedora Project"), generation);
+                InventoryChunkCodec.SchemaVersion, new($"glib2:x86_64:{version}", "glib2", version, "x86_64", "Fedora Project"), generation,
+                new("acl:x86_64:0:2.3.2-3.fc42", "acl", "0:2.3.2-3.fc42", "x86_64", "Fedora Project"),
+                new("other:x86_64:0:2-1.fc42", "other", "0:2-1.fc42", "x86_64", "Third party"));
             async Task<CurrentVulnerabilityPage> Read(string? search) =>
                 await monitoring.GetCurrentAsync(owner.DeviceId, 1, search, null, token) ?? throw new AssertFailedException();
         }, context.CancellationToken);
@@ -172,12 +178,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
         }, context.CancellationToken);
 
     private static async Task PublishAsync(SecurityAnalysisDbContext db, InventoryOwner owner, DateTimeOffset now, CancellationToken token,
-        InventorySource kind, int schema, InventoryEntry item, long generation)
+        InventorySource kind, int schema, InventoryEntry item, long generation, params InventoryEntry[] additional)
     {
-        InventoryEntry[] items = [item];
+        InventoryEntry[] items = [item, .. additional];
         (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items);
         InventoryChunk chunk = new(schema, Guid.CreateVersion7(), now, Guid.CreateVersion7(), generation, kind, now,
-            InventoryOutcome.Complete, 0, 1, 1, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
+            InventoryOutcome.Complete, 0, 1, items.Length, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         InventoryStaging.Result? staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
         Assert.AreEqual(InventoryStaging.Disposition.Ready, staged.Disposition);

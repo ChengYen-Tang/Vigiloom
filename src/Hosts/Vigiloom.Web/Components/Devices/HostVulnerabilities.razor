@@ -56,19 +56,26 @@
             {
                 <div class="actions">
                     <strong>@T("套件修補", "软件包修复", "Package fixes")</strong>
-                    <span class="status-mark warn">@T("待修補", "待修复", "Pending") @fedora.Pending</span>
+                    <span class="status-mark @(fedora.Pending > 0 ? "bad" : "neutral")">@T("待修補", "待修复", "Pending") @fedora.Pending</span>
                     <span class="status-mark good">@T("已修補", "已修复", "Fixed") @fedora.Fixed</span>
-                    @if (fedora.Uncertain > 0) { <span>@T("待確認", "待确认", "Uncertain") @fedora.Uncertain</span> }
+                    @if (fedora.Uncertain > 0) { <span>@T("無法判定", "无法判定", "Inconclusive") @fedora.Uncertain</span> }
                     <span class="muted">@view.SourceProvider</span>
                 </div>
                 @if (fedora.Archived)
                 {
                     <p class="warn">@T("此版本已封存，僅能比對歷史公告。", "此版本已归档，仅能比对历史公告。", "This release is archived. Only historical advisories are available.")</p>
                 }
-                @if (view.UnknownPackageCount > 0)
-                {
-                    <p class="muted">@T($"盤點 {view.PackageCount} 個套件，其中 {view.UnknownPackageCount} 個缺少明確的修補依據。", $"盘点 {view.PackageCount} 个软件包，其中 {view.UnknownPackageCount} 个缺少明确的修复依据。", $"{view.UnknownPackageCount} of {view.PackageCount} packages lack conclusive patch evidence.")</p>
-                }
+                <div class="actions muted">
+                    <span>@T($"盤點 {view.PackageCount} 個套件", $"盘点 {view.PackageCount} 个软件包", $"{view.PackageCount} packages inventoried")</span>
+                    @if (fedora.NoKnownAdvisoryCount > 0)
+                    {
+                        <span>@T("無已知安全公告", "无已知安全公告", "No known security advisory") @fedora.NoKnownAdvisoryCount</span>
+                    }
+                    @if (view.UnknownPackageCount > 0)
+                    {
+                        <span>@T("無法判定", "无法判定", "Inconclusive") @view.UnknownPackageCount</span>
+                    }
+                </div>
             }
             @if (view.Rpm is { } rpm)
             {
@@ -112,7 +119,7 @@
                         }
                     </td>
                         <td data-label="@Severity">@SeverityLabel(row)</td>
-                        <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State)</span></td>
+                        <td data-label="@T("修補狀態", "修复状态", "Remediation")"><span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State, row.RequiresManualReview)</span></td>
                         <td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? "—")</td>
                         <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td>
                         @if (view.Fedora is null) { <td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td> }
@@ -122,7 +129,7 @@
                             <ChildContent>
                             <div class="cards">
                                 <StatCard Title="@Severity" Value="@SeverityLabel(row)" />
-                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State)" Tone="@RemediationTone(row)" />
+                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State, row.RequiresManualReview)" Tone="@RemediationTone(row)" />
                             </div>
                             <dl class="detail-fields">
                                 <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
@@ -232,7 +239,13 @@
     private static string Severity => T("嚴重度", "严重程度", "Severity");
     private static string AdvisoryLabel(CurrentVulnerabilityPage view) => view.Fedora is null ? T("漏洞", "漏洞", "Advisory") : Advisory;
     private static string SeverityLabel(CurrentVulnerability row) => row.Fedora is { } advisory ? (advisory.Severity == "None" ? "—" : advisory.Severity) : row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—";
-    private static string RemediationTone(CurrentVulnerability row) => row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral";
+    private static string RemediationTone(CurrentVulnerability row) => row.State switch
+    {
+        0 => "bad",
+        1 or 2 => "good",
+        _ when row.RequiresManualReview => "warn",
+        _ => "neutral"
+    };
     private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
     internal static string? Notice(CurrentVulnerabilityPage view) => view switch
     {

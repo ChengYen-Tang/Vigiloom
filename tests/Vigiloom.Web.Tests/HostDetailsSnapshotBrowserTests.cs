@@ -246,6 +246,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         ILocator findings = page.Locator("dialog[data-workspace-dialog]");
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("KB5143582");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("已修補");
+        await Assertions.Expect(findings.Locator("tbody tr").Last).ToContainTextAsync("需要人工確認");
         await findings.Locator("[data-detail-open]").First.ClickAsync();
         ILocator detail = findings.Locator("dialog[open]");
         await Assertions.Expect(detail).ToContainTextAsync("KB5143582 取代 KB5066586");
@@ -317,6 +319,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator findings = page.Locator("dialog[data-workspace-dialog]");
         await Assertions.Expect(findings).ToContainTextAsync("此版本已封存");
         await Assertions.Expect(findings).ToContainTextAsync("已修補 1");
+        await Assertions.Expect(findings).ToContainTextAsync("無已知安全公告 1");
+        await Assertions.Expect(findings).ToContainTextAsync("無法判定 1");
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("FEDORA-2025-16acfe9927");
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
             await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "fedora.png"), Animations = ScreenshotAnimations.Disabled });
@@ -343,7 +347,7 @@ public sealed class HostDetailsSnapshotBrowserTests
                 [new(Guid.CreateVersion7(), page == 1 ? "glib2.x86_64" : "glib2-devel.x86_64", "FEDORA-2025-16acfe9927", page == 1 ? 0 : 1,
                     1, 0, DateTimeOffset.UtcNow, page == 1 ? "0:2.84.3-1.fc42" : "0:2.84.4-1.fc42", FixedVersion: "0:2.84.4-1.fc42",
                     Fedora: new("Low", ["CVE-2025-7039"]))], page, page == 1, RankingVersion: version,
-                SourceProvider: "fedora-42-x86_64", Fedora: new(true, 1, 1, 0)));
+                SourceProvider: "fedora-42-x86_64", Fedora: new(true, 1, 1, 0, 1)));
         }
 
         public Task<VulnerabilityHistoryPage?> GetHistoryAsync(Guid deviceId, Guid findingId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
@@ -439,11 +443,13 @@ public sealed class HostDetailsSnapshotBrowserTests
             {
                 string version = new('a', 64);
                 Assert.IsTrue(page == 1 || rankingVersion == version);
-                WindowsFindingDetails details = new([], false, page == 2, false, true, ["5143582"],
+                WindowsFindingDetails details = new([], true, page == 2, false, true, ["5143582"],
                     [new("5143582", "5066586", Guid.CreateVersion7(), DateTimeOffset.UtcNow)], MicrosoftSeverity: "Important");
                 return Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
                     [new(Guid.CreateVersion7(), "Windows Server 2019", $"WIN-{page}", page == 1 ? 1 : 3, 0, 3,
-                        DateTimeOffset.UtcNow, null, WindowsDetails: details)], page, page == 1,
+                        DateTimeOffset.UtcNow, null, WindowsDetails: details),
+                     new(Guid.CreateVersion7(), "Windows Server 2019", "WIN-MANUAL", 3, 0, 3, DateTimeOffset.UtcNow, null,
+                         WindowsDetails: new([], true, false, false, true))], page, page == 1,
                     Windows: new(DateTimeOffset.UtcNow, false, "Ready", [], 1, false, false),
                     RankingVersion: version, WindowsProductDiscoveryComplete: true, WindowsCatalogComplete: false));
             }
