@@ -109,12 +109,15 @@ public sealed class PublicationSettingsTests(TestContext context)
             db.DeviceGroups.Add(new(secondary.Id, device.Id));
             await db.SaveChangesAsync(token);
             Assert.HasCount(1, (await published.DevicesAsync(null, 1, null, token)).Items);
+            Assert.AreEqual(await published.DeviceAsync(device.Id, token),
+                Assert.ContainsSingle(await published.LookupDevicesAsync([device.Id, Guid.CreateVersion7()], token)));
             secondary.SetPublication(false, null, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(token);
             Assert.IsEmpty((await published.DevicesAsync(null, 1, secondary.Id, token)).Items);
             primary.SetPublication(false, null, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(token);
             Assert.IsNull(await published.DeviceAsync(device.Id, token));
+            Assert.IsEmpty(await published.LookupDevicesAsync([device.Id], token));
             Assert.IsEmpty((await published.DevicesAsync(null, 1, null, token)).Items);
             primary.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(token);

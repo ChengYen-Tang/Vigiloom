@@ -124,6 +124,14 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         return device is null ? null : MapDevice(device);
     }
 
+    public async Task<PublishedDevicePolicy[]> LookupDevicesAsync(Guid[] ids, CancellationToken token)
+    {
+        if (ids.Length == 0) return [];
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        Device[] devices = await PublicDevices(db, null).Where(d => ids.Contains(d.Id)).ToArrayAsync(token);
+        return devices.Select(MapDevice).OfType<PublishedDevicePolicy>().ToArray();
+    }
+
     private static PublishedDevicePolicy? MapDevice(Device device)
     {
         if (!PublicationPolicy.TryValidateName(device.Name, out string name)) return null;
