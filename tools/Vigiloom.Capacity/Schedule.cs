@@ -32,11 +32,13 @@ internal sealed class Schedule
 
     public static async Task MeasureAsync(string connection, Hosts hosts, Applications apps, Probes probes, int[] workers, CancellationToken token)
     {
+        using SocketCounters sockets = new();
         Schedule schedule = new();
         await probes.SpreadAsync(schedule.Start, token);
         Storage initial = await Storage.ReadAsync(connection, token);
         if (schedule.ElapsedMs > 0) throw new InvalidOperationException("Setup missed the scheduled start. Discard this run.");
         await schedule.WaitUntilAsync(0, token);
+        (long sentStart, long receivedStart) = sockets.Read();
         using Process process = Process.GetCurrentProcess();
         TimeSpan initialCpu = process.TotalProcessorTime;
         long allocation = GC.GetTotalAllocatedBytes();
@@ -79,6 +81,7 @@ internal sealed class Schedule
                 SELECT COUNT(*), COUNT(r.request_id), COUNT(CASE WHEN r.blocking_session_id > 0 THEN 1 END)
                 FROM sys.dm_exec_sessions s LEFT JOIN sys.dm_exec_requests r ON r.session_id = s.session_id
                 WHERE s.database_id = DB_ID() AND s.program_name LIKE 'Vigiloom.Capacity.%';
+                SELECT total_log_size_in_bytes, used_log_space_in_bytes FROM sys.dm_db_log_space_usage;
                 """;
             for (int due = 5000; due <= plannedMs; due += 5000)
             {
@@ -90,11 +93,19 @@ internal sealed class Schedule
                 int oldestMs = data.GetInt32(1);
                 await data.NextResultAsync(token);
                 await data.ReadAsync(token);
+                int connections = data.GetInt32(0);
+                int requests = data.GetInt32(1);
+                int blocked = data.GetInt32(2);
+                await data.NextResultAsync(token);
+                await data.ReadAsync(token);
+                (long sent, long received) = sockets.Read();
                 process.Refresh();
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    atMs, samplerLagMs = atMs - due, pending, oldestMs, connections = data.GetInt32(0), requests = data.GetInt32(1),
-                    blocked = data.GetInt32(2), process.WorkingSet64, ThreadPool.ThreadCount, ThreadPool.PendingWorkItemCount
+                    atMs, samplerLagMs = atMs - due, pending, oldestMs, connections, requests, blocked,
+                    logSizeBytes = data.GetInt64(0), logUsedBytes = data.GetInt64(1),
+                    socketSentBytes = SocketCounters.Delta(sent, sentStart), socketReceivedBytes = SocketCounters.Delta(received, receivedStart),
+                    process.WorkingSet64, ThreadPool.ThreadCount, ThreadPool.PendingWorkItemCount
                 }));
             }
         }

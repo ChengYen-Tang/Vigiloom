@@ -169,3 +169,15 @@ Arguments are the number of simulated Agents (1–1,000), parallel connection at
 Each run establishes queue sessions, connects every client via Gateway using WebSockets and sends one minimal heartbeat per connection from a common start signal. It disconnects all clients, reconnects them and repeats with the next sequence. Each Host runs a separate loopback Kestrel application with its own SQL pool. All share one isolated database and Resources service. Require the expected channel total and participation by each Host when there are enough clients. The run checks every Agent's persisted epoch and sequence after each round. It revokes one Agent in round two and checks for 401 both on the established channel and at a new WebSocket handshake, then verifies the sequence again.
 
 Read `replies` before interpreting `reconciled`. A 429 is a rejected hub invocation. The probe retries those once at 16 lanes to verify recovery. The deployed Agent waits for its next heartbeat period. Other initial reply codes besides 204 and 429, failed retries, dropped connections and a five-minute overall timeout fail the run. Invocation percentiles include rejections and exclude scheduling lag and retries. CPU, GC and memory cover clients and all web applications in one process. Peak working set is cumulative. This exercise excludes full Agent payloads, TLS, cross-machine latency and long-lived idle connections.
+
+## Sustained mixed load and storage counters
+
+```powershell
+pwsh -NoProfile -File tools/Vigiloom.Capacity/Otlp.ps1 -ProfileId 2 -Workers '1,1,1,1,1,1,1,1,1,1' -Lanes 16
+```
+
+Use the first 30 s window for cold observation and nine further windows to check for accumulating lag. Repeat on a new fixture. Verify reconciliation, missed feed deadlines, oldest outstanding Ping age and the gap from ideal cadence separately. Under the current scheduling policy each target becomes due one interval after receipt. An evenly spaced initial schedule will drift with probing, queuing and polling time. Compare the final generation counts with actual probes, SQL samples and rollups.
+
+The test SQL login needs access to the test database log usage DMV as well as the I/O and index counters. `storage.WrittenBytes` covers all fixture database files, including `storage.LogWrittenBytes`. These are cumulative physical writes during measurement and drain. The periodic `logSizeBytes` and `logUsedBytes` report allocated and occupied log space after setup. Sampling every five seconds can miss peaks and reuse between samples.
+
+The paced probe also samples cumulative process socket counters relative to the start of the window sequence. Missing baselines or counters produce null. Counters update roughly once per second and are read after SQL sampling, so their endpoints can differ from the printed schedule times. They include both ends of in-process loopback traffic and any measured socket traffic to external dependencies. Do not add sends and receives to estimate network bandwidth, attribute them to one service or substitute them for measured interface traffic on a deployment.
