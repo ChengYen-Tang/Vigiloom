@@ -8,6 +8,7 @@ namespace Vigiloom.Network.Application.PingHistory;
 public sealed class PingHistoryReader(IDbContextFactory<NetworkDbContext> contexts)
 {
     private sealed record Retention(int RawRetentionDays, int RollupRetentionDays);
+    private sealed record SampleSummary(long Count, bool Pending, DateTimeOffset Latest);
     public const int PageSize = 50;
     public const int MaximumOptions = 100;
     public static bool Valid(PingHistoryQuery q) => PingHistoryValidation.Valid(q);
@@ -42,9 +43,10 @@ public sealed class PingHistoryReader(IDbContextFactory<NetworkDbContext> contex
             selected = selected.Where(x => x.Target == query.Target);
             selectedWindows = selectedWindows.Where(x => x.Target == query.Target);
         }
-        long count = await selected.LongCountAsync(token);
-        bool pending = await selected.AnyAsync(x => !x.Aggregated, token);
-        DateTimeOffset? latestRaw = await selected.MaxAsync(x => (DateTimeOffset?)x.OccurredAt, token);
+        SampleSummary? summary = await selected.GroupBy(x => x.DeviceId)
+            .Select(group => new SampleSummary(group.LongCount(), group.Max(x => x.Aggregated ? 0 : 1) == 1,
+                group.Max(x => x.OccurredAt))).SingleOrDefaultAsync(token);
+        DateTimeOffset? latestRaw = summary?.Latest;
         IOrderedQueryable<Domain.PingSample> ordered = query.Descending ? selected.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
             : selected.OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId);
         PingHistorySample[] rows = await ordered.Skip((query.Page - 1) * PageSize).Take(PageSize)
@@ -61,7 +63,7 @@ public sealed class PingHistoryReader(IDbContextFactory<NetworkDbContext> contex
         DateTimeOffset? latest = latestRaw is null ? latestBucket : latestBucket is null || latestRaw > latestBucket ? latestRaw : latestBucket;
         Retention? policy = published ? null : await db.PingSettings.AsNoTracking().Where(x => x.Name == "central")
             .Select(x => new Retention(x.RawRetentionDays, x.RollupRetentionDays)).SingleOrDefaultAsync(token);
-        return new(options.Take(MaximumOptions).ToArray(), options.Length > MaximumOptions, rows, query.Page, PageSize, count, buckets, pending, latest,
+        return new(options.Take(MaximumOptions).ToArray(), options.Length > MaximumOptions, rows, query.Page, PageSize, summary?.Count ?? 0, buckets, summary?.Pending ?? false, latest,
             policy?.RawRetentionDays ?? 30, policy?.RollupRetentionDays ?? 365);
     }
 }

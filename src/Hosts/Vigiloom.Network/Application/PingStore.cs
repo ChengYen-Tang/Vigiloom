@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
 using System.Data;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Devices;
@@ -375,23 +377,46 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     public async Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string deviceVersion, CancellationToken token)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        List<PingTargetState> rows = await db.PingTargets.AsNoTracking().Where(x => x.DeviceId == id && x.Enabled && targets.Contains(x.Target)).ToListAsync(token);
-        PingSetting? settings = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
-        return MapStatus(id, targets, deviceVersion, rows, settings, clock.GetUtcNow());
+        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, [id], targets.ToArray(), token);
+        return MapStatus(id, targets, deviceVersion, rows, policy, clock.GetUtcNow());
     }
 
     public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devicesToRead, CancellationToken token)
     {
         if (devicesToRead.Count > 250) throw new ArgumentOutOfRangeException(nameof(devicesToRead));
+        if (devicesToRead.Count == 0) return new Dictionary<Guid, DevicePingStatus>();
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         Guid[] ids = devicesToRead.Select(x => x.Id).ToArray();
         string[] targets = devicesToRead.SelectMany(x => x.Targets).Distinct(StringComparer.Ordinal).ToArray();
-        List<PingTargetState> rows = await db.PingTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId) && x.Enabled && targets.Contains(x.Target)).ToListAsync(token);
-        PingSetting? settings = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
-        ILookup<Guid, PingTargetState> lookup = rows.ToLookup(x => x.DeviceId);
+        (StatusTarget[] rows, PingPolicy policy) = await ReadStatusAsync(db, ids, targets, token);
+        ILookup<Guid, StatusTarget> lookup = rows.ToLookup(x => x.DeviceId);
         DateTimeOffset now = clock.GetUtcNow();
-        return devicesToRead.ToDictionary(x => x.Id, x => MapStatus(x.Id, x.Targets, Convert.ToBase64String(x.Version), lookup[x.Id], settings, now));
+        return devicesToRead.ToDictionary(x => x.Id, x => MapStatus(x.Id, x.Targets, Convert.ToBase64String(x.Version), lookup[x.Id], policy, now));
     }
+
+    private sealed record StatusTarget(Guid DeviceId, string Target, byte[] DeviceVersion, string? ResolvedAddress,
+        string Location, Reachability State, PingOutcome? Outcome, double? LatencyMilliseconds, DateTimeOffset? MeasuredAt);
+
+    // Each compiled query is bound to exactly one EF model. Do not keep retired models alive.
+    private static readonly ConditionalWeakTable<IModel, Func<NetworkDbContext, Guid[], string[], IAsyncEnumerable<StatusRow>>> TargetQueries = new();
+
+    // Keep settings when no targets match and targets before settings initialization.
+    private static Func<NetworkDbContext, Guid[], string[], IAsyncEnumerable<StatusRow>> CompileTargets(IModel _) =>
+        EF.CompileAsyncQuery((NetworkDbContext db, Guid[] ids, string[] names) =>
+            from setting in db.PingSettings.Where(x => x.Name == "central").DefaultIfEmpty()
+            from target in db.PingTargets.Where(x => ids.Contains(x.DeviceId) && x.Enabled && names.Contains(x.Target)).DefaultIfEmpty()
+            select new StatusRow(
+                target == null ? null : new StatusTarget(target.DeviceId, target.Target, target.DeviceVersion,
+                    target.ResolvedAddress, target.Location, target.State, target.Outcome, target.LatencyMilliseconds, target.MeasuredAt),
+                setting == null ? null : new PingPolicy(setting.IntervalSeconds, setting.TimeoutSeconds, setting.FailureThreshold, setting.SuccessThreshold)));
+
+    private static async Task<(StatusTarget[], PingPolicy)> ReadStatusAsync(NetworkDbContext db, Guid[] ids, string[] names, CancellationToken token)
+    {
+        StatusRow[] rows = await TargetQueries.GetValue(db.Model, CompileTargets)(db, ids, names).ToArrayAsync(token);
+        return (rows.Select(x => x.Target).OfType<StatusTarget>().ToArray(), rows[0].Policy ?? new PingPolicy(30, 2, 3, 2));
+    }
+
+    private sealed record StatusRow(StatusTarget? Target, PingPolicy? Policy);
 
     public async Task<IReadOnlyDictionary<Guid, PingOverviewStatus>> GetOverviewAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
     {
@@ -431,24 +456,24 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
 
     private sealed record OverviewTarget(Guid DeviceId, string Target, byte[] Version, Reachability State, PingOutcome? Outcome, DateTimeOffset? MeasuredAt);
 
-    private static DevicePingStatus MapStatus(Guid id, IReadOnlyList<string> targets, string deviceVersion, IEnumerable<PingTargetState> rows, PingSetting? settings, DateTimeOffset now)
+    private static DevicePingStatus MapStatus(Guid id, IReadOnlyList<string> targets, string deviceVersion, IEnumerable<StatusTarget> rows, PingPolicy policy, DateTimeOffset now)
     {
-        Dictionary<string, PingTargetState> byTarget = rows.ToDictionary(x => x.Target, StringComparer.Ordinal);
+        Dictionary<string, StatusTarget> byTarget = rows.ToDictionary(x => x.Target, StringComparer.Ordinal);
         List<PingTargetStatus> result = new(targets.Count);
         foreach (string? target in targets)
         {
-            byTarget.TryGetValue(target, out PingTargetState? state);
-            if (state is null || !state.Enabled || Convert.ToBase64String(state.DeviceVersion) != deviceVersion)
+            byTarget.TryGetValue(target, out StatusTarget? state);
+            if (state is null || Convert.ToBase64String(state.DeviceVersion) != deviceVersion)
             {
                 result.Add(new(target, null, "central", Reachability.Unknown, "尚無量測資料", null, null, null, false));
                 continue;
             }
-            bool stale = IsStale(state.MeasuredAt, now, settings?.IntervalSeconds ?? 30);
+            bool stale = IsStale(state.MeasuredAt, now, policy.IntervalSeconds);
             string display = Describe(state.State, state.Outcome, state.MeasuredAt, stale);
             result.Add(new(target, state.ResolvedAddress, state.Location, stale ? Reachability.Unknown : state.State, display,
                 state.Outcome, state.LatencyMilliseconds, state.MeasuredAt, stale));
         }
-        return new(id, result, new(settings?.IntervalSeconds ?? 30, settings?.TimeoutSeconds ?? 2, settings?.FailureThreshold ?? 3, settings?.SuccessThreshold ?? 2));
+        return new(id, result, policy);
     }
 
     private static string Describe(Reachability state, PingOutcome? outcome, DateTimeOffset? measuredAt, bool stale) =>

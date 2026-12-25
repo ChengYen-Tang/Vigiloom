@@ -11,31 +11,39 @@ namespace Vigiloom.HostMonitoring.Application;
 /// <summary>Reads host-owned Agent observations for a current Resources registration.</summary>
 public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock)
 {
+    private sealed record Bound<T>(Guid DeviceId, long Generation, T Value)
+    {
+        public T For(DeviceAgentState device) => DeviceId == device.DeviceId && Generation == device.Generation
+            ? Value : throw new InvalidOperationException("Host status does not match the current Agent registration.");
+    }
+
     public async Task<SecurityObservation> GetSecurityObservationAsync(DeviceAgentState device, AgentRegistrationSummary? registration, CancellationToken token)
     {
         if (!device.Eligible || registration is null || registration.RevokedAt is not null || registration.DeviceGeneration != device.Generation)
             return new(device, null);
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        HostAgentStatus? status = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registration.Id, token);
-        if (status is not null && (status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation))
-            throw new InvalidOperationException("Host status does not match the current Agent registration.");
-        SecurityAgentObservation observation = new(registration.Id, registration.CreatedAt, status?.LastHeartbeatAt,
-            status?.HeartbeatSafetyIntervalSeconds ?? 30, status?.QueueReportEpoch, status?.QueueReportSequence,
-            status?.InventoryConfigurationEpoch, status?.InventoryConfigurationSequence, status?.InventoryConfigurationReportedAt, status?.InventoryConfigurationJson,
-            status?.IntegrityConfigurationEpoch, status?.IntegrityConfigurationSequence, status?.IntegrityConfigurationReportedAt, status?.IntegrityConfigurationJson,
-            status?.BaselineConfigurationReportedAt, status?.BaselineConfigurationJson);
-        return new(device, observation);
+        Bound<SecurityAgentObservation>? status = await db.AgentStatuses.Where(x => x.Id == registration.Id)
+            .Select(x => new Bound<SecurityAgentObservation>(x.DeviceId, x.DeviceGeneration,
+                new SecurityAgentObservation(x.Id, registration.CreatedAt, x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds,
+                    x.QueueReportEpoch, x.QueueReportSequence, x.InventoryConfigurationEpoch, x.InventoryConfigurationSequence,
+                    x.InventoryConfigurationReportedAt, x.InventoryConfigurationJson, x.IntegrityConfigurationEpoch,
+                    x.IntegrityConfigurationSequence, x.IntegrityConfigurationReportedAt, x.IntegrityConfigurationJson,
+                    x.BaselineConfigurationReportedAt, x.BaselineConfigurationJson))).SingleOrDefaultAsync(token);
+        return new(device, status?.For(device) ?? new(registration.Id, registration.CreatedAt, null, 30, null, null,
+            null, null, null, null, null, null, null, null, null, null));
     }
 
     public async Task<HostLogStatusView?> GetLogStatusAsync(DeviceAgentState device, AgentRegistrationSummary? registration, CancellationToken token)
     {
         if (!device.Eligible || registration is null || registration.RevokedAt is not null || registration.DeviceGeneration != device.Generation) return null;
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        HostAgentStatus? status = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registration.Id, token);
-        if (status is null || status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation ||
-            status.LogStatusReportEpoch is null || status.LogStatusReportEpoch != status.QueueReportEpoch ||
-            status.LogStatusReportSequence != status.QueueReportSequence || status.LogStatusReportedAt is not { } received ||
-            status.LogStatusJson is not { Length: > 0 } json) return null;
+        LogReport? status = await db.AgentStatuses
+            .Where(x => x.Id == registration.Id && x.DeviceId == device.DeviceId && x.DeviceGeneration == device.Generation &&
+                x.LogStatusReportEpoch != null && x.LogStatusReportEpoch == x.QueueReportEpoch &&
+                x.LogStatusReportSequence == x.QueueReportSequence)
+            .Select(x => new LogReport(x.LogStatusReportedAt, x.HeartbeatSafetyIntervalSeconds, x.LogStatusJson))
+            .SingleOrDefaultAsync(token);
+        if (status?.ReceivedAt is not { } received || status.Json is not { Length: > 0 } json) return null;
         try
         {
             AgentLogStatusReport? report = JsonSerializer.Deserialize<AgentLogStatusReport>(json);
@@ -54,13 +62,13 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         QueueCapacityObservation? agent = null;
         if (device.Eligible && registration is not null && registration.RevokedAt is null && registration.DeviceGeneration == device.Generation)
         {
-            HostAgentStatus? status = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registration.Id, token);
-            if (status is not null && (status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation))
-                throw new InvalidOperationException("Host status does not match the current Agent registration.");
-            agent = new QueueCapacityObservation(registration.CreatedAt, status?.LastHeartbeatAt, status?.HeartbeatSafetyIntervalSeconds ?? 30,
-                status?.QueueReportEpoch, status?.QueueReportSequence, status?.QueueCapacityReportEpoch, status?.QueueCapacityReportSequence,
-                status?.QueueCapacityReportedAt, status?.QueueCapacityAppliedRevision, status?.QueueCapacityAppliedBytes,
-                status?.QueueCapacityAppliedBatches, status?.QueueCapacityAppliedAt, status?.QueueCapacityFailure);
+            Bound<QueueCapacityObservation>? status = await db.AgentStatuses.Where(x => x.Id == registration.Id)
+                .Select(x => new Bound<QueueCapacityObservation>(x.DeviceId, x.DeviceGeneration,
+                    new QueueCapacityObservation(registration.CreatedAt, x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds,
+                        x.QueueReportEpoch, x.QueueReportSequence, x.QueueCapacityReportEpoch, x.QueueCapacityReportSequence,
+                        x.QueueCapacityReportedAt, x.QueueCapacityAppliedRevision, x.QueueCapacityAppliedBytes,
+                        x.QueueCapacityAppliedBatches, x.QueueCapacityAppliedAt, x.QueueCapacityFailure))).SingleOrDefaultAsync(token);
+            agent = status?.For(device) ?? new(registration.CreatedAt, null, 30, null, null, null, null, null, null, null, null, null, null);
         }
         AgentQueueCapacityStatus result = QueueCapacityStatusFormatter.Create(device, desired, agent, clock.GetUtcNow());
         await transaction.CommitAsync(token);
@@ -77,18 +85,20 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         AgentSettingsObservation? agent = null;
         if (device.Eligible && registration is not null && registration.RevokedAt is null && registration.DeviceGeneration == device.Generation)
         {
-            HostAgentStatus? status = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registration.Id, token);
-            if (status is not null && (status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation))
-                throw new InvalidOperationException("Host status does not match the current Agent registration.");
-            agent = new AgentSettingsObservation(registration.CreatedAt, status?.LastHeartbeatAt, status?.HeartbeatSafetyIntervalSeconds ?? 30,
-                status?.ConfigurationReportedAt, status?.AppliedConfigurationRevision, status?.AppliedHeartbeatSeconds,
-                status?.AppliedSettingsPollSeconds, status?.AppliedBatchIntervalSeconds, status?.ConfigurationAppliedAt, status?.ConfigurationFailure, status?.AppliedFeatures);
+            Bound<AgentSettingsObservation>? status = await db.AgentStatuses.Where(x => x.Id == registration.Id)
+                .Select(x => new Bound<AgentSettingsObservation>(x.DeviceId, x.DeviceGeneration,
+                    new AgentSettingsObservation(registration.CreatedAt, x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds,
+                        x.ConfigurationReportedAt, x.AppliedConfigurationRevision, x.AppliedHeartbeatSeconds, x.AppliedSettingsPollSeconds,
+                        x.AppliedBatchIntervalSeconds, x.ConfigurationAppliedAt, x.ConfigurationFailure, x.AppliedFeatures))).SingleOrDefaultAsync(token);
+            agent = status?.For(device) ?? new(registration.CreatedAt, null, 30, null, null, null, null, null, null, null);
         }
         AgentSettingsStatus result = AgentSettingsStatusFormatter.Create(device, desired, agent, clock.GetUtcNow());
         await transaction.CommitAsync(token);
         return result;
     }
 
+    private sealed record LogReport(DateTimeOffset? ReceivedAt, int HeartbeatSafetyIntervalSeconds, string? Json);
+    private sealed record Receipt(DateTimeOffset EnqueuedAt, DateTimeOffset ReceivedAt, long RowId);
     private sealed record Heartbeat(long RowId, Guid Id, Guid DeviceId, long DeviceGeneration, DateTimeOffset? LastHeartbeatAt,
         int HeartbeatSafetyIntervalSeconds, string? RuntimeVersion, string? Modules);
 
@@ -210,9 +220,9 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             if (loss.IsValid()) metricLoss = new(lossReportedAt, loss);
         }
 
-        var receipt = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == registration.Id && !EF.Property<bool>(x, "PendingDelivery"))
+        Receipt? receipt = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == registration.Id && !EF.Property<bool>(x, "PendingDelivery"))
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
-            .Select(x => new { x.EnqueuedAt, x.ReceivedAt, x.RowId }).FirstOrDefaultAsync(token);
+            .Select(x => new Receipt(x.EnqueuedAt, x.ReceivedAt, x.RowId)).FirstOrDefaultAsync(token);
         DateTimeOffset? enqueuedAt = inbox?.LastBatchEnqueuedAt;
         DateTimeOffset? receivedAt = inbox?.LastBatchReceivedAt;
         if (receipt is not null && (receivedAt is null || receipt.ReceivedAt > receivedAt ||

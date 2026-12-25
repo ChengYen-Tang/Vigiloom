@@ -18,6 +18,7 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
 {
     private const int HeaderSize = 17;
     private const int MaximumBatchBytes = 256 * 1024;
+    private const int MaximumMembersPerWrite = 64;
     internal StabilityOptions Options => options;
 
     internal static DiagnosticBatch Capture(DiagnosticSignal signal, Guid? instanceId, IMessage message)
@@ -37,14 +38,30 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         try
         {
             HashSet<(Guid ServiceId, DiagnosticSignal Signal)> reception = [];
+            List<SortedSetEntry> entries = new(Math.Min(batches.Count, MaximumMembersPerWrite));
+            int bytes = 0;
+            Guid currentService = default;
             for (int index = 0; index < batches.Count;)
             {
+                token.ThrowIfCancellationRequested();
                 (Guid serviceId, DiagnosticBatch batch) = batches[index];
                 byte[] member = Pack(batches, ref index);
-                await AppendAsync(serviceId, receivedAt, member, token, policy ?? options);
+                // Keep each transaction on one minute key and bound both the payload and command size.
+                if (entries.Count > 0 && (currentService != serviceId || entries.Count == MaximumMembersPerWrite ||
+                    bytes + member.Length > MaximumBatchBytes + HeaderSize))
+                {
+                    await AppendAsync(currentService, receivedAt, entries, token, policy ?? options);
+                    entries.Clear();
+                    bytes = 0;
+                }
+                currentService = serviceId;
+                entries.Add(new(member, receivedAt.ToUnixTimeMilliseconds()));
+                bytes += member.Length;
                 reception.Add((serviceId, batch.Signal));
             }
-            if (reception.Count > 0) await MarkReceivedAsync(reception, receivedAt, token);
+            if (entries.Count == 0) return;
+            await AppendAsync(currentService, receivedAt, entries, token, policy ?? options);
+            await MarkReceivedAsync(reception, receivedAt, token);
         }
         catch (RedisException error) when (!token.IsCancellationRequested)
         {
@@ -117,7 +134,7 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         return member;
     }
 
-    private async Task AppendAsync(Guid serviceId, DateTimeOffset receivedAt, byte[] member,
+    private async Task AppendAsync(Guid serviceId, DateTimeOffset receivedAt, List<SortedSetEntry> entries,
         CancellationToken token, StabilityOptions current)
     {
         long minute = Minute(receivedAt);
@@ -125,7 +142,9 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         DateTime expires = DateTimeOffset.FromUnixTimeSeconds((minute + 1) * 60)
             .AddMinutes(current.BufferMinutes).UtcDateTime;
         ITransaction transaction = connection.GetDatabase().CreateTransaction();
-        Task<bool> added = transaction.SortedSetAddAsync(key, member, receivedAt.ToUnixTimeMilliseconds(), When.NotExists);
+        Task added = entries.Count == 1
+            ? transaction.SortedSetAddAsync(key, entries[0].Element, entries[0].Score, When.NotExists)
+            : transaction.SortedSetAddAsync(key, entries.ToArray(), When.NotExists);
         // Retain a single extra entry as proof of overflow. Only the first limit entries are archived.
         Task<long> trimmed = transaction.SortedSetRemoveRangeByRankAsync(key, options.BatchesPerMinute + 1, -1);
         Task<bool> expiry = transaction.KeyExpireAsync(key, expires);

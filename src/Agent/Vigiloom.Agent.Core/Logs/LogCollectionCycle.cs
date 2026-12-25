@@ -44,13 +44,19 @@ public sealed class LogCollectionCycle(AgentSettingsOwner owner, DurableBatchQue
                 LogCursor? cursor = await queue.ReadLogCursorAsync(owner, setting.SourceId, token);
                 // A previous build may have bound the source before a permission failure.
                 string? initial = cursor?.Position is null ? reader.InitialCursor(token) : null;
-                if ((cursor?.Generation != setting.Generation || initial is not null) &&
-                    !await queue.BindLogSourceAsync(owner, setting.SourceId, cursor?.Generation, setting.Generation, false, token,
-                        initial))
-                { results.Add(Observed(setting.SourceId, LogSourceCycleStatus.Conflict, 0)); continue; }
+                if (cursor?.Generation != setting.Generation || initial is not null)
+                {
+                    if (!await queue.BindLogSourceAsync(owner, setting.SourceId, cursor?.Generation, setting.Generation, false, token, initial))
+                    {
+                        results.Add(Observed(setting.SourceId, LogSourceCycleStatus.Conflict, 0));
+                        continue;
+                    }
+                    // Re-read after binding. Otherwise reuse this pass's position, still checked at enqueue.
+                    cursor = null;
+                }
                 LogSource source = new(setting.SourceId, setting.Generation, setting.Kind, setting.Name, setting.ParserVersion);
                 LogCollectBatchResult outcome = await collector.CollectBatchAsync(owner, source, reader,
-                    Math.Min(Math.Min(MaximumPerSource, snapshot.MaxBatchRecords), MaximumPerCycle - totalQueued), stillCurrent, settingsSaveToken, token);
+                    Math.Min(Math.Min(MaximumPerSource, snapshot.MaxBatchRecords), MaximumPerCycle - totalQueued), stillCurrent, settingsSaveToken, cursor, token);
                 queued = outcome.Count;
                 totalQueued += queued;
                 LogSourceCycleStatus status = outcome.Status switch

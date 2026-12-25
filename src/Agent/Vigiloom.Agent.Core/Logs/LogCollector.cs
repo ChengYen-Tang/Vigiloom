@@ -31,8 +31,12 @@ public sealed record LogCollectBatchResult(LogCollectStatus Status, int Count, b
 public sealed class LogCollector(DurableBatchQueue queue, TimeProvider clock)
 {
     /// <summary>Queues a bounded run from one source and advances only the cursor covered by that batch.</summary>
-    public async Task<LogCollectBatchResult> CollectBatchAsync(AgentSettingsOwner owner, LogSource source,
+    public Task<LogCollectBatchResult> CollectBatchAsync(AgentSettingsOwner owner, LogSource source,
         ILogSourceReader reader, int maximumItems, Func<bool> stillCurrent, Guid? settingsSaveToken, CancellationToken token)
+        => CollectBatchAsync(owner, source, reader, maximumItems, stillCurrent, settingsSaveToken, null, token);
+
+    internal async Task<LogCollectBatchResult> CollectBatchAsync(AgentSettingsOwner owner, LogSource source,
+        ILogSourceReader reader, int maximumItems, Func<bool> stillCurrent, Guid? settingsSaveToken, LogCursor? current, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(source);
@@ -40,7 +44,8 @@ public sealed class LogCollector(DurableBatchQueue queue, TimeProvider clock)
         ArgumentNullException.ThrowIfNull(stillCurrent);
         if (maximumItems is < 1 or > AgentLogBatchCodec.MaximumItems) throw new ArgumentOutOfRangeException(nameof(maximumItems));
         if (!stillCurrent()) return new(LogCollectStatus.SettingsChanged, 0, false);
-        LogCursor? current = await queue.ReadLogCursorAsync(owner, source.Id, token);
+        token.ThrowIfCancellationRequested();
+        current ??= await queue.ReadLogCursorAsync(owner, source.Id, token);
         if (current is null || current.Generation != source.Generation) return new(LogCollectStatus.CursorConflict, 0, false);
         string? position = current.Position;
         List<AgentLogRecord> items = new(maximumItems);

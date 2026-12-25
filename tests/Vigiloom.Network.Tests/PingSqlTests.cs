@@ -110,6 +110,68 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    public Task StatusRetainsSettingsWithoutTargetsAndTargetsWithoutSettings() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        (Device device, _) = await SeedAsync(resources, token);
+        Guid id = device.Id;
+        byte[] version = device.Version;
+        string address = device.Address;
+        Task<DevicePingStatus> ReadAsync() => store.GetStatusAsync(id, [address], Convert.ToBase64String(version), token);
+
+        DevicePingStatus empty = await ReadAsync();
+        Assert.AreEqual(new PingPolicy(30, 2, 3, 2), empty.Policy);
+        Assert.AreEqual(Reachability.Unknown, empty.Targets.Single().State);
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            db.PingTargets.Add(new PingTargetState
+            {
+                DeviceId = id, DeviceVersion = version, Target = address, Enabled = true, DueAt = clock.Now,
+                State = Reachability.Reachable, MeasuredAt = clock.Now, Outcome = PingOutcome.Success
+            });
+            await db.SaveChangesAsync(token);
+        }
+        DevicePingStatus current = await ReadAsync();
+        Assert.AreEqual(empty.Policy, current.Policy);
+        Assert.AreEqual(Reachability.Reachable, current.Targets.Single().State);
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            db.PingSettings.Add(new PingSetting { IntervalSeconds = 75, TimeoutSeconds = 4, FailureThreshold = 5, SuccessThreshold = 1 });
+            await db.PingTargets.ExecuteUpdateAsync(update => update.SetProperty(t => t.Enabled, false), token);
+            await db.SaveChangesAsync(token);
+        }
+        DevicePingStatus disabled = await ReadAsync();
+        Assert.AreEqual(new PingPolicy(75, 4, 5, 1), disabled.Policy);
+        Assert.AreEqual(Reachability.Unknown, disabled.Targets.Single().State);
+        DevicePingStatus noTargets = await store.GetStatusAsync(id, [], Convert.ToBase64String(version), token);
+        Assert.IsEmpty(noTargets.Targets);
+        Assert.AreEqual(disabled.Policy, noTargets.Policy);
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await store.GetStatusesAsync([new(id, version, [address])], token);
+        Assert.AreEqual(disabled.Policy, batch[id].Policy);
+        Assert.AreEqual(disabled.Targets.Single(), batch[id].Targets.Single());
+    });
+
+    [TestMethod]
+    public Task StatusQueriesSupportIndependentModelsInOneProcess() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        await using NetworkDbContext setup = network.CreateDbContext();
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(setup.Database.GetConnectionString(), sql => sql.UseCompatibilityLevel(150))
+            .EnableServiceProviderCaching(false).Options;
+        Factory<NetworkDbContext> isolated = new(() => new NetworkDbContext(options));
+        TestDevicePingSource source = new(resources);
+        TestClock clock = new();
+        PingStore first = new(network, source, clock);
+        PingStore second = new(isolated, source, clock);
+        Guid id = Guid.CreateVersion7();
+        DevicePingStatus single = await first.GetStatusAsync(id, ["a"], "AQ==", token);
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await second.GetStatusesAsync([new(id, [1], ["a"])], token);
+        Assert.AreEqual(single.Policy, batch[id].Policy);
+        Assert.AreEqual(single.Targets.Single(), batch[id].Targets.Single());
+    });
+
+    [TestMethod]
     public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
@@ -1263,6 +1325,11 @@ public sealed class PingSqlTests
         PingHistoryPage first = await reader.QueryAsync(query, token);
         PingHistoryPage second = await reader.QueryAsync(query with { Page = 2 }, token);
         Assert.AreEqual(60L, first.Total);
+        Assert.AreEqual(start, second.LastObservedAt);
+        PingHistoryPage empty = await reader.QueryAsync(query with { Target = "absent" }, token);
+        Assert.AreEqual(0L, empty.Total);
+        Assert.IsFalse(empty.RollupsPending);
+        Assert.IsNull(empty.LastObservedAt);
         Assert.HasCount(50, first.Items); Assert.HasCount(10, second.Items);
         Assert.AreEqual(0d, first.Items[0].LatencyMilliseconds);
         Assert.AreEqual(50d, second.Items[0].LatencyMilliseconds);
