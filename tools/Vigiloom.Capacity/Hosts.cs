@@ -39,7 +39,7 @@ internal sealed class Hosts(string connection, int count, AgentTraffic? traffic,
         return Burst.RunAsync("agent", count, lanes, async (index, ct) =>
         {
             RegisteredAgentIdentity identity = identities[index];
-            AgentHeartbeatReport report = new(1, epoch, round + 1, null);
+            AgentHeartbeatReport report = Report(round + 1);
             if (traffic is not null) await traffic.HeartbeatAsync(index, report, ct);
             else if (await heartbeat.RecordAsync(identity, report, ct) != AgentIdentityStatus.Success)
                 throw new InvalidOperationException("Heartbeat rejected.");
@@ -68,15 +68,24 @@ internal sealed class Hosts(string connection, int count, AgentTraffic? traffic,
         await VerifyAsync(rounds - 1, token);
     }
 
-    public async Task VerifyAsync(int round, CancellationToken token)
+    public AgentHeartbeatReport Report(int sequence) => new(1, epoch, sequence, null);
+
+    public async Task VerifyHeartbeatsAsync(int sequence, CancellationToken token)
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         HashSet<Guid> expected = identities.Select(identity => identity.AgentId).ToHashSet();
-        int sequence = round + 1;
         Guid[] current = await db.AgentStatuses.Where(status => status.QueueReportEpoch == epoch &&
             status.QueueReportSequence == sequence && status.LastHeartbeatAt != null).Select(status => status.Id).ToArrayAsync(token);
         if (!expected.SetEquals(current))
             throw new InvalidOperationException("Agent heartbeat sequence mismatch.");
+    }
+
+    public async Task VerifyAsync(int round, CancellationToken token)
+    {
+        int sequence = round + 1;
+        await VerifyHeartbeatsAsync(sequence, token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        HashSet<Guid> expected = identities.Select(identity => identity.AgentId).ToHashSet();
         Guid[] receipts = await db.ReceivedBatches.GroupBy(batch => batch.AgentId)
             .Where(group => group.Count() == sequence).Select(group => group.Key).ToArrayAsync(token);
         Guid[] metrics = await db.HostMetrics.GroupBy(metric => metric.AgentId)

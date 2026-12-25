@@ -21,6 +21,24 @@ if (args is ["transport", string rabbit, string garnet])
     return;
 }
 
+if (args is ["channels", string clients, string parallel, string spread, string instances])
+{
+    if (!int.TryParse(clients, out int count) || count is < 1 or > 1000 ||
+        !int.TryParse(parallel, out int concurrency) || concurrency < 1 || concurrency > count ||
+        !int.TryParse(spread, out int spreadMs) || spreadMs is < 0 or > 30000 ||
+        !int.TryParse(instances, out int replicas) || replicas is < 1 or > 3)
+        throw new ArgumentException("Specify 1–1,000 channels, connection concurrency up to that count, a heartbeat spread of 0–30,000 ms and 1–3 Hosts.");
+    using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(5));
+    try
+    {
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(),
+            (database, token) => ChannelProbe.RunAsync(database.ConnectionString, count, concurrency, spreadMs, replicas, token), timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(new { reconciled = true }));
+    }
+    finally { SqlTestDatabase.CompleteRun(); }
+    return;
+}
+
 if (args is ["host-logs", string batchSize])
 {
     if (!int.TryParse(batchSize, out int size) || size is not (1 or 10 or 25 or 50 or 100))

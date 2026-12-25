@@ -157,3 +157,15 @@ try {
 ```
 
 Warm up the listener subscription and wait for every loopback HTTP stream to report ready. The first wave times 50,000 in-process marks combined into one publication at publisher startup. The next wave marks two different areas immediately after the last client receives the first wave. Verify both messages on every stream, alternating administrator and read-only claims. A mismatch or a 45-second timeout fails the test. Repeat three times per revision with the same test files. This measures two relays and the Web SSE endpoint with injected roles. It excludes login, Gateway, browser refresh and rendering.
+
+## Agent WebSocket admission
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- channels 1000 64 0 2
+```
+
+Arguments are the number of simulated Agents (1–1,000), parallel connection attempts (1 through the Agent count), spread of heartbeat starts in milliseconds (0–30,000), and HostMonitoring replicas (1–3). Use 100, 500 and 1,000 connections with 64 lanes. Compare 1, 2 and 3 Hosts with zero spread and one Host with 1,500 ms spread. Repeat in reverse order. Between invocations allow loopback sockets in TIME_WAIT to drain. Each channel opens a client and a proxy connection. Leave room for a full reconnect and the SQL and Resources traffic. Stop before exhausting ephemeral ports or available memory.
+
+Each run establishes queue sessions, connects every client via Gateway using WebSockets and sends one minimal heartbeat per connection from a common start signal. It disconnects all clients, reconnects them and repeats with the next sequence. Each Host runs a separate loopback Kestrel application with its own SQL pool. All share one isolated database and Resources service. Require the expected channel total and participation by each Host when there are enough clients. The run checks every Agent's persisted epoch and sequence after each round. It revokes one Agent in round two and checks for 401 both on the established channel and at a new WebSocket handshake, then verifies the sequence again.
+
+Read `replies` before interpreting `reconciled`. A 429 is a rejected hub invocation. The probe retries those once at 16 lanes to verify recovery. The deployed Agent waits for its next heartbeat period. Other initial reply codes besides 204 and 429, failed retries, dropped connections and a five-minute overall timeout fail the run. Invocation percentiles include rejections and exclude scheduling lag and retries. CPU, GC and memory cover clients and all web applications in one process. Peak working set is cumulative. This exercise excludes full Agent payloads, TLS, cross-machine latency and long-lived idle connections.
