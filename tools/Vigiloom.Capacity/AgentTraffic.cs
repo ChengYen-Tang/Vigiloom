@@ -24,17 +24,19 @@ internal sealed class AgentTraffic : IAsyncDisposable
     private readonly string resources;
     private readonly MetricTraffic? telemetry;
 
-    public AgentTraffic(string connection, string address, int count, MetricTraffic? telemetry)
+    public AgentTraffic(string connection, string address, int count, MetricTraffic? telemetry, string? operations = null)
     {
         resources = address;
         this.telemetry = telemetry;
         credentials = new string[count];
         Identities = new RegisteredAgentIdentity[count];
-        host = ProbeServer.Start<MonitoringHost::Program>(new()
+        Dictionary<string, string?> settings = new()
         {
             ["ConnectionStrings:HostMonitoring"] = connection,
             ["Services:Resources:Url"] = resources
-        }, keys: keys);
+        };
+        if (operations is not null) settings["Services:Operations:Url"] = operations;
+        host = ProbeServer.Start<MonitoringHost::Program>(settings, keys: keys);
     }
 
     public RegisteredAgentIdentity[] Identities { get; }
@@ -80,8 +82,8 @@ internal sealed class AgentTraffic : IAsyncDisposable
     public Task HeartbeatAsync(int index, AgentHeartbeatReport heartbeat, CancellationToken token) =>
         SendAsync(index, "heartbeat", JsonContent.Create(heartbeat), token);
 
-    public Task UploadAsync(int index, byte[] bytes, CancellationToken token) =>
-        SendAsync(index, "batches", new ByteArrayContent(bytes) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } }, token);
+    public Task UploadAsync(int index, byte[] bytes, CancellationToken token, HttpStatusCode expected = HttpStatusCode.NoContent) =>
+        SendAsync(index, "batches", new ByteArrayContent(bytes) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } }, token, expected);
 
     public Task ExpectUnauthorizedAsync(AgentHeartbeatReport heartbeat, CancellationToken token) =>
         SendAsync(0, "heartbeat", JsonContent.Create(heartbeat), token, HttpStatusCode.Unauthorized);

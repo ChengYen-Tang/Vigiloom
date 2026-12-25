@@ -21,6 +21,21 @@ if (args is ["transport", string rabbit, string garnet])
     return;
 }
 
+if (args is ["host-logs", string batchSize])
+{
+    if (!int.TryParse(batchSize, out int size) || size is not (1 or 10 or 25 or 50 or 100))
+        throw new ArgumentException("Specify a log batch of 1, 10, 25, 50 or 100.");
+    using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(15));
+    try
+    {
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(),
+            (database, token) => LogProbe.RunAsync(database.ConnectionString, size, token), timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(new { reconciled = true }));
+    }
+    finally { SqlTestDatabase.CompleteRun(); }
+    return;
+}
+
 bool otlp = args is [_, _, "paced-otlp", _, _];
 ushort cachePort = otlp ? ushort.Parse(args[4]) : (ushort)0;
 if (otlp && cachePort == 0) throw new ArgumentException("Expected the temporary Garnet port.");

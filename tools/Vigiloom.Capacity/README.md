@@ -79,6 +79,18 @@ This extends the Gateway profile with a separate loopback Observability server. 
 
 Require HTTP 200, protobuf and no partial rejection. Check each service's SQL cursor count and aggregate totals. After timing stops, read each service's latest metric reception time and corresponding minute from Garnet. Require a complete minute and an instance-bound final export matching the generated protobuf and timestamp. This checks the newest diagnostic sample per service. It does not prove retention of every previous export. Reported OTLP bytes are uncompressed request bodies only.
 
+## Journal bursts and lost delivery responses
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- host-logs 100
+```
+
+Choose 1, 10, 25, 50 or 100 records per batch. One hundred synthetic Agents each send 100 small distinct journal messages in source order per burst. Each original batch is immediately sent again through Gateway after the first acknowledgment. Sixteen concurrent senders share loopback Gateway, Resources, Host Monitoring and Operations. All three bursts have the same number of records. The first is cold. P95 is the time for one Agent's 100 records including retries. Body bytes cover original batches only.
+
+A separate final burst sends one batch per Agent. Test middleware on the temporary Operations server aborts the connection as it prepares the HTTP 200 response. Host Monitoring must return 503 for each affected request, with 100 receipts pending and all expected log rows already present. Disable the fault and resend exactly those batches. The reconnect timer measures the resend phase alone. The fault round total also includes checking intermediate state.
+
+After each round compare all log identities with the generated Agent and batch IDs, then read the current burst through the product log reader and compare original text and source per message. Check receipt completion, message IDs, timeline links and security delivery references through the pending outbox. These cross-schema checks run only in the isolated test database outside normal timed bursts. Dispatch workers are disabled, so this measures the durable handoff up to Operations and excludes downstream RabbitMQ and Security consumption. No actual Agent queue, reconnect policy, native journal or Windows event parsing is involved.
+
 ## Host metric insert contention
 
 ```powershell

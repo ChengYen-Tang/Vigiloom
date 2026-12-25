@@ -30,14 +30,14 @@ internal static class ProbeServer
         });
 
     internal static WebApplicationFactory<T> Start<T>(Dictionary<string, string?> settings, DateTimeOffset? sampleTime = null,
-        IDataProtectionProvider? keys = null) where T : class
+        IDataProtectionProvider? keys = null, IStartupFilter? filter = null) where T : class
     {
         string name = typeof(T).Assembly.GetName().Name!;
         string root = Path.GetFullPath(Path.Combine("src", "Hosts", name));
         if (!File.Exists(Path.Combine(root, $"{name}.csproj")))
             throw new InvalidOperationException("Run the capacity probe from the repository root.");
         Environment.SetEnvironmentVariable("ASPNETCORE_TEST_CONTENTROOT_" + name.Replace('.', '_').ToUpperInvariant(), root);
-        WebApplicationFactory<T> host = new ProbeHost<T>(settings, sampleTime, keys);
+        WebApplicationFactory<T> host = new ProbeHost<T>(settings, sampleTime, keys, filter);
         host.UseKestrel(0);
         return host;
     }
@@ -47,7 +47,8 @@ internal static class ProbeServer
         public override DateTimeOffset GetUtcNow() => sampleTime;
     }
 
-    private sealed class ProbeHost<T>(Dictionary<string, string?> settings, DateTimeOffset? sampleTime, IDataProtectionProvider? keys)
+    private sealed class ProbeHost<T>(Dictionary<string, string?> settings, DateTimeOffset? sampleTime, IDataProtectionProvider? keys,
+        IStartupFilter? filter)
         : WebApplicationFactory<T> where T : class
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -63,6 +64,7 @@ internal static class ProbeServer
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostedService>();
+                if (filter is not null) services.AddSingleton(filter);
                 if (sampleTime.HasValue) services.AddSingleton<TimeProvider>(new MeasurementClock(sampleTime.Value));
                 services.RemoveAll<IDataProtectionProvider>();
                 services.AddSingleton<IDataProtectionProvider>(keys ?? new EphemeralDataProtectionProvider());
