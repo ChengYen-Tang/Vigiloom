@@ -25,9 +25,8 @@ public sealed class OtlpNetworkTests(TestContext context)
     [TestMethod]
     public Task OnlyAdministratorsCanChangeTheSharedPolicy() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, outer) =>
-        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (users, token) =>
+        await IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(users.ConnectionString, token);
             using WebApplicationFactory<ObservabilityHost::Program> observation = new WebApplicationFactory<ObservabilityHost::Program>().WithWebHostBuilder(host =>
             {
                 host.UseSetting("ConnectionStrings:Observability", database.ConnectionString);

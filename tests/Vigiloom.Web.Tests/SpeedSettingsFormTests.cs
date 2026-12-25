@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -18,9 +17,8 @@ public sealed class SpeedSettingsFormTests(TestContext context)
 {
     [TestMethod]
     public Task ScheduleAndRetentionFormsKeepIndependentVersions() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Schedule schedule = new(); Retention retention = new(schedule);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {

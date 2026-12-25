@@ -12,7 +12,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -25,9 +24,8 @@ public sealed class AgentSettingsFormTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorCanSaveAndResetDeviceOverride() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid deviceId = Guid.CreateVersion7();
             Settings settings = new();
             Metrics metrics = new();

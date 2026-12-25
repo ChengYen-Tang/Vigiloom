@@ -12,7 +12,6 @@ using Microsoft.Extensions.Primitives;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
@@ -29,9 +28,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class ServiceDetailsInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanOpenRelatedLogsAndTracesForAService() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanOpenRelatedLogsAndTracesForAService() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid id = Guid.CreateVersion7();
         ServiceHandler data = new(id);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

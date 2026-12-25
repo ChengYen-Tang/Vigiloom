@@ -8,7 +8,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -22,9 +21,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class PingHistoryInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanFilterPingHistoryAndRejectAnInvertedRange() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanFilterPingHistoryAndRejectAnInvertedRange() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid id = Guid.CreateVersion7();
         History? history = new();
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

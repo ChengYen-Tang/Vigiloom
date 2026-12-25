@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -25,9 +24,8 @@ public sealed class RemoteRetentionPageTests(TestContext context)
     [DataRow(false)]
     [DataRow(true)]
     public Task AdministratorPreviewsAndConfirmsRetention(bool telemetry) =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             RetentionHandler handler = new(telemetry);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
@@ -79,9 +77,8 @@ public sealed class RemoteRetentionPageTests(TestContext context)
 
     [TestMethod]
     public Task StabilitySettingsAllowAdministratorOnlyAndPreserveSubmittedPolicy() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             StabilityHandler handler = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {

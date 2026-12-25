@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -20,9 +19,8 @@ public sealed class ServiceInstanceFormTests(TestContext context)
 {
     [TestMethod]
     public Task OnlyAdministratorCanRetireAndRestoreInstanceThroughApi() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid service = Guid.CreateVersion7(); Guid instance = Guid.CreateVersion7();
             InstanceHandler observation = new(service, instance);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

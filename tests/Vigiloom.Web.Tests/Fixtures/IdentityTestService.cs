@@ -37,7 +37,13 @@ internal sealed class IdentityTestService : IDisposable
         await db.SaveChangesAsync(token);
     }
 
-    public static async Task<IdentityTestService> StartAsync(string connectionString, CancellationToken token, bool seedAccounts = true)
+    public static Task<IdentityTestService> StartAsync(string connectionString, CancellationToken token, bool seedAccounts = true) =>
+        StartAsync(connectionString, token, seedAccounts, migrate: true);
+
+    internal static Task<IdentityTestService> StartMigratedAsync(string connectionString, CancellationToken token) =>
+        StartAsync(connectionString, token, seedAccounts: true, migrate: false);
+
+    private static async Task<IdentityTestService> StartAsync(string connectionString, CancellationToken token, bool seedAccounts, bool migrate)
     {
         WebApplicationFactory<IdentityHost::Program> factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
         {
@@ -50,7 +56,11 @@ internal sealed class IdentityTestService : IDisposable
             factory.UseKestrel(0);
             factory.StartServer();
             IDbContextFactory<IdentityAccessDbContext> contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            if (migrate)
+            {
+                await using IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token);
+                await db.Database.MigrateAsync(token);
+            }
             await RoleInitializer.InitializeAsync(contexts, token);
             await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
             {

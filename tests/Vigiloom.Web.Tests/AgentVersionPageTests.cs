@@ -11,7 +11,6 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.AgentVersions;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.HostMonitoring;
@@ -26,9 +25,8 @@ public sealed class AgentVersionPageTests(TestContext context)
 {
     [TestMethod]
     public Task ShowsUpdateStatusAndRestrictsAssignmentToAdministrator() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Guid package = Guid.CreateVersion7();
             Versions? versions = new(agent, package);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

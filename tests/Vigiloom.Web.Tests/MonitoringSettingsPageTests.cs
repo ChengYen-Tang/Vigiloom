@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Web.HostMonitoring;
 
@@ -22,9 +21,8 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorCanSetMetricThresholdAndInvalidValuesDoNotSave() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Thresholds thresholds = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
@@ -67,9 +65,8 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
 
     [TestMethod]
     public Task AdministratorPreviewsAndConfirmsRetention() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Retention retention = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
@@ -100,9 +97,8 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
 
     [TestMethod]
     public Task AdministratorCanSaveAndStaleOrInvalidSettingsAreRejected() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             TestPingSettings settings = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {

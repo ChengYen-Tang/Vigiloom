@@ -31,7 +31,6 @@ using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Web.HostMonitoring;
-using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
 
@@ -45,9 +44,8 @@ public sealed class HostDetailsSnapshotBrowserTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public Task ReaderCanInspectMetricsAndPageHostLogs() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanInspectMetricsAndPageHostLogs() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid deviceId = Guid.CreateVersion7(); SnapshotClient data = new();
         using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, data, deviceId);
         factory.UseKestrel(0); factory.StartServer();
@@ -229,9 +227,8 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task WindowsPatchEvidenceSurvivesPaging() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task WindowsPatchEvidenceSurvivesPaging() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid deviceId = Guid.CreateVersion7();
         using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
         factory.UseKestrel(0);
@@ -261,9 +258,8 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task SecurityEvidenceFollowsVisiblePriorityOrder() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task SecurityEvidenceFollowsVisiblePriorityOrder() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid deviceId = Guid.CreateVersion7();
         using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
         using HttpClient client = PingTestSite.Client(factory);
@@ -299,9 +295,8 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task FedoraArchiveShowsPackageEvidence() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task FedoraArchiveShowsPackageEvidence() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid deviceId = Guid.CreateVersion7();
         using WebApplicationFactory<Program> site = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
         using WebApplicationFactory<Program> factory = site.WithWebHostBuilder(builder =>

@@ -33,9 +33,8 @@ public sealed class SpeedJourneyTests
     [TestMethod]
     [Timeout(180000, CooperativeCancellation = true)]
     public Task ScheduledMeasurementAppearsInHistory() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, outerToken) =>
-        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDatabase, token) =>
+        await IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(identityDatabase.ConnectionString, token);
         GlobalConfiguration.Configuration.UseNoOpLogProvider();
         await HangfireSchemaInstaller.InstallAsync(database.ConnectionString, token);
         DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,

@@ -10,7 +10,6 @@ using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Vulnerabilities;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Events;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
@@ -24,9 +23,8 @@ public sealed class EventTimelinePageTests(TestContext context)
 {
     [TestMethod]
     public Task DisplaysEmptyResultsAndRejectsInvertedDates() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
