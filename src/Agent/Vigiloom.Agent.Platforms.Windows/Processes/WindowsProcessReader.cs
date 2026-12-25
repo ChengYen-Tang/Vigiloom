@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Windows.Processes;
@@ -30,7 +31,7 @@ public static class WindowsProcessReader
                 using ManagementObject row = (ManagementObject)iterator.Current;
                 if (result.Count == ProcessReader.MaximumProcesses) { reasons |= InventoryPartialReason.Truncated; break; }
                 if (row["ProcessId"] is not uint id || id > int.MaxValue ||
-                    row["Name"] is not string name || string.IsNullOrWhiteSpace(name) || name.Length > 2048 || name.Any(char.IsControl) ||
+                    row["Name"] is not string name || string.IsNullOrWhiteSpace(name) || name.Length > 2048 || TextValidation.ContainsControl(name) ||
                     row["CreationDate"] is not string raw || !TryParseCreation(raw, out long creation))
                 {
                     reasons |= InventoryPartialReason.Other;

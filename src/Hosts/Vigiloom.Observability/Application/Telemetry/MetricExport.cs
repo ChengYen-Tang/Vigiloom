@@ -1,4 +1,3 @@
-using Google.Protobuf;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -15,7 +14,8 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
     private const int MaximumGroups = 256;
     private const int MaximumPoints = 10_000;
-    private sealed record Group(ResourceMetrics Resource, ScopeMetrics Scope, ResourceIdentity Identity, MetricIngestion.MetricGroup Data);
+    private sealed record Group(ResourceMetrics Resource, ScopeMetrics Scope, ResourceIdentity Identity,
+        Metric Original, MetricIngestion.MetricGroup Data);
 
     internal async Task<ExportResult> WriteAsync(bool isSelf, ExportMetricsServiceRequest request, CancellationToken token)
     {
@@ -28,7 +28,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
         foreach (ScopeMetrics? scope in resource.ScopeMetrics)
         foreach (Metric? metric in scope.Metrics)
         {
-            int count = Count(metric);
+            int count = MetricIngestion.Count(metric);
             if (count < 0 || (totalPoints += count) > MaximumPoints) return new(ExportStatus.Invalid, 0);
         }
         long rejected = 0;
@@ -39,12 +39,12 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             foreach (ScopeMetrics scope in resource.ScopeMetrics)
             foreach (Metric metric in scope.Metrics)
             {
-                int count = Count(metric);
+                int count = MetricIngestion.Count(metric);
                 if (count == 0) continue;
                 if (identity is null ||
                     !MetricIngestion.TryPrepare(resource, scope, metric, out MetricIngestion.MetricGroup? data) || data is null)
                     rejected += count;
-                else groups.Add(new(resource, scope, identity, data));
+                else groups.Add(new(resource, scope, identity, metric, data));
             }
         }
         ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
@@ -68,43 +68,32 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             ServiceKey key = ServiceKey.From(group.Identity);
             ServiceReceptionBinding? binding = instances.GetBinding(key);
             if (binding is null)
-            { rejected += group.Data.Points.Count; serviceNotAuthorized = true; continue; }
+            { rejected += group.Data.Points.Length; serviceNotAuthorized = true; continue; }
             if (MetricIngestion.CheckTimes(group.Data, binding.ApprovedAt, received) != MetricIngestionStatus.Accepted)
-            { rejected += group.Data.Points.Count; continue; }
+            { rejected += group.Data.Points.Length; continue; }
             InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
             if (instance.Status == InstanceResolutionStatus.Busy) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
-            { rejected += group.Data.Points.Count; continue; }
+            { rejected += group.Data.Points.Length; continue; }
             if (diagnostics is not null && !group.Data.Metadata.Name.StartsWith("otelcol_", StringComparison.Ordinal))
             {
                 await StabilityMetricWriter.RecordAsync(db, binding.MetricSeriesScope, binding.ServiceId, instance.InstanceId,
                     group.Resource, group.Scope, group.Data, received, policy!, token);
-                Metric metric = group.Data.Metadata.Clone();
-                foreach (MetricIngestion.MetricValue value in group.Data.Points)
-                {
-                    switch (value.Message)
-                    {
-                        case HistogramDataPoint point: metric.Histogram.DataPoints.Add(point); break;
-                        case ExponentialHistogramDataPoint point: metric.ExponentialHistogram.DataPoints.Add(point); break;
-                        case SummaryDataPoint point: metric.Summary.DataPoints.Add(point); break;
-                        case NumberDataPoint point when metric.Gauge is not null: metric.Gauge.DataPoints.Add(point); break;
-                        case NumberDataPoint point: metric.Sum.DataPoints.Add(point); break;
-                    }
-                }
+                // Admission is per metric. Serialize that metric alone, excluding any rejected siblings.
                 ExportMetricsServiceRequest payload = new()
                 {
                     ResourceMetrics = { new ResourceMetrics { Resource = group.Resource.Resource,
                         SchemaUrl = group.Resource.SchemaUrl, ScopeMetrics = { new ScopeMetrics
-                        { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl, Metrics = { metric } } } } }
+                        { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl, Metrics = { group.Original } } } } }
                 };
-                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Metric, instance.InstanceId, payload.ToByteArray())));
+                buffered.Add((binding.ServiceId, DiagnosticBuffer.Capture(DiagnosticSignal.Metric, instance.InstanceId, payload)));
             }
             else
             {
                 if (!MetricWindowRevisions.Add(changes, binding.ServiceId, group.Data)) return new(ExportStatus.Invalid, 0);
                 await MetricIngestion.StageAsync(db, group.Resource, group.Scope, group.Data, instance, received, token);
             }
-            accepted += group.Data.Points.Count;
+            accepted += group.Data.Points.Length;
         }
         if (accepted > 0)
         {
@@ -119,14 +108,4 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             await diagnostics.AppendExportAsync(buffered, received, policy, token);
         return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected, ServiceNotAuthorized: serviceNotAuthorized);
     }
-
-    private static int Count(Metric metric) => metric.DataCase switch
-    {
-        Metric.DataOneofCase.Gauge => metric.Gauge.DataPoints.Count,
-        Metric.DataOneofCase.Sum => metric.Sum.DataPoints.Count,
-        Metric.DataOneofCase.Histogram => metric.Histogram.DataPoints.Count,
-        Metric.DataOneofCase.ExponentialHistogram => metric.ExponentialHistogram.DataPoints.Count,
-        Metric.DataOneofCase.Summary => metric.Summary.DataPoints.Count,
-        _ => -1
-    };
 }

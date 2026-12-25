@@ -14,7 +14,9 @@ public static class HostLogLevels
             if (kind == AgentLogSourceKind.WindowsEvent && index < Windows.Length) return Windows[index];
             if (kind == AgentLogSourceKind.Journal && index < Journal.Length) return Journal[index];
         }
-        return level?.ToUpperInvariant() switch { "WARN" => "Warning", "INFO" => "Information", _ => level };
+        if (string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase)) return "Warning";
+        if (string.Equals(level, "INFO", StringComparison.OrdinalIgnoreCase)) return "Information";
+        return level;
     }
 
     public static string[] Codes(AgentLogSourceKind kind, string level)

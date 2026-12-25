@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.ServiceProcess;
 using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Windows.Processes;
@@ -51,7 +52,7 @@ public static class ServiceReader
         finally { foreach (ServiceController? service in services) service.Dispose(); }
     }
 
-    private static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 2048 && !text.Any(char.IsControl);
+    private static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 2048 && !TextValidation.ContainsControl(text);
     private static InventoryPartialReason Reason(Exception ex) => ex is UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 } ||
         ex.InnerException is UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 }
         ? InventoryPartialReason.AccessDenied : InventoryPartialReason.Other;

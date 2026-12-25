@@ -69,7 +69,7 @@ public static class AgentMetricBatchCodec
         if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= AgentBatchCodec.MaximumItems }) return false;
-        HashSet<Guid>? ids = new();
+        HashSet<Guid> ids = new(batch.Items.Count);
         foreach (AgentMetricPoint? point in batch.Items)
         {
             if (point is null || point.MessageId.Version != 7 || !ids.Add(point.MessageId) ||
@@ -84,7 +84,7 @@ public static class AgentMetricBatchCodec
     }
 
     private static bool ValidText(string? value, int limit) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !TextValidation.ContainsControl(value);
 
     private static bool RequiresDimension(AgentMetricKind kind) => kind is AgentMetricKind.CpuCorePercent or
         AgentMetricKind.VolumeTotalBytes or AgentMetricKind.VolumeAvailableBytes or

@@ -7,6 +7,7 @@ namespace Vigiloom.Agent.Core.Logs;
 public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimeProvider clock) : ILogSourceReader
 {
     private const int ReadBytes = TextRecordParser.MaximumRecordBytes + 1;
+    private const int ShortLineBytes = 4096;
     private static readonly TimeSpan IdleFlush = TimeSpan.FromSeconds(5);
 
     public async ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token)
@@ -18,7 +19,11 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
         Position? state = Decode(cursor);
-        TextFileReadResult read = await TextFileSource.ReadAsync(path, state?.File, ReadBytes, token);
+        int initial = selectedMode == TextRecordMode.SingleLine && state?.Discarding != true ? ShortLineBytes : ReadBytes;
+        TextFileReadResult read = await TextFileSource.ReadAsync(path, state?.File, initial, token);
+        // Retry from the committed cursor so an incomplete prefix never becomes a record or a gap.
+        if (read.Data.Length == ShortLineBytes && initial == ShortLineBytes && !read.Data.Span.Contains((byte)'\n'))
+            read = await TextFileSource.ReadAsync(path, state?.File, ReadBytes, token);
         if (read.Status == TextFileReadStatus.CursorInvalidated) return Lost();
         if (read.Status == TextFileReadStatus.End)
         {

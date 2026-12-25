@@ -280,9 +280,11 @@ public sealed class InventoryPublicationTests
                 [new("p42", "Worker", NumericId: 42, ProcessStartedAt: now)]]);
             await Publish(InventorySource.HostListeners, [[
                 new("a", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now),
-                new("b", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now.AddMinutes(-1)),
+                new("b", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now.AddTicks(-1)),
                 new("c", "udp", Protocol: "udp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now)]]);
-            await Publish(InventorySource.HostServices, [[new("a", "web", ServiceStatus: "Active"), new("b", "worker", ServiceStatus: "Inactive")]]);
+            await Publish(InventorySource.HostServices, [[new("a", "web", ServiceStatus: "Active"),
+                new("b", "worker", ServiceStatus: "Inactive"), new("c", "legacy", ServiceStatus: "ſtopped"),
+                new("d", "pending", ServiceStatus: "StartPending")]]);
 
             RuntimeQuery query = new(new TestFactory(options));
             Task<RuntimePage> Read(InventorySource source, string? search = null, string? state = null, string? protocol = null,
@@ -291,6 +293,8 @@ public sealed class InventoryPublicationTests
             Assert.AreEqual("Worker", Assert.ContainsSingle((await Read(InventorySource.HostProcesses, page: 2)).Items).Name);
             Assert.AreEqual(1, (await Read(InventorySource.HostProcesses, "42")).Total);
             Assert.AreEqual("web", Assert.ContainsSingle((await Read(InventorySource.HostServices, state: "running")).Items).Name);
+            Assert.AreEqual(2, (await Read(InventorySource.HostServices, state: "stopped")).Total);
+            Assert.AreEqual("pending", Assert.ContainsSingle((await Read(InventorySource.HostServices, state: "other")).Items).Name);
             Assert.AreEqual(1, (await Read(InventorySource.HostListeners, "worker", protocol: "tcp", port: 80)).Total);
             Assert.AreEqual(0, (await Read(InventorySource.HostListeners, port: 8080)).Total);
             Assert.AreEqual(0, (await query.ReadAsync(Guid.CreateVersion7(), owner.AgentId, InventorySource.HostProcesses,

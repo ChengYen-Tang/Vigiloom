@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Globalization;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
 internal sealed record MsrcRemediation(string ProductId, string? Description, string? FixedBuild, string? Supersedence, string? Subtype);
-internal sealed record MsrcProductStatus(string ProductId, int Type);
-internal sealed record MsrcSeverity(string ProductId, string Value);
+internal readonly record struct MsrcProductStatus(string ProductId, int Type);
+internal readonly record struct MsrcSeverity(string ProductId, string Value);
 internal sealed record MsrcAdvisory(string Cve, bool HasUnscopedStatus, IReadOnlyList<MsrcProductStatus> ProductStatuses, IReadOnlyList<MsrcRemediation> Remediations, bool HasCustomerActionNotice = false,
     IReadOnlyList<MsrcSeverity>? Severities = null);
 internal sealed record MsrcDocument(string Id, DateTimeOffset ModifiedAt, bool HasVulnerabilitySection, IReadOnlyDictionary<string, string> Products, IReadOnlySet<string> AmbiguousProductIds, IReadOnlySet<string> DuplicateAdvisoryIds, IReadOnlyList<MsrcAdvisory> Advisories);
@@ -116,13 +117,14 @@ internal static class MsrcCvrfReader
                             !type.TryGetInt32(out int threatType) || threatType != 3 ||
                             !threat.TryGetProperty("Description", out JsonElement description) || description.ValueKind != JsonValueKind.Object ||
                             !description.TryGetProperty("Value", out JsonElement value) || value.ValueKind != JsonValueKind.String ||
-                            value.GetString() is not ("Critical" or "Important" or "Moderate" or "Low") ||
                             !threat.TryGetProperty("ProductID", out JsonElement productIds) || productIds.ValueKind != JsonValueKind.Array) continue;
+                        string? severity = value.GetString();
+                        if (severity is not ("Critical" or "Important" or "Moderate" or "Low")) continue;
                         foreach (JsonElement product in productIds.EnumerateArray())
                         {
                             string? productId = Text(product, 128);
                             if (!products.ContainsKey(productId) || ++count > maximumRecords) throw Invalid();
-                            severities.Add(new(productId, value.GetString()!));
+                            severities.Add(new(productId, severity));
                         }
                     }
                 if (++count > maximumRecords) throw Invalid();
@@ -155,12 +157,12 @@ internal static class MsrcCvrfReader
         if (raw is null || raw.Length > limit) throw Invalid();
         string text = raw.Trim();
         if (text.Length == 0) return null;
-        return text.Any(char.IsControl) ? throw Invalid() : text;
+        return TextValidation.ContainsControl(text) ? throw Invalid() : text;
     }
     private static string Text(JsonElement value, int limit)
     {
         string? text = value.GetString();
-        return text is { Length: > 0 } && text.Length <= limit && !text.Any(char.IsControl) ? text : throw Invalid();
+        return text is { Length: > 0 } && text.Length <= limit && !TextValidation.ContainsControl(text) ? text : throw Invalid();
     }
     private static InvalidDataException Invalid() => new("Invalid MSRC CVRF document.");
 }

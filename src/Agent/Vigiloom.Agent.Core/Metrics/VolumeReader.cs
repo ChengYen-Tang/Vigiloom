@@ -1,3 +1,5 @@
+using Vigiloom.Contracts;
+
 namespace Vigiloom.Agent.Core.Metrics;
 
 /// <summary>Capacity available to the Agent's account on a local mounted volume, in bytes.</summary>
@@ -28,7 +30,7 @@ public static class VolumeReader
                 long total = drive.TotalSize;
                 long available = drive.AvailableFreeSpace;
                 if (total <= 0 || available < 0 || available > total || string.IsNullOrWhiteSpace(drive.Name) ||
-                    drive.Name.Length > 256 || drive.Name.Any(char.IsControl))
+                    drive.Name.Length > 256 || TextValidation.ContainsControl(drive.Name))
                 {
                     unavailable++;
                     continue;

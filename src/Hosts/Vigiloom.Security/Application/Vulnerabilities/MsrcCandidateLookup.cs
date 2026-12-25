@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
@@ -30,7 +31,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
         MsrcUpdateSummary? summary = null)
     {
         if (sourceId.Version != 7 || revisionId.Version != 7 || cves.Count > MaximumCves ||
-            cves.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 64 || x.Any(char.IsControl))) throw new ArgumentException("Invalid MSRC candidate request.");
+            cves.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 64 || TextValidation.ContainsControl(x))) throw new ArgumentException("Invalid MSRC candidate request.");
         HashSet<string> requested = cves.ToHashSet(StringComparer.Ordinal);
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == MsrcSnapshotStage.SourceKey, token);

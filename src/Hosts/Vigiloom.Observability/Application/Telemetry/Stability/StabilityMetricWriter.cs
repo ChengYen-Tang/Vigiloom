@@ -18,6 +18,12 @@ internal static class StabilityMetricWriter
         Metric metric = group.Metadata;
         if (metric.Name is not ("http.server.request.duration" or "process.cpu.utilization" or
             "process.memory.usage" or "process.memory.working_set")) return;
+        MetricSeriesIdentity.PreparedDescriptor? descriptor = null;
+        if (group.Points.Length > 1)
+        {
+            descriptor = MetricSeriesIdentity.Prepare(resource.Resource, scope.Scope, resource.SchemaUrl, scope.SchemaUrl, metric);
+            if (descriptor is null) return;
+        }
         bool isHttp = metric.Name == "http.server.request.duration" && metric.Histogram is not null && metric.Unit == "s";
         bool isDelta = isHttp && metric.Histogram!.AggregationTemporality == AggregationTemporality.Delta;
         DateTimeOffset cutoff = receivedAt.AddDays(-2);
@@ -49,9 +55,13 @@ internal static class StabilityMetricWriter
                 NumberDataPoint point => (point.Attributes, point.ToByteArray()),
                 _ => ([], [])
             };
-            if (payload is { Length: 0 } || !MetricSeriesIdentity.TryCreate(sourceId, serviceId, instanceId,
-                resource.Resource, scope.Scope, resource.SchemaUrl, scope.SchemaUrl, metric, attributes,
-                out MetricSeriesIdentity? identity) || identity is null) continue;
+            if (payload is { Length: 0 }) continue;
+            MetricSeriesIdentity? identity;
+            bool identified = descriptor is null
+                ? MetricSeriesIdentity.TryCreate(sourceId, serviceId, instanceId, resource.Resource, scope.Scope,
+                    resource.SchemaUrl, scope.SchemaUrl, metric, attributes, out identity)
+                : descriptor.TryCreate(sourceId, serviceId, instanceId, attributes, out identity);
+            if (!identified || identity is null) continue;
 
             byte[] hash = identity.Fingerprint.ToByteArray();
             StabilityMetricCursor? cursor = db.StabilityMetricCursors.Local.FirstOrDefault(

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Net.NetworkInformation;
 using Vigiloom.Agent.Core.Metrics;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent;
 using LinuxCpuReader = Vigiloom.Agent.Platforms.Linux.Metrics.CpuReader;
 using LinuxCpuTicks = Vigiloom.Agent.Platforms.Linux.Metrics.CpuTicks;
@@ -238,7 +239,7 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             if (snapshot.Incomplete) unavailable.Add("network");
             foreach (NetworkRate? item in snapshot.Interfaces)
             {
-                if (string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 256 || item.Id.Any(char.IsControl))
+                if (string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 256 || TextValidation.ContainsControl(item.Id))
                 {
                     if (!unavailable.Contains("network")) unavailable.Add("network");
                     continue;

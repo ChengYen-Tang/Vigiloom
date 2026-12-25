@@ -17,7 +17,7 @@ public static class IntegrityKey
         for (int index = 0; index < components.Count; index++)
         {
             string? component = components[index];
-            if (component is null || component is "." or ".." || component.Any(char.IsControl) || !WellFormed(component) ||
+            if (component is null || component is "." or ".." || TextValidation.ContainsControl(component) || !WellFormed(component) ||
                 component.Length == 0 && (kind != IntegrityItemKind.RegistryValue || index != components.Count - 1))
                 throw new ArgumentException("Invalid integrity key component.", nameof(components));
             parts[index + 1] = "+" + Uri.EscapeDataString(component);
@@ -29,17 +29,21 @@ public static class IntegrityKey
     public static bool IsValid(IntegrityItemKind kind, string? key)
     {
         if (!Enum.IsDefined(kind) || string.IsNullOrEmpty(key) || key.Length > 2048) return false;
-        string[]? parts = key.Split('/');
-        if (parts[0] != Prefix(kind) || parts.Length == 1 && kind is IntegrityItemKind.File or IntegrityItemKind.RegistryValue) return false;
-        for (int index = 1; index < parts.Length; index++)
+        int separator = key.IndexOf('/');
+        if (separator < 0) return kind is IntegrityItemKind.Directory or IntegrityItemKind.RegistryKey && key == Prefix(kind);
+        if (!key.AsSpan(0, separator).SequenceEqual(Prefix(kind))) return false;
+        ReadOnlySpan<char> components = key.AsSpan(separator + 1);
+        foreach (Range range in components.Split('/'))
         {
-            if (!parts[index].StartsWith('+')) return false;
-            string encoded = parts[index][1..];
-            if (encoded.Length == 0 && (kind != IntegrityItemKind.RegistryValue || index != parts.Length - 1)) return false;
+            ReadOnlySpan<char> part = components[range];
+            if (part.IsEmpty || part[0] != '+') return false;
+            ReadOnlySpan<char> encoded = part[1..];
+            if (encoded.IsEmpty && (kind != IntegrityItemKind.RegistryValue || range.End.Value != components.Length)) return false;
             try
             {
-                string? decoded = Uri.UnescapeDataString(encoded);
-                if (decoded is "." or ".." || decoded.Any(char.IsControl) || !WellFormed(decoded) || Uri.EscapeDataString(decoded) != encoded) return false;
+                string decoded = Uri.UnescapeDataString(encoded);
+                if (decoded is "." or ".." || TextValidation.ContainsControl(decoded) || !WellFormed(decoded) ||
+                    !encoded.SequenceEqual(Uri.EscapeDataString(decoded))) return false;
             }
             catch (UriFormatException) { return false; }
         }

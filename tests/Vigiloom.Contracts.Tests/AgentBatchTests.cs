@@ -9,6 +9,21 @@ namespace Vigiloom.Contracts.Tests;
 public sealed class AgentBatchTests
 {
     [TestMethod]
+    public void FullMetricBatchRejectsADuplicateAtTheEnd()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentMetricPoint[] points = Enumerable.Range(0, AgentBatchCodec.MaximumItems)
+            .Select(_ => new AgentMetricPoint(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 50))
+            .ToArray();
+        AgentMetricBatch batch = new(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, points);
+        Assert.IsTrue(AgentMetricBatchCodec.TryRead(AgentMetricBatchCodec.Serialize(batch), out AgentMetricBatch? decoded));
+        Assert.IsNotNull(decoded);
+        Assert.AreSequenceEqual(points, decoded.Items);
+        points[^1] = points[0];
+        Assert.ThrowsExactly<ArgumentException>(() => AgentMetricBatchCodec.Serialize(batch));
+    }
+
+    [TestMethod]
     public void SchemaHintLeavesValidationAndLegacyPropertyOrderToTheCodec()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;

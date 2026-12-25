@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Platforms.Windows.Logs;
@@ -27,7 +28,7 @@ public static class EventLogSource
 
     internal static EventLogReadResult ReadNext(string channel, string? cursor, int maximumCharacters, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(channel) || channel.Length > 512 || channel.Any(char.IsControl))
+        if (string.IsNullOrWhiteSpace(channel) || channel.Length > 512 || TextValidation.ContainsControl(channel))
             throw new ArgumentException("A valid event channel is required.", nameof(channel));
         token.ThrowIfCancellationRequested();
         Cursor? saved = cursor is null ? null : DecodeCursor(cursor);
@@ -108,7 +109,7 @@ public static class EventLogSource
     }
 
     private static string? ValidOptional(string? value, int maximum) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= maximum && !value.Any(char.IsControl) ? value : null;
+        !string.IsNullOrWhiteSpace(value) && value.Length <= maximum && !TextValidation.ContainsControl(value) ? value : null;
 
     private static XDocument ParseXml(string xml)
     {

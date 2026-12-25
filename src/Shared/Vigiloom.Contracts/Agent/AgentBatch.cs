@@ -59,7 +59,7 @@ public static class AgentBatchCodec
         if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
-        HashSet<Guid>? ids = new();
+        HashSet<Guid> ids = new(batch.Items.Count);
         foreach (AgentRuntimeMessage? item in batch.Items)
         {
             if (item is null || item.MessageId.Version != 7 || !ids.Add(item.MessageId) || item.Kind != RuntimeKind ||
@@ -71,6 +71,6 @@ public static class AgentBatchCodec
     }
 
     private static bool ValidText(string? value, int maxLength) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength && !TextValidation.ContainsControl(value);
 
 }

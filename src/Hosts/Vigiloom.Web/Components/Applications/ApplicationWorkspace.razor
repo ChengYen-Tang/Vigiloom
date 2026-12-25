@@ -268,7 +268,7 @@
     private string? pendingName;
     private bool loading = true;
     private bool failed;
-    private TimeSeriesPoint[] points = [];
+    private IReadOnlyList<TimeSeriesPoint> points = [];
     private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : Active == "health" && ShowChecks ? int.MaxValue / 50 : 1000);
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
@@ -306,17 +306,25 @@
         points = data?.Metrics is { } measured ? ChartPoints(measured.Buckets) : [];
     }
 
-    internal static TimeSeriesPoint[] ChartPoints(IReadOnlyList<ServiceStabilityBucket> buckets)
+    internal static IReadOnlyList<TimeSeriesPoint> ChartPoints(IReadOnlyList<ServiceStabilityBucket> buckets)
     {
-        List<TimeSeriesPoint> output = [];
+        if (buckets.Count == 0) return [];
+        for (int i = 1; i < buckets.Count; i++)
+        {
+            if (buckets[i].Start >= buckets[i - 1].Start) continue;
+            buckets = buckets.OrderBy(item => item.Start).ToArray();
+            break;
+        }
+
+        List<TimeSeriesPoint> output = new(buckets.Count);
         DateTimeOffset? next = null;
-        foreach (ServiceStabilityBucket bucket in buckets.OrderBy(item => item.Start))
+        foreach (ServiceStabilityBucket bucket in buckets)
         {
             if (next is { } missing && bucket.Start > missing) output.Add(new(missing, null));
             output.Add(new(bucket.Start, bucket.P95Milliseconds));
             next = bucket.Daily ? bucket.Start.AddDays(1) : bucket.Start.AddMinutes(1);
         }
-        return output.ToArray();
+        return output;
     }
 
     private static string Created => T("建立時間", "创建时间", "Created") + " UTC";

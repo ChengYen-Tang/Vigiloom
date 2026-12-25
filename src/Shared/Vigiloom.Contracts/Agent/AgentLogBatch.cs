@@ -64,7 +64,7 @@ public static class AgentLogBatchCodec
             batch.SourceId.Version != 7 || batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             !Enum.IsDefined(batch.SourceKind) || !ValidName(batch.SourceName, 512) || batch.ParserVersion < 1 ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
-        HashSet<Guid>? ids = new();
+        HashSet<Guid> ids = new(batch.Items.Count);
         foreach (AgentLogRecord? item in batch.Items)
         {
             if (item is null || item.MessageId.Version != 7 || !ids.Add(item.MessageId) ||
@@ -79,7 +79,7 @@ public static class AgentLogBatchCodec
     }
 
     private static bool ValidName(string? value, int limit) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !TextValidation.ContainsControl(value);
 
     private static bool ValidOptional(string? value, int limit) => value is null || ValidName(value, limit);
 }

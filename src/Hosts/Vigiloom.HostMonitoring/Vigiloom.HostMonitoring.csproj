@@ -3,6 +3,7 @@
     <RuntimeHostConfigurationOption Include="System.IO.Compression.UseStrictValidation" Value="true" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <InternalsVisibleTo Include="Vigiloom.Gateway.Tests" />
+    <InternalsVisibleTo Include="Vigiloom.HostMonitoring.Tests" />
     <ProjectReference Include="../../Infrastructure/Vigiloom.Infrastructure/Vigiloom.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <ProjectReference Include="../../Shared/Vigiloom.UpdateSecurity/Vigiloom.UpdateSecurity.csproj" />

@@ -71,7 +71,7 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ServiceHttpMetrics? metrics;
     private ServiceEvidencePage<ServiceIncidentEvidence>? evidencePage;
-    private TimeSeriesPoint[] points = [];
+    private IReadOnlyList<TimeSeriesPoint> points = [];
     private string RelatedRecord
     {
         get

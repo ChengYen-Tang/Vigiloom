@@ -23,9 +23,10 @@ public static class TextFileSource
             throw new ArgumentException("An absolute log file path is required.", nameof(path));
         if (cursor is not null && (cursor.Identity is null || cursor.Offset < 0 || cursor.Anchor is not { Length: 64 } || !cursor.Anchor.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid file cursor.", nameof(cursor));
-        await using FileStream stream = OperatingSystem.IsLinux() ? LinuxFileIdentity.OpenRead(path, MaximumChunkBytes) :
+        // The caller already owns a read buffer. Avoid a second buffer for short cursor checks.
+        await using FileStream stream = OperatingSystem.IsLinux() ? LinuxFileIdentity.OpenRead(path, 1) :
             new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-                MaximumChunkBytes, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         FileIdentity identity = FileIdentity.FromHandle(stream.SafeFileHandle);
         long offset = cursor?.Offset ?? 0;
         if (cursor is not null && (identity != cursor.Identity || stream.Length < offset ||

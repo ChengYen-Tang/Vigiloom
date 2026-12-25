@@ -83,12 +83,12 @@ public static class IntegrityChunkCodec
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
         if (chunk.Outcome is IntegrityScanOutcome.PermissionDenied or IntegrityScanOutcome.Unsupported or IntegrityScanOutcome.Error && chunk.TotalItems != 0) return false;
-        HashSet<string>? keys = new(StringComparer.Ordinal);
+        HashSet<string> keys = new(chunk.Items.Count, StringComparer.Ordinal);
         foreach (IntegrityItem? item in chunk.Items)
         {
             if (item is null || !IntegrityKey.IsValid(item.Kind, item.Key) || !keys.Add(item.Key) ||
                 !ValidDigest(item.ContentDigest) || !ValidDigest(item.SecurityDigest) ||
-                item.Owner is { } owner && (string.IsNullOrWhiteSpace(owner) || owner.Length > 256 || owner.Any(char.IsControl)) ||
+                item.Owner is { } owner && (string.IsNullOrWhiteSpace(owner) || owner.Length > 256 || TextValidation.ContainsControl(owner)) ||
                 item.Kind is IntegrityItemKind.Directory or IntegrityItemKind.RegistryKey && item.ContentDigest is not null ||
                 chunk.Outcome == IntegrityScanOutcome.Complete && item.Kind is IntegrityItemKind.File or IntegrityItemKind.RegistryValue && item.ContentDigest is null)
                 return false;

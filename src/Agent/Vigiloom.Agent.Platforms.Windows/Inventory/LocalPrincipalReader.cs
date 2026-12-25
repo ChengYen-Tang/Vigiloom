@@ -2,6 +2,7 @@ using System.DirectoryServices.AccountManagement;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Windows.Inventory;
@@ -78,7 +79,7 @@ public static class LocalPrincipalReader
         catch (Exception ex) when (ex is PrincipalException or COMException) { return new(InventoryReadStatus.Error, []); }
     }
 
-    private static bool Valid(string? value, int max) => !string.IsNullOrWhiteSpace(value) && value.Length <= max && !value.Any(char.IsControl);
+    private static bool Valid(string? value, int max) => !string.IsNullOrWhiteSpace(value) && value.Length <= max && !TextValidation.ContainsControl(value);
 
     private static bool SameGroup(PrincipalContext context, string name, string sid)
     {

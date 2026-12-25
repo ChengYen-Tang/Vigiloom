@@ -73,7 +73,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         string? scopeIdentity = null;
         Dictionary<Guid, (ByteString Identity, string Keys)>? instanceProfiles = new();
         Dictionary<Guid, (ulong From, ulong To)>? instancePeriods = new();
-        HashSet<(Guid Instance, string Attributes)>? observedDimensions = new();
+        HashSet<(Guid Instance, ByteString Attributes)> observedDimensions = new();
         int scannedSeries = 0;
         long scannedBytes = 0L;
         int relevantSeries = 0;
@@ -122,15 +122,14 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                         points[0].StartTimeUnixNano != 0 && points[0].StartTimeUnixNano == points[1].StartTimeUnixNano)
                     { first = points[0]; last = points[1]; }
                     else return Unavailable("Incomplete");
-                    KeyValue[] attributes = last.Attributes.OrderBy(x => x.Key, StringComparer.Ordinal).ToArray();
-                    if (attributes.Any(x => x.Value is null) || attributes.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != attributes.Length)
-                        return Unavailable("AmbiguousSource");
-                    string keys = string.Join("\0", attributes.Where(x => x.Key is not ("error.type" or "http.response.status_code" or "http.route" or "aspnetcore.request.is_unhandled" or "network.protocol.version"))
-                        .Select(x => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(x.Key))));
-                    string? values = string.Join("\0", attributes.Select(x => Convert.ToBase64String(x.ToByteArray())));
+                    KeyValue[] attributes = HttpMetricAttributes.Order(last.Attributes);
+                    for (int i = 0; i < attributes.Length; i++)
+                        if (attributes[i].Value is null || i > 0 && attributes[i].Key == attributes[i - 1].Key)
+                            return Unavailable("AmbiguousSource");
+                    string keys = HttpMetricAttributes.DimensionKeys(attributes);
+                    ByteString values = HttpMetricAttributes.Values(attributes, includeRoute: true, out _);
                     Guid instance = row.InstanceId.Value;
-                    Metric? metricMetadata = metric.Clone();
-                    metricMetadata.Histogram.DataPoints.Clear();
+                    Metric metricMetadata = metric.CloneWithoutPoints();
                     if (resource.Resource is null || !MetricSeriesIdentity.TryCreate(sourceId, serviceId, instance, resource.Resource,
                         scope.Scope, resource.SchemaUrl, scope.SchemaUrl, metricMetadata, [], out MetricSeriesIdentity? identity) || identity is null)
                         return Unavailable("AmbiguousSource");

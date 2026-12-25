@@ -41,6 +41,17 @@ public sealed class MsrcCvrfReaderTests
     }
 
     [TestMethod]
+    public void Read_PreservesEveryProductOfASharedSeverity()
+    {
+        string input = Example.Replace("\"Critical\"},\"ProductID\":[\"11923\"]", "\"Critical\"},\"ProductID\":[\"11923\",\"11924\"]");
+        MsrcAdvisory advisory = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(input), 10000, 100).Advisories.Single();
+        Assert.AreSequenceEqual(new MsrcSeverity[]
+        {
+            new("11923", "Critical"), new("11924", "Critical"), new("11924", "Moderate")
+        }, advisory.Severities!);
+    }
+
+    [TestMethod]
     public void Read_PreservesProductScopedVendorFixWithoutInferringInstalledState()
     {
         MsrcDocument result = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(Example), 10000, 100);

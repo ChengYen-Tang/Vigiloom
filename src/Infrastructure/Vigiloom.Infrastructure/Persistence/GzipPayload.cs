@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 
 namespace Vigiloom.Infrastructure.Persistence;
@@ -19,15 +20,38 @@ public static class GzipPayload
             return payload;
         using MemoryStream input = new(payload, writable: false);
         using GZipStream gzip = new(input, CompressionMode.Decompress);
-        using MemoryStream output = new();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = gzip.Read(buffer)) != 0)
+        const int chunkSize = 8192;
+        // Keep temporary blocks off the large object heap. Only the final array escapes.
+        List<byte[]> blocks = [];
+        int length = 0;
+        try
         {
-            if (output.Length + count > maximumBytes)
-                throw new InvalidDataException("Stored payload exceeds its maximum size.");
-            output.Write(buffer, 0, count);
+            while (true)
+            {
+                byte[] block = ArrayPool<byte>.Shared.Rent(chunkSize);
+                blocks.Add(block);
+                int count = gzip.ReadAtLeast(block.AsSpan(0, chunkSize), chunkSize, throwOnEndOfStream: false);
+                if (count == 0) break;
+                if (count > maximumBytes - length)
+                    throw new InvalidDataException("Stored payload exceeds its maximum size.");
+                length += count;
+                if (count < chunkSize) break;
+            }
+
+            byte[] result = GC.AllocateUninitializedArray<byte>(length);
+            Span<byte> remaining = result;
+            foreach (byte[] block in blocks)
+            {
+                int count = Math.Min(chunkSize, remaining.Length);
+                block.AsSpan(0, count).CopyTo(remaining);
+                remaining = remaining[count..];
+            }
+            return result;
         }
-        return output.ToArray();
+        finally
+        {
+            foreach (byte[] block in blocks)
+                ArrayPool<byte>.Shared.Return(block, clearArray: true);
+        }
     }
 }

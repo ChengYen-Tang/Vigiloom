@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Windows.Processes;
@@ -32,18 +34,23 @@ public static partial class ProcessIdentityReader
         string? path = null;
         if (includeExecutablePath)
         {
-            char[] buffer = new char[2049];
-            uint length = (uint)buffer.Length;
-            fixed (char* text = buffer)
+            const int capacity = 2049;
+            char[] buffer = ArrayPool<char>.Shared.Rent(capacity);
+            try
             {
-                if (QueryFullProcessImageName(process, 0, text, ref length))
+                uint length = capacity;
+                fixed (char* text = buffer)
                 {
-                    if (length is > 0 and <= 2000) path = new string(buffer, 0, (int)length);
-                    else reason = (reason ?? 0) | InventoryPartialReason.Other;
+                    if (!QueryFullProcessImageName(process, 0, text, ref length))
+                        reason = (reason ?? 0) | NativeReason();
+                    else if (length is > 0 and <= 2000)
+                        path = new string(buffer, 0, (int)length);
+                    else
+                        reason = (reason ?? 0) | InventoryPartialReason.Other;
                 }
-                else reason = (reason ?? 0) | NativeReason();
             }
-            if (path?.Any(char.IsControl) == true) path = null;
+            finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
+            if (TextValidation.ContainsControl(path)) path = null;
         }
         if (account is null || includeExecutablePath && path is null) reason ??= InventoryPartialReason.Other;
         return new(account, path, reason);
