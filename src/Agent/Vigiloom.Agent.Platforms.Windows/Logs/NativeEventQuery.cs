@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -95,19 +96,23 @@ internal sealed partial class NativeEventQuery : IDisposable
         if (error != 122) throw new Win32Exception(error); // ERROR_INSUFFICIENT_BUFFER
         if (required < 2 || (required & 1) != 0) throw new InvalidDataException("Invalid event render buffer size.");
         if (required > maximumBytes) return new(null, required, true);
-        char[] buffer = new char[required / sizeof(char)];
-        fixed (char* pointer = buffer)
+        char[] buffer = ArrayPool<char>.Shared.Rent((int)(required / sizeof(char)));
+        try
         {
-            if (!Native.Render(0, record, flags, required, pointer, out uint used, out _))
+            fixed (char* pointer = buffer)
             {
-                error = Marshal.GetLastPInvokeError();
-                if (error == 122 && used > maximumBytes) return new(null, used, true);
-                throw new Win32Exception(error);
+                if (!Native.Render(0, record, flags, required, pointer, out uint used, out _))
+                {
+                    error = Marshal.GetLastPInvokeError();
+                    if (error == 122 && used > maximumBytes) return new(null, used, true);
+                    throw new Win32Exception(error);
+                }
+                if (used < 2 || used > required || (used & 1) != 0 || buffer[used / sizeof(char) - 1] != '\0')
+                    throw new InvalidDataException("Invalid event render output.");
+                return new(new string(buffer, 0, checked((int)(used / sizeof(char) - 1))), used, false);
             }
-            if (used < 2 || used > required || (used & 1) != 0 || buffer[used / sizeof(char) - 1] != '\0')
-                throw new InvalidDataException("Invalid event render output.");
-            return new(new string(buffer, 0, checked((int)(used / sizeof(char) - 1))), used, false);
         }
+        finally { ArrayPool<char>.Shared.Return(buffer, clearArray: true); }
     }
 
     public void Dispose() => query.Dispose();
