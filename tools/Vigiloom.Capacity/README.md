@@ -181,3 +181,13 @@ Use the first 30 s window for cold observation and nine further windows to check
 The test SQL login needs access to the test database log usage DMV as well as the I/O and index counters. `storage.WrittenBytes` covers all fixture database files, including `storage.LogWrittenBytes`. These are cumulative physical writes during measurement and drain. The periodic `logSizeBytes` and `logUsedBytes` report allocated and occupied log space after setup. Sampling every five seconds can miss peaks and reuse between samples.
 
 The paced probe also samples cumulative process socket counters relative to the start of the window sequence. Missing baselines or counters produce null. Counters update roughly once per second and are read after SQL sampling, so their endpoints can differ from the printed schedule times. They include both ends of in-process loopback traffic and any measured socket traffic to external dependencies. Do not add sends and receives to estimate network bandwidth, attribute them to one service or substitute them for measured interface traffic on a deployment.
+
+## Speed lease recovery and contended administration
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- speed-recovery
+```
+
+Use LocalDB or an isolated server that exposes the test sessions in `sys.dm_exec_requests`. The command creates three Network applications with separate SQL pools and disabled hosted services. It calls their production settings and queue services directly. It holds the settings lock, waits for a blocked SQL request and cancels the writer. It then submits 16 administrator edits using the same version. Require one matching setting and exactly one matching audit event in the outbox.
+
+The schedule is forced due once per round with 1, 2, 3 and 1 participating queues. Require one accepted request and one lease in each round. In the third round advance only that lease's expiry into the past in the temporary database. A different participant recovers the interrupted run and is the sole worker for the fourth round. Require the stale owner to fail both continuation and completion while the new job is running. Verify three successful synthetic measurements and one interruption. The probe does not invoke Hangfire or a public speed provider, wait for a real timeout, or deliver the audit to the broker.

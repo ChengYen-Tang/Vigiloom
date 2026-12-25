@@ -21,6 +21,19 @@ if (args is ["transport", string rabbit, string garnet])
     return;
 }
 
+if (args is ["speed-recovery"])
+{
+    using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(3));
+    try
+    {
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(),
+            (database, token) => SpeedProbe.RunAsync(database.ConnectionString, token), timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(new { reconciled = true }));
+    }
+    finally { SqlTestDatabase.CompleteRun(); }
+    return;
+}
+
 if (args is ["channels", string clients, string parallel, string spread, string instances])
 {
     if (!int.TryParse(clients, out int count) || count is < 1 or > 1000 ||
