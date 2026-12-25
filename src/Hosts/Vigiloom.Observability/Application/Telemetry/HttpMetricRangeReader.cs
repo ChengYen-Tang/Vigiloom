@@ -43,7 +43,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
         byte[] name = System.Text.Encoding.Unicode.GetBytes("http.server.request.duration");
         Dictionary<ByteString, Series>? groups = new();
         Dictionary<Guid, (ByteString Identity, string Keys)>? profiles = new();
-        Dictionary<(Guid Instance, string Attributes), bool>? routeProfiles = new();
+        Dictionary<(Guid Instance, ByteString Attributes), bool> routeProfiles = new();
         string? scopeIdentity = null;
         ServiceHttpMetrics? Accumulate(MetricPoint point)
         {
@@ -58,8 +58,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             Resource? resource = Resource.Parser.ParseFrom(point.Context.ResourcePayload);
             InstrumentationScope? scope = point.Context.ScopePayload.Length == 0 ? null : InstrumentationScope.Parser.ParseFrom(point.Context.ScopePayload);
             if (metric.Unit != "s" || metric.Histogram is null || scope is null || string.IsNullOrWhiteSpace(scope.Name) || histogram.Flags != 0 ||
-                !histogram.HasSum || !HistogramValidation.Valid(histogram, out _) || histogram.Attributes.Any(x => x.Value is null) ||
-                histogram.Attributes.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != histogram.Attributes.Count ||
+                !histogram.HasSum || !HistogramValidation.Valid(histogram, out _) ||
                 !MetricSeriesIdentity.TryCreate(source.MetricSeriesScope, serviceId, point.InstanceId, resource, scope,
                     point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metric, histogram.Attributes, out MetricSeriesIdentity? identity) || identity is null)
                 return Empty("Incomplete");
@@ -69,16 +68,12 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             if (!MetricSeriesIdentity.TryCreate(source.MetricSeriesScope, serviceId, point.InstanceId, resource, scope,
                     point.Context.ResourceSchemaUrl, point.Context.ScopeSchemaUrl, metric, [], out MetricSeriesIdentity? profileIdentity) || profileIdentity is null)
                 return Empty("AmbiguousSource");
-            string dimensions = string.Join("\0", histogram.Attributes.OrderBy(x => x.Key, StringComparer.Ordinal)
-                .Where(x => x.Key is not ("error.type" or "http.response.status_code" or "http.route" or "aspnetcore.request.is_unhandled" or "network.protocol.version"))
-                .Select(x => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(x.Key))));
-            (ByteString Encoded, string dimensions) profile = (profileIdentity.Encoded, dimensions);
+            KeyValue[] attributes = HttpMetricAttributes.Order(histogram.Attributes);
+            (ByteString Encoded, string dimensions) profile = (profileIdentity.Encoded, HttpMetricAttributes.DimensionKeys(attributes));
             if (profiles.TryGetValue(point.InstanceId.Value, out (ByteString Identity, string Keys) existing) && existing != profile) return Empty("AmbiguousSource");
             profiles[point.InstanceId.Value] = profile;
-            bool hasRoute = histogram.Attributes.Any(x => x.Key == "http.route");
-            string withoutRoute = string.Join("\0", histogram.Attributes.Where(x => x.Key != "http.route")
-                .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => Convert.ToBase64String(x.ToByteArray())));
-            (Guid Value, string withoutRoute) routeKey = (point.InstanceId.Value, withoutRoute);
+            ByteString withoutRoute = HttpMetricAttributes.Values(attributes, includeRoute: false, out bool hasRoute);
+            (Guid, ByteString) routeKey = (point.InstanceId.Value, withoutRoute);
             if (routeProfiles.TryGetValue(routeKey, out bool previousRoute) && previousRoute != hasRoute)
                 return Empty("AmbiguousSource");
             routeProfiles[routeKey] = hasRoute;
