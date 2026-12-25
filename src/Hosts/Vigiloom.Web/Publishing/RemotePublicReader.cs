@@ -22,9 +22,22 @@ internal sealed class RemotePublicReader(HttpClient client, RemoteNetworkPublicC
     public async Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken token)
     {
         PublicPage<PublishedGroupSummary> first = await PageAsync<PublishedGroupSummary>("groups", search, page, null, token);
-        PublishedGroupSummary?[] current = await Task.WhenAll(first.Items.Select(x => GroupSummaryAsync(x.Id, token)));
-        PublicGroup[] items = first.Items.Zip(current).Where(x => x.Second is not null && x.First.Version == x.Second.Version)
-            .Select(x => Map(x.Second!)).ToArray();
+        if (first.Items.Count == 0) return new([], page, first.HasMore);
+
+        // Recheck a stable page in one request. An insertion or deletion can move a still-public
+        // group off this page, so only those missing IDs need individual revalidation.
+        Dictionary<Guid, PublishedGroupSummary> current = first.Items.Count == 1
+            ? []
+            : (await PageAsync<PublishedGroupSummary>("groups", search, page, null, token)).Items.ToDictionary(x => x.Id);
+        PublishedGroupSummary?[] missing = await Task.WhenAll(first.Items
+            .Where(x => !current.ContainsKey(x.Id)).Select(x => GroupSummaryAsync(x.Id, token)));
+        foreach (PublishedGroupSummary? item in missing)
+            if (item is not null) current[item.Id] = item;
+
+        List<PublicGroup> items = new(first.Items.Count);
+        foreach (PublishedGroupSummary original in first.Items)
+            if (current.TryGetValue(original.Id, out PublishedGroupSummary? latest) && latest.Version == original.Version)
+                items.Add(Map(latest));
         return new(items, page, first.HasMore);
     }
 
