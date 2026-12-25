@@ -20,20 +20,38 @@ public static class GzipPayload
             return payload;
         using MemoryStream input = new(payload, writable: false);
         using GZipStream gzip = new(input, CompressionMode.Decompress);
-        using MemoryStream output = new();
         const int chunkSize = 8192;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkSize);
+        // Keep temporary blocks off the large object heap. Only the final array escapes.
+        List<byte[]> blocks = [];
+        int length = 0;
         try
         {
-            int count;
-            while ((count = gzip.Read(buffer, 0, chunkSize)) != 0)
+            while (true)
             {
-                if (output.Length + count > maximumBytes)
+                byte[] block = ArrayPool<byte>.Shared.Rent(chunkSize);
+                blocks.Add(block);
+                int count = gzip.ReadAtLeast(block.AsSpan(0, chunkSize), chunkSize, throwOnEndOfStream: false);
+                if (count == 0) break;
+                if (count > maximumBytes - length)
                     throw new InvalidDataException("Stored payload exceeds its maximum size.");
-                output.Write(buffer, 0, count);
+                length += count;
+                if (count < chunkSize) break;
             }
-            return output.ToArray();
+
+            byte[] result = GC.AllocateUninitializedArray<byte>(length);
+            Span<byte> remaining = result;
+            foreach (byte[] block in blocks)
+            {
+                int count = Math.Min(chunkSize, remaining.Length);
+                block.AsSpan(0, count).CopyTo(remaining);
+                remaining = remaining[count..];
+            }
+            return result;
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            foreach (byte[] block in blocks)
+                ArrayPool<byte>.Shared.Return(block, clearArray: true);
+        }
     }
 }
