@@ -10,7 +10,7 @@ using Vigiloom.Operations.Persistence;
 using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
-using Vigiloom.Testing.SqlServer;
+using Vigiloom.Security.Tests.Fixtures;
 
 namespace Vigiloom.Security.Tests.Intelligence;
 
@@ -27,15 +27,13 @@ public sealed class KevOfflineImportTests(TestContext context)
 
     [TestMethod]
     public Task Import_DoesNotReadASecondFileWhileSourceIsBusy() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             KevOfflineImport import = new(contexts, new OperationAuditWriter(), TimeProvider.System);
@@ -62,15 +60,13 @@ public sealed class KevOfflineImportTests(TestContext context)
 
     [TestMethod]
     public Task Import_ValidatesAndAuditsWithoutPretendingToCheckTheRemoteSource() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             Guid actor = Guid.CreateVersion7();

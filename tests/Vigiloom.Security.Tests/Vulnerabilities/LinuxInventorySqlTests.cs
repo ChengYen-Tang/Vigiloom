@@ -192,16 +192,14 @@ public sealed class LinuxInventorySqlTests(TestContext context)
 
     [TestMethod]
     public Task Debian_TracksPackageFixAndReappearance() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             await PublishAsync(db, owner, now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
