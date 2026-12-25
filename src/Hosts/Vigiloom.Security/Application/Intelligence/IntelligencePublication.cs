@@ -11,6 +11,7 @@ using Vigiloom.Security.Application.Intelligence.SignatureBase;
 using Vigiloom.Security.Application.Intelligence.Baselines;
 using Vigiloom.Security.Application.Vulnerabilities;
 using Vigiloom.Security.Persistence;
+using Vigiloom.Security.Application.Vulnerabilities.Fedora;
 
 namespace Vigiloom.Security.Application.Intelligence;
 
@@ -56,7 +57,7 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligencePublicationResult.NotFound;
         DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
-        if (!source.Enabled || source.Key is not ("cisa-kev" or "github-reviewed" or "sigmahq-rules" or "signature-base" or "ubuntu-osv" or "debian-security" or "msrc-cvrf" or "first-epss") && BaselineDefinitions.Find(source.Key) is null && !BaselineEligibility.IsCustomKey(source.Key, source.Id)) return IntelligencePublicationResult.Unavailable;
+        if (!source.Enabled || source.Key is not ("cisa-kev" or "github-reviewed" or "sigmahq-rules" or "signature-base" or "ubuntu-osv" or "debian-security" or "msrc-cvrf" or "first-epss") && !source.Key.StartsWith("fedora-", StringComparison.Ordinal) && BaselineDefinitions.Find(source.Key) is null && !BaselineEligibility.IsCustomKey(source.Key, source.Id)) return IntelligencePublicationResult.Unavailable;
         if (requireLatest && source.LastObservedRevisionId != revisionId)
             return IntelligencePublicationResult.Conflict;
         IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
@@ -85,6 +86,9 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
         if ((BaselineDefinitions.Find(source.Key) is not null || BaselineEligibility.IsCustomKey(source.Key, source.Id)) && !await BaselineEligibility.IsEligibleAsync(db, source.Key, sourceId, revisionId, token))
             return IntelligencePublicationResult.Unavailable;
         if (source.Key == UbuntuRevisionStage.SourceKey && !await UbuntuRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, now, token))
+            return IntelligencePublicationResult.Unavailable;
+        if (source.Key.StartsWith("fedora-", StringComparison.Ordinal) &&
+            await FedoraRevision.LoadAsync(db, source.Key, sourceId, revisionId, token) is null)
             return IntelligencePublicationResult.Unavailable;
         if (source.Key == DebianRevisionStage.SourceKey && !await DebianRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token))
             return IntelligencePublicationResult.Unavailable;

@@ -12,11 +12,11 @@ internal sealed record FedoraTarget(int Release, string Arch)
     internal static FedoraTarget? From(InventoryEntry host)
     {
         if (host is not { OperatingSystemFamily: "Linux", DistributionId: "fedora", DistributionVersion: { } version } ||
-            !int.TryParse(version, out int release) || release is < 41 or > 99 || version != release.ToString()) return null;
+            !int.TryParse(version, out int release) || release is < 10 or > 99 || version != release.ToString()) return null;
         return host.Architecture switch
         {
-            "X64" or "x86_64" => new(release, "x86_64"),
-            "Arm64" or "aarch64" => new(release, "aarch64"),
+            "X64" or "x64" or "x86_64" => new(release, "x86_64"),
+            "Arm64" or "arm64" or "aarch64" => new(release, "aarch64"),
             _ => null
         };
     }

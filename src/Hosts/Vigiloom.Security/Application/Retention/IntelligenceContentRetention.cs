@@ -33,7 +33,7 @@ internal static class IntelligenceContentRetention
     private static IQueryable<IntelligenceRevision> Candidates(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] protectedPrevious) =>
         from revision in Unreferenced(db, cutoff, protectedPrevious)
         join source in db.IntelligenceSources on revision.SourceId equals source.Id
-        where (source.Key == "sigmahq-rules" || source.Key == "signature-base" || source.Key == "cisa-kev" || source.Key == "first-epss" || source.Key == "debian-security" || source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf") &&
+        where (source.Key == "sigmahq-rules" || source.Key == "signature-base" || source.Key == "cisa-kev" || source.Key == "first-epss" || source.Key.StartsWith("fedora-") || source.Key == "debian-security" || source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf") &&
             ((source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf") ? revision.Normalized && revision.Artifact != EmptyArtifact :
                 revision.ContentPurgedAt == null || db.SigmaRules.Any(x => x.RevisionId == revision.Id) || db.SignatureFiles.Any(x => x.RevisionId == revision.Id) || db.KevRecords.Any(x => x.RevisionId == revision.Id) || db.EpssScores.Any(x => x.RevisionId == revision.Id) || db.DebianAdvisories.Any(x => x.RevisionId == revision.Id))
         select revision;
@@ -74,7 +74,7 @@ internal static class IntelligenceContentRetention
         {
             revision.ContentPurgedAt = DateTimeOffset.UtcNow;
             revision.Normalized = false;
-            if (await db.IntelligenceSources.AnyAsync(x => x.Id == revision.SourceId && (x.Key == "cisa-kev" || x.Key == "first-epss" || x.Key == "debian-security"), token)) revision.Artifact = [];
+            if (await db.IntelligenceSources.AnyAsync(x => x.Id == revision.SourceId && (x.Key == "cisa-kev" || x.Key == "first-epss" || x.Key == "debian-security" || x.Key.StartsWith("fedora-")), token)) revision.Artifact = [];
             await db.SaveChangesAsync(token);
             removed++;
         }
@@ -117,7 +117,7 @@ internal static class IntelligenceContentRetention
     {
         var sources = await (from source in db.IntelligenceSources.AsNoTracking()
             join active in db.IntelligenceActivations.AsNoTracking() on source.Id equals active.SourceId
-            where (sourceId == null || source.Id == sourceId) && (source.Key == "sigmahq-rules" || source.Key == "signature-base" || source.Key == "cisa-kev" || source.Key == "first-epss" || source.Key == "debian-security" || source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf" || source.Key == "github-reviewed")
+            where (sourceId == null || source.Id == sourceId) && (source.Key == "sigmahq-rules" || source.Key == "signature-base" || source.Key == "cisa-kev" || source.Key == "first-epss" || source.Key.StartsWith("fedora-") || source.Key == "debian-security" || source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf" || source.Key == "github-reviewed")
             select new { Source = source, active.RevisionId }).ToArrayAsync(token);
         List<Guid> result = new(sources.Length);
         foreach (var source in sources)
@@ -134,6 +134,8 @@ internal static class IntelligenceContentRetention
                     "sigmahq-rules" => await SigmaRevisionEligibility.IncludedCountAsync(db, source.Source.Id, revisionId, token) is not null,
                     "signature-base" => await IocSourceEligibility.IsEligibleAsync(db, source.Source.Id, revisionId, token),
                     "first-epss" => await EpssUsableAsync(db, source.Source, revisionId, token),
+                    string key when key.StartsWith("fedora-", StringComparison.Ordinal) =>
+                        await Vulnerabilities.Fedora.FedoraRevision.EligibleAsync(db, source.Source.Id, revisionId, token),
                     "debian-security" => await DebianUsableAsync(db, source.Source, revisionId, token),
                     "ubuntu-osv" => await VendorUsableAsync(db, source.Source, revisionId, token) && await UbuntuRevisionEligibility.PreservesPublishedWithdrawalsAsync(db, source.Source.Id, revisionId, token),
                     "msrc-cvrf" => await VendorUsableAsync(db, source.Source, revisionId, token),

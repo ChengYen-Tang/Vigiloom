@@ -112,6 +112,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", false))
     builder.Services.AddScoped<AdvisoryRefresh>();
     builder.Services.AddScoped<InventoryExpiry>();
     builder.Services.AddScoped<IntegrityExpiry>();
+    builder.Services.AddScoped<Vigiloom.Security.Application.Vulnerabilities.Fedora.FedoraReassessment>();
     builder.Services.AddScoped<LinuxReassessment>();
     builder.Services.AddScoped<WindowsReassessment>();
     builder.Services.AddSingleton<MicrosoftCatalogCache>();
@@ -129,6 +130,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", false))
     builder.Services.AddScoped<LinuxReassessmentJob>(); builder.Services.AddScoped<ILinuxReassessmentJob>(services => services.GetRequiredService<LinuxReassessmentJob>()); builder.Services.AddHostedService<LinuxReassessmentSchedule>();
     builder.Services.AddScoped<WindowsReassessmentJob>(); builder.Services.AddScoped<IWindowsReassessmentJob>(services => services.GetRequiredService<WindowsReassessmentJob>()); builder.Services.AddHostedService<WindowsReassessmentSchedule>();
     builder.Services.AddHttpClient(IntelligenceHttp.KevClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateKevHandler);
+    builder.Services.AddHttpClient(IntelligenceHttp.FedoraClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateAdvisoryHandler);
     builder.Services.AddHttpClient(IntelligenceHttp.DebianClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateDebianHandler);
     builder.Services.AddHttpClient(IntelligenceHttp.UbuntuClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateKevHandler);
     builder.Services.AddHttpClient(IntelligenceHttp.MsrcClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateKevHandler);

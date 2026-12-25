@@ -33,6 +33,15 @@ public sealed class FedoraTests
     }
 
     [TestMethod]
+    public void RejectsMissingAndOversizedAdvisories()
+    {
+        using MemoryStream empty = new(Encoding.UTF8.GetBytes("<updates/>"));
+        Assert.ThrowsExactly<InvalidDataException>(() => FedoraReader.Read(empty, new(42, "x86_64"), true, 1, default));
+        using MemoryStream feed = new(Encoding.UTF8.GetBytes(Xml));
+        Assert.ThrowsExactly<InvalidDataException>(() => FedoraReader.Read(feed, new(42, "x86_64"), true, 0, default));
+    }
+
+    [TestMethod]
     public void RequiresExactDistributionAndPackageIdentity()
     {
         Assert.ThrowsExactly<InvalidDataException>(() => Read(43));

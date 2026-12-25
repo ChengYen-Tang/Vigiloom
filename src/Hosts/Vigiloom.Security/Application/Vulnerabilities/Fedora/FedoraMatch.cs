@@ -13,16 +13,16 @@ internal static class FedoraMatch
             token.ThrowIfCancellationRequested();
             InventoryEntry item = group.First();
             string key = $"{item.Name}.{item.Architecture}";
+            RpmVersion? version = RpmVersion.Parse(item.Version);
             bool supported = item is { Supplier: "Fedora Project", Architecture: { Length: > 0 and <= 128 }, Name.Length: <= 256 } &&
-                !group.Skip(1).Any() && RpmVersion.Parse(item.Version) is not null;
-            if (!supported || !index.Contains((item.Name, item.Architecture!)))
+                !group.Skip(1).Any();
+            if (!supported || version is not { } installed || !index.Contains((item.Name, item.Architecture!)))
             {
                 findings.Add(new(key, null, MatchState.Unknown, PackageOrigin.Unknown,
-                    supported ? LinuxFindingReason.NoAdvisoryEvidence : LinuxFindingReason.MissingPackageIdentity,
+                    supported && version is not null ? LinuxFindingReason.NoAdvisoryEvidence : LinuxFindingReason.MissingPackageIdentity,
                     item.Name, item.Version, item.Version, item.Architecture));
                 continue;
             }
-            RpmVersion installed = RpmVersion.Parse(item.Version)!.Value;
             foreach (IGrouping<string, (string Id, RpmVersion Fix)> advisory in index[(item.Name, item.Architecture!)].GroupBy(x => x.Id))
             {
                 bool ambiguous = advisory.Skip(1).Any();
