@@ -9,6 +9,19 @@ namespace Vigiloom.Contracts.Tests;
 public sealed class WindowsEventBatchTests
 {
     [TestMethod]
+    public void Expand_PreservesEmptySlotsAndChecksFinalSize()
+    {
+        const char slot = WindowsEventLayout.Separator;
+        Assert.AreEqual("a🚀b", WindowsEventLayout.Expand($"a{slot}{slot}b{slot}", $"{slot}🚀{slot}"));
+        Assert.AreEqual("", WindowsEventLayout.Expand(slot.ToString(), ""));
+        string maximum = new('x', AgentLogBatchCodec.MaximumContentCharacters);
+        Assert.AreEqual(maximum, WindowsEventLayout.Expand(slot.ToString(), maximum));
+        Assert.Throws<InvalidDataException>(() => WindowsEventLayout.Expand($"a{slot}", maximum));
+        Assert.Throws<InvalidDataException>(() => WindowsEventLayout.Expand(slot.ToString(), $"a{slot}b"));
+        Assert.Throws<InvalidDataException>(() => WindowsEventLayout.Expand("no fields", ""));
+    }
+
+    [TestMethod]
     public void SharedLayoutsPreserveOriginalBytesForReplayIncludingUnmappedRecords()
     {
         const string xml = """
