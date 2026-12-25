@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hosts/Vigiloom.HostMonitoring/Vigiloom.HostMonitoring.csproj" />
+    <ProjectReference Include="../../src/Hosts/Vigiloom.Network/Vigiloom.Network.csproj" />
+    <ProjectReference Include="../../src/Hosts/Vigiloom.Observability/Vigiloom.Observability.csproj" />
+    <ProjectReference Include="../../tests/Vigiloom.Testing.SqlServer/Vigiloom.Testing.SqlServer.csproj" />
+  </ItemGroup>
+</Project>

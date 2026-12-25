@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Vigiloom.Observability.Tests" />
+    <InternalsVisibleTo Include="Vigiloom.Capacity" />
     <InternalsVisibleTo Include="Vigiloom.Web.Tests" />
     <RuntimeHostConfigurationOption Include="System.IO.Compression.UseStrictValidation" Value="true" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

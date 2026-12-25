@@ -1,0 +1,66 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Vigiloom.Capacity;
+using Vigiloom.Testing.SqlServer;
+
+if (args.Length != 2 || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
+    throw new ArgumentException("Usage: Vigiloom.Capacity <profile 1..4> <comma-separated Network worker counts, e.g. 1,2,3,1>");
+
+int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
+if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
+    throw new ArgumentException("Specify 1–12 rounds with 1–3 workers each.");
+
+(int agents, int devices, int services) = profile switch
+{
+    1 => (100, 500, 50),
+    2 => (1000, 5000, 500),
+    3 => (5000, 20000, 2000),
+    _ => (10000, 50000, 5000)
+};
+
+using CancellationTokenSource stop = new(TimeSpan.FromMinutes(15));
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, Environment.ProcessorCount, Environment.Version }));
+try
+{
+    await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using WorkloadPool hostPool = new(database.ConnectionString, "hosts");
+        using WorkloadPool applicationPool = new(database.ConnectionString, "applications");
+        Hosts hosts = new(hostPool.ConnectionString, agents);
+        Applications apps = new(applicationPool.ConnectionString, services);
+        using Probes probes = new(database.ConnectionString, devices, workers.Max());
+        await hosts.InitializeAsync(token);
+        await apps.InitializeAsync(token);
+        await probes.InitializeAsync(token);
+        using Process process = Process.GetCurrentProcess();
+        for (int round = 0; round < workers.Length; ++round)
+        {
+            token.ThrowIfCancellationRequested();
+            await probes.MakeDueAsync(token);
+            Storage initial = await Storage.ReadAsync(database.ConnectionString, token);
+            TimeSpan initialCpu = process.TotalProcessorTime;
+            long allocated = GC.GetTotalAllocatedBytes();
+            int gen2 = GC.CollectionCount(2);
+            Stopwatch elapsed = Stopwatch.StartNew();
+            await Task.WhenAll(probes.RunAsync(workers[round], token), hosts.RunAsync(round, token), apps.RunAsync(round, token));
+            elapsed.Stop();
+            process.Refresh();
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                round, parallelWorkers = workers[round], elapsed.Elapsed.TotalMilliseconds,
+                cpuMs = (process.TotalProcessorTime - initialCpu).TotalMilliseconds,
+                allocatedBytes = GC.GetTotalAllocatedBytes() - allocated, gen2 = GC.CollectionCount(2) - gen2,
+                process.WorkingSet64, storage = (await Storage.ReadAsync(database.ConnectionString, token)).Since(initial)
+            }));
+            await probes.VerifyAsync(round, token);
+            await hosts.VerifyAsync(round, token);
+            await apps.VerifyAsync(round, token);
+        }
+    }, stop.Token);
+    Console.WriteLine(JsonSerializer.Serialize(new { reconciled = true }));
+}
+finally
+{
+    SqlTestDatabase.CompleteRun();
+}
