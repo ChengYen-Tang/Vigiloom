@@ -31,7 +31,7 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
             orderby current.Source == InventorySource.HostProcesses descending, chunk.ChunkIndex
             select chunk.Payload;
 
-        Dictionary<(uint, DateTimeOffset), string> processes = [];
+        Dictionary<(uint Pid, long StartedUtcTicks), string> processes = [];
         List<RuntimeRow> items = new(RuntimePage.PageSize);
         int total = 0, skip = (page - 1) * RuntimePage.PageSize;
         DateTimeOffset? observed = null;
@@ -48,7 +48,7 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                     throw new InvalidDataException("Unexpected runtime source.");
                 foreach (InventoryEntry process in chunk.Items)
                     if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset start })
-                        processes.TryAdd((id, start), process.Name);
+                        processes.TryAdd((id, start.UtcTicks), process.Name);
                 continue;
             }
 
@@ -70,7 +70,7 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                 {
                     processId = (uint?)entry.OwningProcessId;
                     name = processId is > 0 && entry.OwningProcessStartedAt is DateTimeOffset started
-                        ? processes.GetValueOrDefault((processId.Value, started), "") : "";
+                        ? processes.GetValueOrDefault((processId.Value, started.UtcTicks), "") : "";
                 }
                 if (!string.IsNullOrEmpty(search) && !name.Contains(search, StringComparison.OrdinalIgnoreCase) &&
                     !(byPid && processId == pid) && entry.Address?.Contains(search, StringComparison.OrdinalIgnoreCase) != true) continue;
@@ -84,11 +84,18 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
         return new(items, total, observed) { IsPartial = partial };
     }
 
-    private static string ServiceState(string? state) => state?.ToUpperInvariant() switch
+    private static string ServiceState(string? state)
     {
-        "RUNNING" or "ACTIVE" => "running",
-        "STOPPED" or "INACTIVE" => "stopped",
-        "FAILED" => "failed",
-        _ => "other"
-    };
+        Span<char> buffer = stackalloc char["INACTIVE".Length];
+        int length = state.AsSpan().ToUpperInvariant(buffer);
+        if (length < 0) return "other";
+        ReadOnlySpan<char> normalized = buffer[..length];
+        return normalized switch
+        {
+            "RUNNING" or "ACTIVE" => "running",
+            "STOPPED" or "INACTIVE" => "stopped",
+            "FAILED" => "failed",
+            _ => "other"
+        };
+    }
 }

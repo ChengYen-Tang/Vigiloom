@@ -7,6 +7,14 @@ namespace Vigiloom.Operations.Tests;
 public sealed class LogDescriptionTests
 {
     [TestMethod]
+    [DataRow("iNfo", "Information")]
+    [DataRow("wArn", "Warning")]
+    [DataRow("Notice", "Notice")]
+    [DataRow(null, null)]
+    public void TextLogLevelsKeepUnknownValuesAndExpandAliases(string? level, string? expected) =>
+        Assert.AreEqual(expected, HostLogLevels.Display(AgentLogSourceKind.TextFile, level));
+
+    [TestMethod]
     public void InvalidNativePayloadKeepsEvidenceAndFitsSummaryColumn()
     {
         AgentLogRecord item = new(Guid.CreateVersion7(), null, "<Event>", new string('a', 256), 1, "4", null, null);
