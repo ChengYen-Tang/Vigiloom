@@ -172,6 +172,34 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    public Task StatusBatchKeepsDeviceAndExactTargetTogether() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        (Device router, Device server) = await SeedAsync(resources, token);
+        Guid first = router.Id;
+        Guid second = server.Id;
+        byte[] version = [1, 2, 3, 4, 5, 6, 7, 8];
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            foreach (Guid id in new[] { first, second })
+                db.PingTargets.Add(new PingTargetState
+                {
+                    DeviceId = id, DeviceVersion = version, Target = "same.example", Enabled = true, DueAt = clock.Now,
+                    State = Reachability.Reachable, MeasuredAt = clock.Now, Outcome = PingOutcome.Success,
+                    LatencyMilliseconds = id == first ? 10 : 50
+                });
+            await db.SaveChangesAsync(token);
+        }
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await store.GetStatusesAsync(
+            [new(first, version, ["SAME.example", "same.example", "missing"]), new(second, version, ["same.example"])], token);
+        Assert.AreEqual(Reachability.Unknown, batch[first].Targets[0].State);
+        Assert.AreEqual(10d, batch[first].Targets[1].LatencyMilliseconds);
+        Assert.AreEqual(Reachability.Unknown, batch[first].Targets[2].State);
+        Assert.AreEqual(50d, batch[second].Targets.Single().LatencyMilliseconds);
+    });
+
+    [TestMethod]
     public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
