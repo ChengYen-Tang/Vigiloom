@@ -44,10 +44,13 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
     public async Task<AgentQueueSession?> GetSessionAsync(RegisteredAgentIdentity identity, CancellationToken token)
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        HostAgentStatus? agent = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
-        return agent is not null && (agent.DeviceId != identity.DeviceId || agent.DeviceGeneration != identity.DeviceGeneration)
-            ? null : new AgentQueueSession(agent?.QueueReportEpoch);
+        SessionState? agent = await db.AgentStatuses.Where(x => x.Id == identity.AgentId)
+            .Select(x => new SessionState(x.DeviceId, x.DeviceGeneration, x.QueueReportEpoch)).SingleOrDefaultAsync(token);
+        return agent is not null && (agent.DeviceId != identity.DeviceId || agent.Generation != identity.DeviceGeneration)
+            ? null : new AgentQueueSession(agent?.Epoch);
     }
+
+    private sealed record SessionState(Guid DeviceId, long Generation, Guid? Epoch);
 
     public async Task<AgentIdentityStatus> BeginSessionAsync(RegisteredAgentIdentity identity, AgentQueueSessionRequest request, CancellationToken token)
     {
