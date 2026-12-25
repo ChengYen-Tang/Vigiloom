@@ -13,7 +13,7 @@ using Vigiloom.Network.Persistence;
 
 namespace Vigiloom.Capacity;
 
-internal sealed class Probes(string connection, int count, int maximum) : IDevicePingSource, IOperationAuditWriter<OperationAudit>, IDisposable
+internal sealed partial class Probes(string connection, int count, int maximum) : IDevicePingSource, IOperationAuditWriter<OperationAudit>, IDisposable
 {
     private readonly WorkloadPool[] pools = Enumerable.Range(0, maximum).Select(i => new WorkloadPool(connection, $"network{i}")).ToArray();
     private readonly PooledDbContextFactory<NetworkDbContext> contexts = CreateFactory(connection);
@@ -54,17 +54,18 @@ internal sealed class Probes(string connection, int count, int maximum) : IDevic
     {
         Stopwatch timer = Stopwatch.StartNew();
         Probe[] probes = Enumerable.Range(0, workers).Select(_ => new Probe()).ToArray();
-        await Task.WhenAll(probes.Select((probe, index) =>
-        {
-            PooledDbContextFactory<NetworkDbContext> factory = CreateFactory(pools[index].ConnectionString);
-            PingRunner runner = new(new PingSettings(factory, TimeProvider.System, this),
-                new PingStore(factory, this, TimeProvider.System), probe, TimeProvider.System);
-            return runner.RunOnceAsync(token, "seed", false);
-        }));
+        await Task.WhenAll(probes.Select((probe, index) => Runner(probe, index).RunOnceAsync(token, "seed", false)));
         timer.Stop();
         Console.WriteLine(JsonSerializer.Serialize(new { name = "ping", distribution = probes.Select(p => p.Calls),
             drainMs = timer.Elapsed.TotalMilliseconds, perSecond = count / timer.Elapsed.TotalSeconds }));
         if (probes.Sum(p => p.Calls) != count) throw new InvalidOperationException("Unexpected probe count.");
+    }
+
+    private PingRunner Runner(Probe probe, int index)
+    {
+        PooledDbContextFactory<NetworkDbContext> factory = CreateFactory(pools[index].ConnectionString);
+        return new(new PingSettings(factory, TimeProvider.System, this),
+            new PingStore(factory, this, TimeProvider.System), probe, TimeProvider.System);
     }
 
     public async Task VerifyAsync(int round, CancellationToken token)

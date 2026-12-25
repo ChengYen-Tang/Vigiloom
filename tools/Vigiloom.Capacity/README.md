@@ -25,6 +25,24 @@ Two counters isolate contention seen in the mixed burst results. `PingDueRowLock
 
 Only accept a run with a zero exit code and a final reconciled result. Each round checks the heartbeat epoch and sequence, receipts and metric counts per Agent, retry responses, cursor counts and cumulative request counts and seconds per service, and Ping generations per device. The tool stops on error, cancellation or a 15-minute timeout. After a forced termination, follow the fixture's manifest recovery instructions. Start with the smallest profile and check disk and memory headroom before scaling up.
 
+## Continuous mixed load
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 1,1,2,3,1 paced
+```
+
+Use the same profiles and inputs, with each worker count lasting 30 seconds. All feeds share the same clock. Allow four seconds for setup. Treat the first window as cold. Subsequent windows include the cost of changing the number of polling workers. For a longer comparison repeat the same count across multiple windows. Keep the SQL clock synchronized with the test host.
+
+* Agent and application arrivals span 300 fixed 100 ms bins per window. Each input waits for its previous round to finish to preserve order. The bounded lanes can fall behind. Queue delay includes this wait and scheduling jitter. The payload is constructed on admission. The Agent byte count covers the serialized metric batch once, before its retry and without headers. The application histogram uses the same event time for all services in a round.
+* Ping targets start evenly distributed over 30 whole seconds. Workers poll every second. A scan finishes even when a worker becomes inactive. A new measurement becomes due 30 seconds after its preceding SQL receipt timestamp. Time spent waiting for a scan or a reply accumulates across windows. The tool uses separate SQL pools within one process. It does not terminate a process or test service discovery.
+* Every five seconds a sample reports database-visible pending targets, workload SQL sessions, active requests, blocking and process resources. This sampling can line up with periodic arrivals. Use the final reconstructed window counts to cross-check the samples.
+
+Read the results in three steps.
+
+1. Check the exit code and reconciliation. The final check verifies committed data, including all Ping generations and the aggregate attempt count. It does not require every target to have been measured.
+2. Check timeliness. `lateFeedRounds` counts Agent and application rounds separately (up to two per window). `pendingAtDeadline` counts targets due strictly before the window boundary without a receipt timestamp by that boundary, including unclaimed work. The timestamp precedes commit. `oldestPendingMs` measures the oldest of these targets. `inFlightOverrunMs` includes the final sampler and the time to finish active work. Polling stops without draining unclaimed targets.
+3. Compare `received` and `ideal`, `unmeasuredTargets`, and the number of targets below one measurement per window across the entire run (`missedIdealCadence`). Watch queue age and feed overruns over consecutive windows at a fixed load. Repeated growth indicates a capacity problem. A small cadence shortfall can also arise from the receipt-based schedule. Repeat longer before recommending a deployment size.
+
 ## Public Ping reads
 
 Run a separate read-only workload on 1,536 seeded devices in one public group.

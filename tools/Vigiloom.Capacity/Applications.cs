@@ -26,18 +26,20 @@ internal sealed class Applications(string connection, int count)
         await db.SaveChangesAsync(token);
     }
 
-    public Task RunAsync(int round, CancellationToken token)
+    public Task RunAsync(int round, CancellationToken token, Schedule? schedule = null)
     {
         ulong requests = (ulong)round + 1;
-        ulong start = (ulong)(origin - DateTimeOffset.UnixEpoch).Ticks * 100;
+        DateTimeOffset first = schedule is null ? origin : schedule.Start.AddSeconds(-Schedule.Seconds);
+        ulong start = (ulong)(first - DateTimeOffset.UnixEpoch).Ticks * 100;
         ResourceMetrics resource = new() { Resource = new() };
         ScopeMetrics scope = new() { Scope = new() { Name = "http" } };
         Metric metric = new() { Name = "http.server.request.duration", Unit = "s",
             Histogram = new() { AggregationTemporality = AggregationTemporality.Cumulative } };
         MetricIngestion.MetricValue[] points = new MetricIngestion.MetricValue[Routes];
+        ulong step = schedule is null ? 1UL : Schedule.Seconds;
         for (int i = 0; i < Routes; ++i)
         {
-            HistogramDataPoint point = new() { StartTimeUnixNano = start, TimeUnixNano = start + requests * 1_000_000_000,
+            HistogramDataPoint point = new() { StartTimeUnixNano = start, TimeUnixNano = start + requests * step * 1_000_000_000,
                 Count = requests, Sum = requests };
             point.Attributes.Add(new KeyValue { Key = "http.route", Value = new() { StringValue = $"/v{i}" } });
             point.ExplicitBounds.Add(2);
@@ -50,7 +52,7 @@ internal sealed class Applications(string connection, int count)
             await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(ct);
             await new StabilityMetricWriter(db).RecordAsync(id, id, null, resource, scope, new(3, metric, points), DateTimeOffset.UtcNow, new(), ct);
             await db.SaveChangesAsync(ct);
-        }, token);
+        }, token, schedule, round);
     }
 
     public async Task VerifyAsync(int round, CancellationToken token)

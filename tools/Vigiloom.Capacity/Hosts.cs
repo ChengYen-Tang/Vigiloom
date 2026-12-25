@@ -30,7 +30,7 @@ internal sealed class Hosts(string connection, int count)
         }, token);
     }
 
-    public Task RunAsync(int round, CancellationToken token)
+    public Task RunAsync(int round, CancellationToken token, Schedule? schedule = null)
     {
         HostHeartbeat heartbeat = new(contexts, TimeProvider.System);
         HostObservationReceiver receiver = new(contexts, TimeProvider.System);
@@ -43,10 +43,11 @@ internal sealed class Hosts(string connection, int count)
             byte[] batch = AgentMetricBatchCodec.Serialize(new AgentMetricBatch(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
                 Enumerable.Range(0, 8).Select(i => new AgentMetricPoint(Guid.CreateVersion7(), now.AddSeconds(-i),
                     AgentMetricKind.CpuTotalPercent, "cpu", null, 42)).ToArray()));
+            schedule?.RecordMetricBatch(batch.Length);
             if (await receiver.ReceiveAsync(identity, batch, ct) != BatchReceiptStatus.Accepted ||
                 await receiver.ReceiveAsync(identity, batch, ct) != BatchReceiptStatus.AlreadyAccepted)
                 throw new InvalidOperationException("Agent receipt or replay mismatch.");
-        }, token);
+        }, token, schedule, round);
     }
 
     public async Task VerifyAsync(int round, CancellationToken token)

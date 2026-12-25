@@ -9,8 +9,9 @@ if (args is ["public-ping"])
     return;
 }
 
-if (args.Length != 2 || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity <profile 1..4> <comma-separated Network worker counts, e.g. 1,2,3,1>");
+bool paced = args is [_, _, "paced"];
+if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced]");
 
 int[] workers = args[1].Split(',').Select(int.Parse).ToArray();
 if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
@@ -26,7 +27,7 @@ if (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3))
 
 using CancellationTokenSource stop = new(TimeSpan.FromMinutes(15));
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, Environment.ProcessorCount, Environment.Version }));
+Console.WriteLine(JsonSerializer.Serialize(new { agents, devices, services, workers, paced, Environment.ProcessorCount, Environment.Version }));
 try
 {
     await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -39,6 +40,11 @@ try
         await hosts.InitializeAsync(token);
         await apps.InitializeAsync(token);
         await probes.InitializeAsync(token);
+        if (paced)
+        {
+            await Schedule.MeasureAsync(database.ConnectionString, hosts, apps, probes, workers, token);
+            return;
+        }
         using Process process = Process.GetCurrentProcess();
         for (int round = 0; round < workers.Length; ++round)
         {
