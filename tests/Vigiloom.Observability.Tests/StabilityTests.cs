@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
@@ -28,6 +29,63 @@ namespace Vigiloom.Observability.Tests;
 [TestClass]
 public sealed class StabilityTests(TestContext context)
 {
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task ManySeriesReadCursorsInBatchesAndPreserveCumulativeTotals() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            CursorReads reads = new();
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)).AddInterceptors(reads).Options;
+            await using ServiceObservabilityDbContext db = new(options);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            MonitoredService service = await AddServiceAsync(db, now.AddDays(-1), token);
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(now.AddMinutes(-5));
+            ulong start = (ulong)(minute - DateTimeOffset.UnixEpoch).Ticks * 100;
+            ResourceMetrics resource = new() { Resource = new() };
+            ScopeMetrics scope = new() { Scope = new() { Name = "http" } };
+            Metric metric = new()
+            {
+                Name = "http.server.request.duration", Unit = "s",
+                Histogram = new() { AggregationTemporality = AggregationTemporality.Cumulative }
+            };
+            const int series = 514;
+            foreach (ulong count in new ulong[] { 3, 7, 7 })
+            {
+                db.ChangeTracker.Clear();
+                // Straddle the lookup batch boundary, then mix a new series with existing cursors.
+                MetricIngestion.MetricValue[] points = new MetricIngestion.MetricValue[count == 3 ? series - 1 : series];
+                for (int i = 0; i < points.Length; i++)
+                {
+                    HistogramDataPoint point = new() { StartTimeUnixNano = start, TimeUnixNano = start + count * 1_000_000_000,
+                        Count = count, Sum = count };
+                    point.Attributes.Add(new KeyValue { Key = "http.route", Value = new AnyValue { StringValue = $"/v{i}" } });
+                    point.ExplicitBounds.Add(2);
+                    point.BucketCounts.Add([count, 0]);
+                    points[i] = new(point, point.TimeUnixNano, start);
+                }
+                reads.Count = 0;
+                await new StabilityMetricWriter(db).RecordAsync(service.Id, service.Id, null, resource, scope,
+                    new(3, metric, points), now, new(), token);
+                Assert.AreEqual(2, reads.Count);
+                await db.SaveChangesAsync(token);
+            }
+            Assert.AreEqual(series, await db.StabilityMetricCursors.CountAsync(token));
+            Assert.AreEqual(7L * series, (await db.StabilityMetrics.SingleAsync(token)).Requests);
+        }, context.CancellationToken);
+
+    private sealed class CursorReads : DbCommandInterceptor
+    {
+        internal int Count { get; set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("StabilityMetricCursors", StringComparison.Ordinal)) Count++;
+            return ValueTask.FromResult(result);
+        }
+    }
+
     [TestMethod]
     [TestCategory("Integration")]
     [TestCategory("Database")]
@@ -425,13 +483,15 @@ public sealed class StabilityTests(TestContext context)
     {
         string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
         if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
-        return ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        // A reset deletes rows but can leave allocated pages from earlier tests in these indexes.
+        return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using ConnectionMultiplexer first = await ConnectionMultiplexer.ConnectAsync(endpoint!);
             using ConnectionMultiplexer second = await ConnectionMultiplexer.ConnectAsync(endpoint!);
             Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
-                .UseSqlServer(database.ConnectionString).Options);
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            await db.Database.MigrateAsync(token);
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-3));
             MonitoredService service = await AddServiceAsync(db, minute.AddMinutes(-5), token);
             ExportMetricsServiceRequest request = new() { ResourceMetrics = {

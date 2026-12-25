@@ -14,6 +14,8 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
     private Dictionary<(Guid ServiceId, ByteString Hash), StabilityMetricCursor>? cursors;
     private Dictionary<(Guid ServiceId, Guid? InstanceId, DateTimeOffset Start), StabilityMetric>? minutes;
 
+    private readonly record struct PreparedPoint(IMessage Message, DateTimeOffset At, DateTimeOffset Minute, ByteString Hash);
+
     internal async Task RecordAsync(Guid sourceId, Guid serviceId,
         Guid? instanceId, ResourceMetrics resource, ScopeMetrics scope, MetricIngestion.MetricGroup group,
         DateTimeOffset receivedAt, StabilityOptions options, CancellationToken token)
@@ -39,6 +41,7 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
         DateTimeOffset? committedBoundary = state is null || db.Entry(state).State == EntityState.Added
             ? null : db.Entry(state).Property(x => x.FirstHttpMinute).OriginalValue;
 
+        List<PreparedPoint> points = new(group.Points.Length);
         foreach (MetricIngestion.MetricValue value in group.Points.OrderBy(x => x.Time))
         {
             token.ThrowIfCancellationRequested();
@@ -51,14 +54,13 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
             // Legacy history owns the earlier minutes. A late export remains available in the diagnostic buffer.
             if (minute < committedBoundary) continue;
 
-            (IEnumerable<KeyValue> attributes, byte[]? payload) = value.Message switch
+            IEnumerable<KeyValue>? attributes = value.Message switch
             {
-                HistogramDataPoint point when isDelta => (point.Attributes, null),
-                HistogramDataPoint point => (point.Attributes, Compact(point)),
-                NumberDataPoint point => (point.Attributes, point.ToByteArray()),
-                _ => ([], [])
+                HistogramDataPoint point => point.Attributes,
+                NumberDataPoint point => point.Attributes,
+                _ => null
             };
-            if (payload is { Length: 0 }) continue;
+            if (attributes is null) continue;
             MetricSeriesIdentity? identity;
             bool identified = descriptor is null
                 ? MetricSeriesIdentity.TryCreate(sourceId, serviceId, instanceId, resource.Resource, scope.Scope,
@@ -66,15 +68,26 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
                 : descriptor.TryCreate(sourceId, serviceId, instanceId, attributes, out identity);
             if (!identified || identity is null) continue;
 
-            (Guid, ByteString) series = (serviceId, identity.Fingerprint);
-            cursors ??= db.StabilityMetricCursors.Local.ToDictionary(x => (x.ServiceId, ByteString.CopyFrom(x.SeriesHash)));
-            byte[]? hash = null;
-            if (!cursors.TryGetValue(series, out StabilityMetricCursor? cursor))
+            points.Add(new(value.Message, at, minute, identity.Fingerprint));
+        }
+
+        if (points.Count == 0) return;
+        cursors ??= db.StabilityMetricCursors.Local.ToDictionary(x => (x.ServiceId, ByteString.CopyFrom(x.SeriesHash)));
+        await LoadCursorsAsync(serviceId, points, token);
+        foreach (PreparedPoint value in points)
+        {
+            token.ThrowIfCancellationRequested();
+            DateTimeOffset at = value.At;
+            DateTimeOffset minute = value.Minute;
+            byte[]? payload = value.Message switch
             {
-                hash = identity.Fingerprint.ToByteArray();
-                cursor = await db.StabilityMetricCursors.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.SeriesHash == hash, token);
-                if (cursor is not null) cursors.Add(series, cursor);
-            }
+                HistogramDataPoint when isDelta => null,
+                HistogramDataPoint point => Compact(point),
+                _ => value.Message.ToByteArray()
+            };
+            if (payload is { Length: 0 }) continue;
+            (Guid, ByteString) series = (serviceId, value.Hash);
+            cursors.TryGetValue(series, out StabilityMetricCursor? cursor);
             if (payload is not null && cursor is not null && at == cursor.LastAt && cursor.Point.AsSpan().SequenceEqual(payload))
                 continue;
 
@@ -122,7 +135,7 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
 
             if (cursor is null)
             {
-                cursor = new() { ServiceId = serviceId, InstanceId = instanceId, SeriesHash = hash! };
+                cursor = new() { ServiceId = serviceId, InstanceId = instanceId, SeriesHash = value.Hash.ToByteArray() };
                 db.StabilityMetricCursors.Add(cursor);
                 cursors.Add(series, cursor);
             }
@@ -140,6 +153,20 @@ internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
             cursor.DeltaIntervals = intervals.Write();
             // Keep the latest point readable by versions that predate interval tracking.
             if (intervals.LatestPoint is { } latest) cursor.Point = Compact(latest);
+        }
+    }
+
+    private async Task LoadCursorsAsync(Guid serviceId, List<PreparedPoint> points, CancellationToken token)
+    {
+        // Keep the SQL parameter count bounded even for a full 10,000-point export.
+        IEnumerable<byte[]> missing = points.Select(p => p.Hash).Distinct()
+            .Where(hash => !cursors!.ContainsKey((serviceId, hash))).Select(hash => hash.ToByteArray());
+        foreach (byte[][] batch in missing.Chunk(512))
+        {
+            StabilityMetricCursor[] stored = await db.StabilityMetricCursors
+                .Where(x => x.ServiceId == serviceId && batch.Contains(x.SeriesHash)).ToArrayAsync(token);
+            foreach (StabilityMetricCursor cursor in stored)
+                cursors!.Add((serviceId, ByteString.CopyFrom(cursor.SeriesHash)), cursor);
         }
     }
 
