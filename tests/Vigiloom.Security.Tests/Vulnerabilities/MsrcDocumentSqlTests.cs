@@ -128,12 +128,12 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             MsrcProductPage second = await lookup.FindAsync(source.Id, staged.RevisionId.Value, product, first.NextCve, token, first);
             Assert.AreEqual(MsrcCandidateStatus.Ready, second.Status);
             Assert.IsFalse(second.HasMore);
-            HashSet<string> firstCves = first.Items.Select(x => x.Advisory.Cve).ToHashSet(StringComparer.Ordinal);
-            HashSet<string> secondCves = second.Items.Select(x => x.Advisory.Cve).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> firstCves = first.Items.Select(x => x.Candidate.Advisory.Cve).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> secondCves = second.Items.Select(x => x.Candidate.Advisory.Cve).ToHashSet(StringComparer.Ordinal);
             Assert.HasCount(200, firstCves);
             Assert.HasCount(6, secondCves);
             Assert.IsFalse(firstCves.Overlaps(secondCves));
-            Assert.Contains(next => first.Items.Any(prior => ReferenceEquals(prior.Document, next.Document)), second.Items);
+            Assert.Contains(next => first.Items.Any(prior => ReferenceEquals(prior.Candidate.Document, next.Candidate.Document)), second.Items);
             await db.IntelligenceActivations.Where(x => x.SourceId == source.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.ActivatedAt, DateTimeOffset.UtcNow), token);
             MsrcProductPage changed = await lookup.FindAsync(source.Id, staged.RevisionId.Value, product, first.NextCve, token, first);
             Assert.AreEqual(MsrcCandidateStatus.Changed, changed.Status);
@@ -173,7 +173,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             MsrcProductLookup byProduct = new(factory, TimeProvider.System);
             MsrcProductPage productPage = await byProduct.FindAsync(source.Id, first.RevisionId.Value, "Windows Server 2022 (Server Core installation)", null, token);
             Assert.AreEqual(MsrcCandidateStatus.Ready, productPage.Status);
-            Assert.Contains(x => x.Advisory.Cve == "CVE-2025-1234", productPage.Items);
+            Assert.Contains(x => x.Candidate.Advisory.Cve == "CVE-2025-1234", productPage.Items);
             Assert.IsFalse(productPage.CoverageComplete); // Other CVEs in this fixture have no product scope.
             int indexedProducts = (await db.MsrcArtifacts.AsNoTracking().SingleAsync(token)).IndexedProductCount;
             await db.MsrcArtifacts.ExecuteUpdateAsync(x => x.SetProperty(a => a.IndexedProductCount, -1), token);

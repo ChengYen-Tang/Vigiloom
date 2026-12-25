@@ -40,6 +40,20 @@ public sealed class SigmaEvaluatorTests(TestContext context)
     }
 
     [TestMethod]
+    public void Evaluate_ExceptionsSuppressMatchesButPreserveUnknown()
+    {
+        SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Ready),
+            [Rule("EventID", "4625"), Rule("TargetUserName", "alice")], []);
+        Dictionary<string, IReadOnlyList<SigmaRuleException>> exceptions = rules.Rules.ToDictionary(
+            entry => entry.Source.Path, _ => (IReadOnlyList<SigmaRuleException>)[new("Channel", "Security")]);
+
+        SigmaEventEvaluation result = SigmaEvaluator.Evaluate(rules, Event(), context.CancellationToken, exceptions, false);
+
+        Assert.HasCount(1, result.Rules);
+        Assert.AreEqual(SigmaMatch.Unknown, result.Rules[0].Result);
+    }
+
+    [TestMethod]
     public void Evaluate_UnavailableSource_DoesNotReportRuleResults()
     {
         SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Stale), [Rule("EventID", "4625")], []);

@@ -19,9 +19,9 @@ public sealed class MsrcWindowsProductTests
         const string target = "Windows Server 2022";
         doc = doc with { Products = new Dictionary<string, string>(doc.Products) { ["another"] = target } };
         MsrcCandidate item = new(doc.Id, doc, doc.Advisories.Single());
-        Assert.IsTrue(MsrcWindowsProduct.HasProductReference(item, target));
+        Assert.IsTrue(MsrcWindowsProduct.Match(item, target).Referenced);
         MsrcAdvisory mixed = item.Advisory with { ProductStatuses = [.. item.Advisory.ProductStatuses, new("another", 3)] };
-        Assert.IsNull(MsrcWindowsProduct.HasProductReference(item with { Advisory = mixed }, target));
+        Assert.IsNull(MsrcWindowsProduct.Match(item with { Advisory = mixed }, target).Referenced);
     }
 
     [TestMethod]
@@ -64,20 +64,36 @@ public sealed class MsrcWindowsProductTests
     {
         MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
         MsrcCandidate candidate = new(doc.Id, doc, doc.Advisories.Single());
-        Assert.AreSequenceEqual(new[] { "Moderate" }, MsrcWindowsProduct.Severities(candidate, "Windows Server 2022 (Server Core installation)"));
-        Assert.IsTrue(MsrcWindowsProduct.HasProductReference(candidate, "Windows Server 2022 (Server Core installation)"));
-        Assert.IsTrue(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022"));
-        Assert.IsFalse(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022 (Server Core installation)"));
+        Assert.AreSequenceEqual(new[] { "Moderate" }, MsrcWindowsProduct.Match(candidate, "Windows Server 2022 (Server Core installation)").Severities());
+        Assert.IsTrue(MsrcWindowsProduct.Match(candidate, "Windows Server 2022 (Server Core installation)").Referenced);
+        Assert.IsTrue(MsrcWindowsProduct.Match(candidate, "Windows Server 2022").VendorKnownAffected);
+        Assert.IsFalse(MsrcWindowsProduct.Match(candidate, "Windows Server 2022 (Server Core installation)").VendorKnownAffected);
         MsrcCandidate mixed = candidate with { Advisory = candidate.Advisory with { ProductStatuses = [.. candidate.Advisory.ProductStatuses, new("11923", 2)] } };
-        Assert.IsTrue(MsrcWindowsProduct.VendorKnownAffected(mixed, "Windows Server 2022"));
-        Assert.IsTrue(MsrcWindowsProduct.HasOtherProductStatus(mixed, "Windows Server 2022"));
-        Assert.IsFalse(MsrcWindowsProduct.HasProductReference(candidate, "Windows Server 2019"));
-        Assert.IsNull(MsrcWindowsProduct.HasProductReference(candidate with { Advisory = candidate.Advisory with { HasUnscopedStatus = true } }, "Windows Server 2022"));
+        Assert.IsTrue(MsrcWindowsProduct.Match(mixed, "Windows Server 2022").VendorKnownAffected);
+        Assert.IsTrue(MsrcWindowsProduct.Match(mixed, "Windows Server 2022").HasOtherProductStatus);
+        Assert.IsFalse(MsrcWindowsProduct.Match(candidate, "Windows Server 2019").Referenced);
+        Assert.IsNull(MsrcWindowsProduct.Match(candidate with { Advisory = candidate.Advisory with { HasUnscopedStatus = true } }, "Windows Server 2022").Referenced);
         MsrcDocument ambiguous = doc with { AmbiguousProductIds = new HashSet<string> { "11923" } };
-        Assert.IsEmpty(MsrcWindowsProduct.Severities(candidate with { Document = ambiguous }, "Windows Server 2022"));
-        Assert.IsFalse(MsrcWindowsProduct.VendorKnownAffected(candidate with { Document = ambiguous }, "Windows Server 2022"));
-        Assert.IsNull(MsrcWindowsProduct.HasProductReference(candidate with { Document = ambiguous }, "Windows Server 2022"));
-        Assert.IsNull(MsrcWindowsProduct.HasProductReference(candidate with { Document = ambiguous }, "Windows Server 2019"));
+        Assert.IsEmpty(MsrcWindowsProduct.Match(candidate with { Document = ambiguous }, "Windows Server 2022").Severities());
+        Assert.IsFalse(MsrcWindowsProduct.Match(candidate with { Document = ambiguous }, "Windows Server 2022").VendorKnownAffected);
+        Assert.IsNull(MsrcWindowsProduct.Match(candidate with { Document = ambiguous }, "Windows Server 2022").Referenced);
+        Assert.IsNull(MsrcWindowsProduct.Match(candidate with { Document = ambiguous }, "Windows Server 2019").Referenced);
+    }
+
+    [TestMethod]
+    public void Match_UnresolvedRemediationInvalidatesEarlierPositiveStatus()
+    {
+        MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
+        MsrcAdvisory advisory = doc.Advisories.Single() with
+        {
+            ProductStatuses = [new("11923", 3), new("11923", 2)],
+            Remediations = [new("missing", null, null, null, null)]
+        };
+        MsrcProductMatch match = MsrcWindowsProduct.Match(new(doc.Id, doc, advisory), "Windows Server 2022");
+        Assert.IsNull(match.Referenced);
+        Assert.IsFalse(match.VendorKnownAffected);
+        Assert.IsFalse(match.HasOtherProductStatus);
+        Assert.IsEmpty(match.Severities());
     }
 
     [TestMethod]

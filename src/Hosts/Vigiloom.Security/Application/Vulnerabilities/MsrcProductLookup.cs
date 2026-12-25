@@ -5,7 +5,7 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
-internal sealed record MsrcProductPage(MsrcCandidateStatus Status, IReadOnlyList<MsrcCandidate> Items,
+internal sealed record MsrcProductPage(MsrcCandidateStatus Status, IReadOnlyList<MsrcProductMatch> Items,
     bool CoverageComplete, bool HasMore, string? NextCve, MsrcCandidateResult? Evidence = null, string? Product = null);
 
 /// <summary>Discovers CVEs by exact vendor product independently of update inventory.</summary>
@@ -59,8 +59,16 @@ internal sealed class MsrcProductLookup(IDbContextFactory<SecurityAnalysisDbCont
             !initial.ActivationVersion!.AsSpan().SequenceEqual(evidence.ActivationVersion) ||
             !await MsrcRevisionEligibility.HasProductIndexAsync(db, revisionId, token) || !await lookup.IsCurrentAsync(evidence, token))
             return new(MsrcCandidateStatus.Changed, [], false, false, null);
-        MsrcCandidate[] items = evidence.Items.Where(x => MsrcWindowsProduct.HasProductReference(x, product) != false).ToArray();
-        bool ambiguous = items.Any(x => MsrcWindowsProduct.HasProductReference(x, product) is null);
+        List<MsrcProductMatch> items = new(evidence.Items.Count);
+        bool ambiguous = false;
+        foreach (MsrcCandidate candidate in evidence.Items)
+        {
+            token.ThrowIfCancellationRequested();
+            MsrcProductMatch match = MsrcWindowsProduct.Match(candidate, product);
+            if (match.Referenced == false) continue;
+            ambiguous |= match.Referenced is null;
+            items.Add(match);
+        }
         return new(MsrcCandidateStatus.Ready, items, !incomplete && !ambiguous, more, more ? selected[^1] : null, evidence, product);
     }
 }
