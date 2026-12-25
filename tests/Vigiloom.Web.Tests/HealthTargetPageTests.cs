@@ -1,4 +1,5 @@
 using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Resources;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -72,7 +73,12 @@ public sealed class HealthTargetPageTests(TestContext context)
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.ConfigureTestServices(services => services.AddSingleton<IApplicationManagement>(applications));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IApplicationManagement>(applications);
+                services.AddHttpClient(nameof(RemoteServiceMembership)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+                services.AddHttpClient(nameof(RemoteGroupManagement)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+            });
         });
         using HttpClient reader = PingTestSite.Client(web);
         using HttpClient admin = PingTestSite.Client(web);
