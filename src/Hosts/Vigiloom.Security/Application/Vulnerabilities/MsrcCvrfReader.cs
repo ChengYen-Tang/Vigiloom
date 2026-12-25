@@ -4,8 +4,8 @@ using System.Globalization;
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
 internal sealed record MsrcRemediation(string ProductId, string? Description, string? FixedBuild, string? Supersedence, string? Subtype);
-internal sealed record MsrcProductStatus(string ProductId, int Type);
-internal sealed record MsrcSeverity(string ProductId, string Value);
+internal readonly record struct MsrcProductStatus(string ProductId, int Type);
+internal readonly record struct MsrcSeverity(string ProductId, string Value);
 internal sealed record MsrcAdvisory(string Cve, bool HasUnscopedStatus, IReadOnlyList<MsrcProductStatus> ProductStatuses, IReadOnlyList<MsrcRemediation> Remediations, bool HasCustomerActionNotice = false,
     IReadOnlyList<MsrcSeverity>? Severities = null);
 internal sealed record MsrcDocument(string Id, DateTimeOffset ModifiedAt, bool HasVulnerabilitySection, IReadOnlyDictionary<string, string> Products, IReadOnlySet<string> AmbiguousProductIds, IReadOnlySet<string> DuplicateAdvisoryIds, IReadOnlyList<MsrcAdvisory> Advisories);
@@ -116,13 +116,14 @@ internal static class MsrcCvrfReader
                             !type.TryGetInt32(out int threatType) || threatType != 3 ||
                             !threat.TryGetProperty("Description", out JsonElement description) || description.ValueKind != JsonValueKind.Object ||
                             !description.TryGetProperty("Value", out JsonElement value) || value.ValueKind != JsonValueKind.String ||
-                            value.GetString() is not ("Critical" or "Important" or "Moderate" or "Low") ||
                             !threat.TryGetProperty("ProductID", out JsonElement productIds) || productIds.ValueKind != JsonValueKind.Array) continue;
+                        string? severity = value.GetString();
+                        if (severity is not ("Critical" or "Important" or "Moderate" or "Low")) continue;
                         foreach (JsonElement product in productIds.EnumerateArray())
                         {
                             string? productId = Text(product, 128);
                             if (!products.ContainsKey(productId) || ++count > maximumRecords) throw Invalid();
-                            severities.Add(new(productId, value.GetString()!));
+                            severities.Add(new(productId, severity));
                         }
                     }
                 if (++count > maximumRecords) throw Invalid();
