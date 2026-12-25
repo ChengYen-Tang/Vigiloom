@@ -67,6 +67,18 @@ Append a lane count (1–128, default 16) after `paced-gateway` to vary only the
 
 After the run the probe checks stored heartbeat sequences and requires one receipt and eight metrics per Agent per window. It then revokes one fixture credential directly in the test database, requires HTTP 401 for that Agent's next heartbeat and checks the SQL totals and sequences again. This verifies enforcement on the next request, excluding administrative revocation events. The application feed still starts at the stability writer. There are no open Agent hub connections, external probes or real host operations.
 
+### Mixed OTLP through Gateway
+
+```powershell
+pwsh -NoProfile -File tools/Vigiloom.Capacity/Otlp.ps1 -ProfileId 2 -Workers "1,2,3,1" -Lanes 16
+```
+
+Run from the repository root with Docker and the isolated SQL fixture. This wrapper creates a temporary Garnet container on a random loopback port and removes it on exit. Use the wrapper so diagnostic data never goes to a deployment cache. No Docker build is involved.
+
+This extends the Gateway profile with a separate loopback Observability server. The Agent and telemetry clients use separate pools on the same Gateway. Registered non-Self services send OTLP/HTTP protobuf exports through the external metrics route at eight concurrent senders. Each service sends one export per 30-second window, one instance, one cumulative HTTP histogram with eight routes. The Gateway enforces the default network policy and removes authorization and cookie headers. The production receiver resolves each instance and updates SQL and Garnet. No external Collector, TLS, traces, logs or incident worker runs in this profile.
+
+Require HTTP 200, protobuf and no partial rejection. Check each service's SQL cursor count and aggregate totals. After timing stops, read each service's latest metric reception time and corresponding minute from Garnet. Require a complete minute and an instance-bound final export matching the generated protobuf and timestamp. This checks the newest diagnostic sample per service. It does not prove retention of every previous export. Reported OTLP bytes are uncompressed request bodies only.
+
 ## Host metric insert contention
 
 ```powershell

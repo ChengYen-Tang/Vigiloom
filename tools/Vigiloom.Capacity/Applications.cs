@@ -9,13 +9,14 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Capacity;
 
-internal sealed class Applications(string connection, int count)
+internal sealed class Applications(string connection, int count, MetricTraffic? traffic)
 {
     private readonly PooledDbContextFactory<ServiceObservabilityDbContext> contexts = new(
         new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(connection,
             sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options);
     private readonly DateTimeOffset origin = DateTimeOffset.UtcNow.AddMinutes(-2);
     private readonly Guid[] serviceIds = Enumerable.Range(0, count).Select(_ => Guid.CreateVersion7()).ToArray();
+    private ScopeMetrics? lastExport;
     private const int Routes = 8;
 
     public async Task InitializeAsync(CancellationToken token)
@@ -44,7 +45,14 @@ internal sealed class Applications(string connection, int count)
             point.Attributes.Add(new KeyValue { Key = "http.route", Value = new() { StringValue = $"/v{i}" } });
             point.ExplicitBounds.Add(2);
             point.BucketCounts.Add([requests, 0]);
+            if (traffic is not null) metric.Histogram.DataPoints.Add(point);
             points[i] = new(point, point.TimeUnixNano, start);
+        }
+        if (traffic is not null)
+        {
+            scope.Metrics.Add(metric);
+            lastExport = scope;
+            return Burst.RunAsync("application", count, 8, (index, ct) => traffic.SendAsync(index, scope, ct), token, schedule, round);
         }
         return Burst.RunAsync("application", count, 8, async (index, ct) =>
         {
@@ -69,5 +77,6 @@ internal sealed class Applications(string connection, int count)
             .Select(group => group.Key).ToArrayAsync(token);
         if (!expected.SetEquals(aggregates))
             throw new InvalidOperationException("Unexpected service request aggregate.");
+        if (traffic is not null) await traffic.VerifyAsync(serviceIds, round + 1, lastExport!, token);
     }
 }

@@ -22,10 +22,12 @@ internal sealed class AgentTraffic : IAsyncDisposable
     private readonly EphemeralDataProtectionProvider keys = new();
     private readonly string[] credentials;
     private readonly string resources;
+    private readonly MetricTraffic? telemetry;
 
-    public AgentTraffic(string connection, string address, int count)
+    public AgentTraffic(string connection, string address, int count, MetricTraffic? telemetry)
     {
         resources = address;
+        this.telemetry = telemetry;
         credentials = new string[count];
         Identities = new RegisteredAgentIdentity[count];
         host = ProbeServer.Start<MonitoringHost::Program>(new()
@@ -65,7 +67,9 @@ internal sealed class AgentTraffic : IAsyncDisposable
             settings[route + "Match:Path"] = "/api/v1/agent/" + endpoint;
             settings[route + "Match:Methods:0"] = "POST";
         }
+        telemetry?.Configure(settings);
         gateway = ProbeServer.Start<GatewayHost::Program>(settings, keys: keys);
+        telemetry?.Connect(ProbeServer.Client(gateway));
         client = ProbeServer.Client(gateway);
         client.Timeout = TimeSpan.FromSeconds(20);
     }
