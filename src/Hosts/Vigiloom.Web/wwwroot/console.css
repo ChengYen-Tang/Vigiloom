@@ -1026,6 +1026,8 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
     .speed-workspace .tabs a { padding-inline: 8px; }
 }
 
+.fedora-findings th, .fedora-findings .status-mark { white-space: nowrap; }
+.fedora-findings td, .fedora-findings th { padding-inline: 8px; }
 .record-table:not(:has(> table > tbody > tr)) { display: none; }
 @media (max-width: 700px) {
     .record-table > table, .record-table > table > tbody { display: block; min-width: 0; }
