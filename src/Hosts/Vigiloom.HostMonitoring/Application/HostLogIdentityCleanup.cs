@@ -22,16 +22,21 @@ public sealed class HostLogIdentityCleanup(IDbContextFactory<HostMonitoringDbCon
             HostLogMessageId[] page = await query.OrderBy(x => x.ReceivedAt).ThenBy(x => x.AgentId).ThenBy(x => x.MessageId)
                 .Take(HostLogReadRequest.IdentityPageSize).ToArrayAsync(token);
             if (page.Length == 0) return total;
-            foreach (IGrouping<Guid, HostLogMessageId> group in page.GroupBy(x => x.AgentId))
+            ILookup<Guid, HostLogMessageId> groups = page.ToLookup(x => x.AgentId);
+            Guid[] agents = groups.Select(group => group.Key).ToArray();
+            HashSet<Guid> pending = await db.ReceivedBatches
+                .Where(x => EF.Property<bool>(x, "PendingDelivery") && agents.Contains(x.AgentId))
+                .Select(x => x.AgentId).Distinct().ToHashSetAsync(token);
+            foreach (IGrouping<Guid, HostLogMessageId> group in groups)
             {
                 Guid agentId = group.Key;
-                if (await PendingAsync(db, agentId, token)) continue;
+                if (pending.Contains(agentId)) continue;
                 Guid[] ids = group.Select(x => x.MessageId).ToArray();
                 IReadOnlyCollection<Guid> existing = await operations.ExistingAsync(agentId, ids, token);
                 Guid[] obsolete = ids.Except(existing).ToArray();
                 if (obsolete.Length == 0) continue;
 
-                // Never hold the Agent receipt lock during the network call.
+                // The page snapshot can become stale during the network call. Recheck under the receipt lock.
                 await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
                 if (!await PendingAsync(db, agentId, token))

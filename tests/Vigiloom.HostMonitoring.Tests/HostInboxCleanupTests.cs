@@ -52,6 +52,47 @@ public sealed class HostInboxCleanupTests(TestContext context)
             Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == recent, token));
         }, context.CancellationToken);
 
+    [TestMethod]
+    public Task PendingDeliveryStartedDuringLookupProtectsOnlyItsAgent() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            Guid pending = Guid.CreateVersion7();
+            Guid other = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                foreach (Guid agentId in new[] { pending, other })
+                {
+                    db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 });
+                    db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = Guid.CreateVersion7(), ReceivedAt = now });
+                }
+                await db.SaveChangesAsync(token);
+            }
+            HostLogIdentityCleanup cleanup = new(factory, new StartDelivery(factory, pending));
+            Assert.AreEqual(1, await cleanup.RunAsync(now.AddDays(1), token));
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
+            Assert.AreEqual(pending, (await snapshot.HostLogMessageIds.SingleAsync(token)).AgentId);
+        }, context.CancellationToken);
+
+    private sealed class StartDelivery(IDbContextFactory<HostMonitoringDbContext> factory, Guid pending) : IHostLogIdentities
+    {
+        public async Task<IReadOnlyCollection<Guid>> ExistingAsync(Guid agentId, IReadOnlyCollection<Guid> messageIds, CancellationToken token)
+        {
+            if (agentId != pending) return [];
+            await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ReceivedBatch receipt = new(agentId, Guid.CreateVersion7(), new byte[32], now, now, 1, 1);
+            db.ReceivedBatches.Add(receipt);
+            db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
+            await db.SaveChangesAsync(token);
+            return [];
+        }
+    }
+
     private sealed class ExistingLogIds(Guid retained) : IHostLogIdentities
     {
         public int Requested { get; private set; }
