@@ -62,6 +62,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
         Dictionary<Guid, HashSet<DateTimeOffset>>? changes = new();
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
         StabilityOptions? policy = authorization.Policy;
+        StabilityMetricWriter? stability = null;
         bool serviceNotAuthorized = false;
         foreach (Group? group in groups)
         {
@@ -77,7 +78,8 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             { rejected += group.Data.Points.Length; continue; }
             if (diagnostics is not null && !group.Data.Metadata.Name.StartsWith("otelcol_", StringComparison.Ordinal))
             {
-                await StabilityMetricWriter.RecordAsync(db, binding.MetricSeriesScope, binding.ServiceId, instance.InstanceId,
+                stability ??= new(db);
+                await stability.RecordAsync(binding.MetricSeriesScope, binding.ServiceId, instance.InstanceId,
                     group.Resource, group.Scope, group.Data, received, policy!, token);
                 // Admission is per metric. Serialize that metric alone, excluding any rejected siblings.
                 ExportMetricsServiceRequest payload = new()

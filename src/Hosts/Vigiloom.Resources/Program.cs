@@ -192,6 +192,8 @@ internalApi.MapGet("/publications/devices", async (string? search, int? page, Gu
     page is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await policies.DevicesAsync(search, page ?? 1, groupId, token)));
 internalApi.MapGet("/publications/services", async (string? search, int? page, Guid? groupId, PublishedPolicies policies, CancellationToken token) =>
     page is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await policies.ServicesAsync(search, page ?? 1, groupId, token)));
+internalApi.MapPost("/publications/devices/lookup", async (Guid[] ids, PublishedPolicies policies, CancellationToken token) =>
+    ids.Length > 50 || ids.Distinct().Count() != ids.Length ? Results.BadRequest() : Results.Ok(await policies.LookupDevicesAsync(ids, token)));
 internalApi.MapGet("/publications/devices/{id:guid}", async (Guid id, PublishedPolicies policies, CancellationToken token) =>
     await policies.DeviceAsync(id, token) is { } policy ? Results.Ok(policy) : Results.NotFound());
 internalApi.MapGet("/publications/services/{id:guid}", async (Guid id, PublishedPolicies policies, CancellationToken token) =>

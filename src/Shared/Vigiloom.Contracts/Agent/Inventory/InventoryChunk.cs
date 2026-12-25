@@ -138,6 +138,11 @@ public static class InventoryChunkCodec
         return options;
     }
 
+    // The source-specific check still runs after decoding the selected inventory format.
+    public static bool SupportsVersion(int version) => version is SchemaVersion or ProcessSchemaVersion or
+        DpkgSourceSchemaVersion or WindowsReleaseSchemaVersion or WindowsUpdateSchemaVersion or
+        WindowsUpdateRelationshipsSchemaVersion or RpmUpdateSchemaVersion;
+
     public static byte[] Serialize(InventoryChunk chunk)
     {
         if (!IsValid(chunk)) throw new ArgumentException("Invalid inventory chunk.", nameof(chunk));

@@ -14,8 +14,8 @@ public readonly record struct WindowsEventLayout(string Pattern, string Values)
         if (!xml.StartsWith("<Event ", StringComparison.Ordinal) || !xml.EndsWith("</Event>", StringComparison.Ordinal)
             || xml.Contains(Separator) || xml.Contains("<!") || xml.Contains("<?")) return false;
 
-        StringBuilder pattern = new();
-        StringBuilder values = new();
+        StringBuilder pattern = new(Math.Min(xml.Length, 2048));
+        StringBuilder values = new(Math.Min(xml.Length / 4, 512));
         int start = 0;
         int count = 0;
         for (int i = 0; i < xml.Length; i++)
@@ -52,19 +52,26 @@ public readonly record struct WindowsEventLayout(string Pattern, string Values)
     {
         int maximum = AgentLogBatchCodec.MaximumContentCharacters;
         if (pattern.Length > maximum || values.Length > maximum) throw new InvalidDataException("Invalid event size.");
-        StringBuilder xml = new(Math.Min(maximum, pattern.Length + values.Length));
-        int start = 0;
-        int offset = 0;
-        foreach (Range part in values.AsSpan().Split(Separator))
-        {
-            int slot = pattern.IndexOf(Separator, start);
-            if (slot < 0) throw new InvalidDataException("Unexpected event field.");
-            xml.Append(pattern, start, slot - start).Append(values.AsSpan()[part]);
-            start = slot + 1;
-            offset++;
-        }
-        if (offset == 0 || pattern.AsSpan(start).Contains(Separator) || xml.Length + pattern.Length - start > maximum)
+        int slots = pattern.AsSpan().Count(Separator);
+        int delimiters = values.AsSpan().Count(Separator);
+        if (delimiters >= slots) throw new InvalidDataException("Unexpected event field.");
+        int length = pattern.Length - slots + values.Length - delimiters;
+        if (slots != delimiters + 1 || length > maximum)
             throw new InvalidDataException("Incomplete or oversized event.");
-        return xml.Append(pattern, start, pattern.Length - start).ToString();
+
+        return string.Create(length, (pattern, values), static (destination, source) =>
+        {
+            ReadOnlySpan<char> remaining = source.pattern;
+            foreach (Range part in source.values.AsSpan().Split(Separator))
+            {
+                int slot = remaining.IndexOf(Separator);
+                ReadOnlySpan<char> field = source.values.AsSpan()[part];
+                remaining[..slot].CopyTo(destination);
+                field.CopyTo(destination[slot..]);
+                destination = destination[(slot + field.Length)..];
+                remaining = remaining[(slot + 1)..];
+            }
+            remaining.CopyTo(destination);
+        });
     }
 }

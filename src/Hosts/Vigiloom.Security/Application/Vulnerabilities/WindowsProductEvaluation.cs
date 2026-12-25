@@ -52,8 +52,9 @@ internal sealed class WindowsProductEvaluation(IDbContextFactory<SecurityAnalysi
             if (result.Status == MsrcCandidateStatus.TooLarge) return new(WindowsEvaluationStatus.Incomplete);
             if (result.Status != MsrcCandidateStatus.Ready) return new(WindowsEvaluationStatus.SourceUnavailable);
             if (result.Items.Count > MaximumCandidates - candidates.Count) return new(WindowsEvaluationStatus.Incomplete);
-            foreach (MsrcCandidate? item in result.Items)
+            foreach (MsrcProductMatch match in result.Items)
             {
+                MsrcCandidate item = match.Candidate;
                 MsrcRemediation[] remediations = item.Advisory.Remediations.Where(x => item.Document.Products.TryGetValue(x.ProductId, out string? name) && name == product).ToArray();
                 remediationCount += remediations.Length;
                 characters += item.DocumentId.Length + item.Advisory.Cve.Length;
@@ -61,11 +62,8 @@ internal sealed class WindowsProductEvaluation(IDbContextFactory<SecurityAnalysi
                     characters += remediation.ProductId.Length + (remediation.Description?.Length ?? 0) + (remediation.FixedBuild?.Length ?? 0) +
                         (remediation.Supersedence?.Length ?? 0) + (remediation.Subtype?.Length ?? 0);
                 if (remediationCount > MaximumRemediations || characters > MaximumCharacters) return new(WindowsEvaluationStatus.Incomplete);
-                bool? productReference = MsrcWindowsProduct.HasProductReference(item, product);
-                bool knownAffected = MsrcWindowsProduct.VendorKnownAffected(item, product);
-                string[] severities = MsrcWindowsProduct.Severities(item, product);
-                candidates.Add(new(item.DocumentId, item.Advisory.Cve, productReference, remediations,
-                    item.Advisory.HasCustomerActionNotice, knownAffected, MsrcWindowsProduct.HasOtherProductStatus(item, product), severities));
+                candidates.Add(new(item.DocumentId, item.Advisory.Cve, match.Referenced, remediations,
+                    item.Advisory.HasCustomerActionNotice, match.VendorKnownAffected, match.HasOtherProductStatus, match.Severities()));
             }
             complete &= result.CoverageComplete;
             previous = result with { Items = [], Evidence = result.Evidence is null ? null : result.Evidence with { Items = [] } };

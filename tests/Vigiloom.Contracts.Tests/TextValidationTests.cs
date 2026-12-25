@@ -4,13 +4,20 @@ namespace Vigiloom.Contracts.Tests;
 public sealed class TextValidationTests
 {
     [TestMethod]
-    public void ContainsControlMatchesUnicodeClassification()
+    [DataRow(3)]
+    [DataRow(23)]
+    [DataRow(24)]
+    [DataRow(129)]
+    public void ContainsControlMatchesUnicodeClassification(int length)
     {
-        Span<char> sample = stackalloc char[3] { 'a', ' ', '測' };
+        Span<char> sample = stackalloc char[length];
+        sample.Fill('測');
         for (int code = char.MinValue; code <= char.MaxValue; code++)
         {
-            sample[1] = (char)code;
+            int index = code % length;
+            sample[index] = (char)code;
             Assert.AreEqual(char.IsControl((char)code), TextValidation.ContainsControl(sample));
+            sample[index] = '測';
         }
     }
 

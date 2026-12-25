@@ -7,8 +7,7 @@ internal static class PublicPingEndpoints
         app.MapPost("/internal/v1/public-ping", async (Guid[] ids, PublicPing reader, CancellationToken token) =>
         {
             if (ids.Length > 50 || ids.Distinct().Count() != ids.Length) return Results.BadRequest();
-            Contracts.Publishing.PublicDevice?[] results = await Task.WhenAll(ids.Select(id => reader.ReadAsync(id, token)));
-            return Results.Ok(results.OfType<Vigiloom.Contracts.Publishing.PublicDevice>().ToArray());
+            return Results.Ok(await reader.ReadBatchAsync(ids, token));
         });
         RouteGroupBuilder group = app.MapGroup("/api/v1/public/devices/{id:guid}/ping");
         group.MapGet("/", async (Guid id, PublicPing reader, HttpContext context, CancellationToken token) =>

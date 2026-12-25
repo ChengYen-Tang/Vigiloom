@@ -16,7 +16,7 @@ public sealed record EventLogObservation(long RecordId, DateTimeOffset? Occurred
     string? Provider, int? EventId, string? Level, string? User, string? Process);
 public sealed record EventLogReadResult(EventLogReadStatus Status, EventLogObservation? Observation = null, string? NextCursor = null);
 
-/// <summary>Reads one Windows event and validates the previously committed bookmark.</summary>
+/// <summary>Validates the committed bookmark once before reading consecutive Windows events.</summary>
 [SupportedOSPlatform("windows")]
 public static class EventLogSource
 {
@@ -27,34 +27,55 @@ public static class EventLogSource
         => ReadNext(channel, cursor, AgentLogBatchCodec.MaximumContentCharacters, token);
 
     internal static EventLogReadResult ReadNext(string channel, string? cursor, int maximumCharacters, CancellationToken token)
+        => ReadFrom(channel, cursor, maximumCharacters, token).First();
+
+    internal static IEnumerable<EventLogReadResult> ReadFrom(string channel, string? cursor, int maximumCharacters, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(channel) || channel.Length > 512 || TextValidation.ContainsControl(channel))
             throw new ArgumentException("A valid event channel is required.", nameof(channel));
         token.ThrowIfCancellationRequested();
         Cursor? saved = cursor is null ? null : DecodeCursor(cursor);
-        using NativeEventQuery query = new(channel);
-        if (saved is not null)
+        while (true)
         {
-            try
+            using NativeEventQuery query = new(channel);
+            if (saved is not null && !Resume(query, saved, channel, maximumCharacters))
             {
-                query.Seek(saved.Bookmark);
-                using NativeEventQuery.EventHandle? previous = query.Next();
-                if (previous is null) return new(EventLogReadStatus.CursorMissing);
-                ReadEvent? previousEvent = Read(previous, channel, maximumCharacters);
-                if (previousEvent.RecordId != saved.RecordId ||
-                    !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(previousEvent.Digest), Convert.FromHexString(saved.Digest)))
-                    return new(EventLogReadStatus.CursorMissing);
+                yield return new(EventLogReadStatus.CursorMissing);
+                token.ThrowIfCancellationRequested();
+                saved = null;
+                continue;
             }
-            catch (Win32Exception exception) when (exception.NativeErrorCode is 259 or 1168 or 15011 or 15012)
-            { return new(EventLogReadStatus.CursorMissing); }
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                using NativeEventQuery.EventHandle? record = query.Next();
+                if (record is null)
+                {
+                    yield return new(EventLogReadStatus.End);
+                    yield break;
+                }
+                ReadEvent current = Read(record, channel, maximumCharacters);
+                string next = Bookmark(current);
+                yield return current.Xml is null
+                    ? new(EventLogReadStatus.Oversized, NextCursor: next)
+                    : new(EventLogReadStatus.Record, Parse(current.RecordId, current.Xml), next);
+            }
         }
-        token.ThrowIfCancellationRequested();
-        using NativeEventQuery.EventHandle? record = query.Next();
-        if (record is null) return new(EventLogReadStatus.End);
-        ReadEvent current = Read(record, channel, maximumCharacters);
-        string next = Bookmark(current);
-        if (current.Xml is null) return new(EventLogReadStatus.Oversized, NextCursor: next);
-        return new(EventLogReadStatus.Record, Parse(current.RecordId, current.Xml), next);
+    }
+
+    private static bool Resume(NativeEventQuery query, Cursor saved, string channel, int maximumCharacters)
+    {
+        try
+        {
+            query.Seek(saved.Bookmark);
+            using NativeEventQuery.EventHandle? previous = query.Next();
+            if (previous is null) return false;
+            ReadEvent previousEvent = Read(previous, channel, maximumCharacters);
+            return previousEvent.RecordId == saved.RecordId &&
+                CryptographicOperations.FixedTimeEquals(Convert.FromHexString(previousEvent.Digest), Convert.FromHexString(saved.Digest));
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode is 259 or 1168 or 15011 or 15012)
+        { return false; }
     }
 
     internal static string? Tail(string channel, CancellationToken token)

@@ -13,6 +13,16 @@ public static class LogBodyFormatter
 
     public static (string Text, bool Truncated) Format(AnyValue? value)
     {
+        // A top-level string needs no escaping. Preserve the original surrogate boundary on truncation.
+        if (value?.ValueCase == AnyValue.ValueOneofCase.StringValue)
+        {
+            string body = value.StringValue;
+            if (body.Length <= MaximumCharacters) return (body, false);
+            int length = MaximumCharacters;
+            if (char.IsSurrogatePair(body, length - 1)) length--;
+            return (body[..length], true);
+        }
+
         StringBuilder builder = new();
         bool truncated = false;
         int remainingItems = MaximumItems;
@@ -55,7 +65,7 @@ public static class LogBodyFormatter
             {
                 case null or AnyValue.ValueOneofCase.None: Append("null"); break;
                 case AnyValue.ValueOneofCase.StringValue:
-                    if (depth == 0) Append(current.StringValue); else AppendQuoted(current.StringValue);
+                    AppendQuoted(current.StringValue);
                     break;
                 case AnyValue.ValueOneofCase.BoolValue: Append(current.BoolValue ? "true" : "false"); break;
                 case AnyValue.ValueOneofCase.IntValue: Append(current.IntValue.ToString(CultureInfo.InvariantCulture)); break;

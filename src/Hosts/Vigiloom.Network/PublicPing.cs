@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Publishing;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Network.Application;
 using Vigiloom.Network.Application.PingHistory;
 using Vigiloom.Network.Persistence;
@@ -18,6 +19,47 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
         if (policy is null) return null;
         DevicePingStatus? status = policy.Enabled ? await ping.GetStatusAsync(id, [policy.Target], policy.Version, token) : null;
         if (policy != await PolicyAsync(id, token)) return null;
+        return Map(policy, status);
+    }
+
+    public async Task<PublicDevice[]> ReadBatchAsync(Guid[] ids, CancellationToken token)
+    {
+        if (ids.Length == 0) return [];
+        Dictionary<Guid, PublishedDevicePolicy> policies = await PoliciesAsync(ids, token);
+        if (policies.Count == 0) return [];
+        List<PingDeviceSnapshot> enabled = new(policies.Count);
+        foreach (Guid id in ids)
+            if (policies.TryGetValue(id, out PublishedDevicePolicy? policy) && policy.Enabled)
+                enabled.Add(new(id, Convert.FromBase64String(policy.Version), [policy.Target]));
+
+        IReadOnlyDictionary<Guid, DevicePingStatus>? statuses = enabled.Count == 0 ? null : await ping.GetStatusesAsync(enabled, token);
+        // Recheck membership and the entire policy after reading the measurements.
+        Dictionary<Guid, PublishedDevicePolicy> current = await PoliciesAsync(ids, token);
+        List<PublicDevice> visible = new(policies.Count);
+        foreach (Guid id in ids)
+            if (policies.TryGetValue(id, out PublishedDevicePolicy? policy) && current.GetValueOrDefault(id) == policy)
+                visible.Add(Map(policy, statuses?.GetValueOrDefault(id)));
+        return visible.ToArray();
+    }
+
+    private async Task<Dictionary<Guid, PublishedDevicePolicy>> PoliciesAsync(Guid[] ids, CancellationToken token)
+    {
+        using HttpResponseMessage response = await resources.PostAsJsonAsync("internal/v1/publications/devices/lookup", ids, token);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            // A Resources replica can still be on the single-device API during a rolling upgrade.
+            PublishedDevicePolicy?[] individual = await Task.WhenAll(ids.Select(id => PolicyAsync(id, token)));
+            return individual.OfType<PublishedDevicePolicy>().ToDictionary(policy => policy.Id);
+        }
+        response.EnsureSuccessStatusCode();
+        PublishedDevicePolicy[] policies = await response.Content.ReadFromJsonAsync<PublishedDevicePolicy[]>(cancellationToken: token)
+            ?? throw new InvalidOperationException("Resource service returned an empty policy response.");
+        return policies.ToDictionary(policy => policy.Id);
+    }
+
+    private static PublicDevice Map(PublishedDevicePolicy policy, DevicePingStatus? status)
+    {
+        Guid id = policy.Id;
         if (status is null) return new(id, policy.Name, "Unknown", null, null, policy.PublicSince.HasValue);
         PingTargetStatus? target = status.Targets[0];
         string state = target.State switch { Reachability.Reachable => "Operational", Reachability.Unreachable => "Unavailable", _ => "Unknown" };

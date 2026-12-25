@@ -60,7 +60,8 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             batchId = logBatch!.BatchId;
             enqueuedAt = logBatch.EnqueuedAt;
         }
-        else if (InventoryChunkCodec.TryRead(payload.Span, out inventory))
+        else if ((schemaVersion is null || InventoryChunkCodec.SupportsVersion(schemaVersion.Value)) &&
+            InventoryChunkCodec.TryRead(payload.Span, out inventory))
         {
             if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = inventory!.BatchId;
@@ -68,7 +69,8 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             securityItems = Math.Max(1, inventory.Items.Count);
             securityKind = "inventory";
         }
-        else if (IntegrityChunkCodec.TryRead(payload.Span, out IntegrityChunk? integrity))
+        else if ((schemaVersion is null or IntegrityChunkCodec.SchemaVersion) &&
+            IntegrityChunkCodec.TryRead(payload.Span, out IntegrityChunk? integrity))
         {
             if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = integrity!.BatchId;
@@ -76,7 +78,8 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             securityItems = Math.Max(1, integrity.Items.Count);
             securityKind = "integrity";
         }
-        else if (BaselineBatchCodec.TryRead(payload.Span, out BaselineBatch? baseline))
+        else if ((schemaVersion is null or BaselineBatchCodec.SchemaVersion) &&
+            BaselineBatchCodec.TryRead(payload.Span, out BaselineBatch? baseline))
         {
             if (security is null) return BatchReceiptStatus.Unavailable;
             batchId = baseline!.BatchId;

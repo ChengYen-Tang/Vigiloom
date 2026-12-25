@@ -145,6 +145,25 @@ public sealed class NetworkHostTests(TestContext context)
             return deviceId == id && published ? Results.Ok(new PublishedDevicePolicy(id, "Public Example", "example.org", true,
                 narrowDuringRead && read == 2 ? allowedBucket.AddMinutes(5) : publishedSince, Convert.ToBase64String(version))) : Results.NotFound();
         });
+        Guid disabled = Guid.CreateVersion7();
+        Guid withdrawn = Guid.CreateVersion7();
+        Guid changed = Guid.CreateVersion7();
+        int batchReads = 0;
+        bool legacyPolicies = false;
+        resources.MapPost("/internal/v1/publications/devices/lookup", (Guid[] ids) =>
+        {
+            if (legacyPolicies) return Results.NotFound();
+            int read = Interlocked.Increment(ref batchReads);
+            List<PublishedDevicePolicy> policies = [];
+            foreach (Guid deviceId in ids.Reverse())
+            {
+                if (deviceId != id && deviceId != disabled && deviceId != withdrawn && deviceId != changed) continue;
+                if (deviceId == withdrawn && read % 2 == 0) continue;
+                string name = deviceId == changed && read % 2 == 0 ? "Changed" : "Public Example";
+                policies.Add(new(deviceId, name, "example.org", deviceId != disabled, publishedSince, Convert.ToBase64String(version)));
+            }
+            return Results.Ok(policies);
+        });
         await resources.StartAsync(token);
         string resourceAddress = resources.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         await using (NetworkDbContext db = new(networkOptions))
@@ -396,6 +415,26 @@ public sealed class NetworkHostTests(TestContext context)
             PublicDevice[]? batch = await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token);
             Assert.IsNotNull(batch);
             Assert.AreEqual(id, Assert.ContainsSingle(batch).Id);
+        }
+        Assert.AreEqual(2, batchReads);
+        Guid[] requested = [id, changed, Guid.CreateVersion7(), withdrawn, disabled];
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping", requested, token))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            PublicDevice[]? page = await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token);
+            Assert.IsNotNull(page);
+            Assert.AreSequenceEqual(new[] { id, disabled }, page.Select(device => device.Id).ToArray());
+            Assert.AreEqual(4, batchReads);
+        }
+        legacyPolicies = true;
+        policyReads = 0;
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            PublicDevice[]? page = await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token);
+            Assert.IsNotNull(page);
+            Assert.AreEqual(id, Assert.ContainsSingle(page).Id);
+            Assert.AreEqual(2, policyReads);
         }
         withdrawDuringRead = true;
         policyReads = 0;

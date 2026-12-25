@@ -3,6 +3,8 @@ using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Configuration;
 using Microsoft.Data.Sqlite;
 using Vigiloom.Contracts.Agent.Inventory;
+using Vigiloom.Contracts.Agent.Baseline;
+using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Transport;
 
@@ -11,6 +13,31 @@ namespace Vigiloom.Agent.Core.Tests;
 [TestClass]
 public sealed class DurableBatchQueueTests(TestContext context)
 {
+    [TestMethod]
+    public void SecurityBatchesRequireFullValidationEvenWithLeadingSchema()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid id = Guid.CreateVersion7();
+        BaselineResult result = new(Guid.CreateVersion7(), Guid.CreateVersion7(), "AAAAAAAAAAA=", "check", now,
+            "Windows", BaselineOutcome.Pass, null);
+        byte[] bytes = BaselineBatchCodec.Serialize(new(BaselineBatchCodec.SchemaVersion, id, now, [result]));
+        QueuedBatch baseline = new(id, now, 1, bytes);
+        Assert.IsTrue(AgentBatchClient.MatchesQueueEntry(baseline, out int schema));
+        Assert.AreEqual(BaselineBatchCodec.SchemaVersion, schema);
+        Assert.IsFalse(AgentBatchClient.MatchesQueueEntry(baseline with { Payload = bytes[..^1] }, out _));
+        Assert.IsFalse(AgentBatchClient.MatchesQueueEntry(baseline with { RecordCount = 2 }, out _));
+
+        string json = Encoding.UTF8.GetString(bytes);
+        int comma = json.IndexOf(',');
+        string reordered = "{" + json[(comma + 1)..^1] + "," + json[1..comma] + "}";
+        Assert.IsTrue(AgentBatchClient.MatchesQueueEntry(baseline with { Payload = Encoding.UTF8.GetBytes(reordered) }, out schema));
+        Assert.AreEqual(BaselineBatchCodec.SchemaVersion, schema);
+
+        byte[] start = YaraStartBatchCodec.Serialize(new(YaraStartBatchCodec.SchemaVersion, id, now, Guid.CreateVersion7()));
+        Assert.IsTrue(AgentBatchClient.MatchesQueueEntry(new(id, now, 1, start), out schema));
+        Assert.AreEqual(YaraStartBatchCodec.SchemaVersion, schema);
+    }
+
     [TestMethod]
     public void RpmInventoryNegotiatesNewSchemaWithoutChangingLegacyPackageData()
     {
@@ -32,6 +59,8 @@ public sealed class DurableBatchQueueTests(TestContext context)
                 InventoryOutcome.Complete, result.Items).Single();
             Assert.IsTrue(InventoryChunkCodec.TryRead(batch.Payload, out InventoryChunk? chunk));
             Assert.IsNotNull(chunk);
+            Assert.IsTrue(AgentBatchClient.MatchesQueueEntry(batch, out int schema));
+            Assert.AreEqual(chunk.SchemaVersion, schema);
             return chunk;
         }
     }

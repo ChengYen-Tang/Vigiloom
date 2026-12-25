@@ -172,20 +172,23 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
             schemaVersion = AgentLogBatchCodec.SchemaVersion;
             return logs!.BatchId == pending.BatchId && logs.EnqueuedAt == pending.EnqueuedAt && logs.Items.Count == pending.RecordCount;
         }
-        if (InventoryChunkCodec.TryRead(pending.Payload, out InventoryChunk? inventory))
+        if ((leadingSchema is null || InventoryChunkCodec.SupportsVersion(leadingSchema.Value)) &&
+            InventoryChunkCodec.TryRead(pending.Payload, out InventoryChunk? inventory))
         {
             schemaVersion = inventory!.SchemaVersion;
             // A completed empty source still occupies one bounded queue record.
             return inventory!.BatchId == pending.BatchId && inventory.EnqueuedAt == pending.EnqueuedAt &&
                 Math.Max(1, inventory.Items.Count) == pending.RecordCount;
         }
-        if (IntegrityChunkCodec.TryRead(pending.Payload, out IntegrityChunk? integrity))
+        if ((leadingSchema is null or IntegrityChunkCodec.SchemaVersion) &&
+            IntegrityChunkCodec.TryRead(pending.Payload, out IntegrityChunk? integrity))
         {
             schemaVersion = integrity!.SchemaVersion;
             return integrity.BatchId == pending.BatchId && integrity.EnqueuedAt == pending.EnqueuedAt &&
                 Math.Max(1, integrity.Items.Count) == pending.RecordCount;
         }
-        if (BaselineBatchCodec.TryRead(pending.Payload, out BaselineBatch? baseline))
+        if ((leadingSchema is null or BaselineBatchCodec.SchemaVersion) &&
+            BaselineBatchCodec.TryRead(pending.Payload, out BaselineBatch? baseline))
         {
             schemaVersion = BaselineBatchCodec.SchemaVersion;
             return baseline!.BatchId == pending.BatchId && baseline.EnqueuedAt == pending.EnqueuedAt &&

@@ -9,6 +9,15 @@ namespace Vigiloom.Observability.Tests;
 public sealed class LogBodyFormatterTests
 {
     [TestMethod]
+    public void TopLevelStringsRemainUnescapedAtTheCharacterLimit()
+    {
+        string exact = new string('x', 1995) + "\"\n\\🚀";
+        Assert.AreEqual((exact, false), LogBodyFormatter.Format(new AnyValue { StringValue = exact }));
+        Assert.AreEqual((exact, true), LogBodyFormatter.Format(new AnyValue { StringValue = exact + "!" }));
+        Assert.AreEqual(("", false), LogBodyFormatter.Format(new AnyValue { StringValue = "" }));
+    }
+
+    [TestMethod]
     public void FormatsStructuredValuesWithoutDiscardingTheirMeaning()
     {
         AnyValue body = new()

@@ -13,7 +13,7 @@ internal static class SigmaEvaluator
     internal static SigmaEventEvaluation Evaluate(SigmaRuleSet ruleSet, HostLogEntry log, CancellationToken token = default,
         IReadOnlyDictionary<string, IReadOnlyList<SigmaRuleException>>? exceptions = null, bool includeNonMatches = true)
     {
-        if (ruleSet.Snapshot.Availability != SigmaAvailability.Ready)
+        if (ruleSet.Snapshot.Availability != SigmaAvailability.Ready || ruleSet.Rules.Count == 0)
             return new(ruleSet.Snapshot, log.AgentId, log.MessageId, []);
 
         HostEvent decoded = HostEventDecoder.Decode(log);
@@ -21,9 +21,10 @@ internal static class SigmaEvaluator
         foreach (SigmaCompiledEntry entry in ruleSet.Rules)
         {
             token.ThrowIfCancellationRequested();
-            IReadOnlyList<SigmaRuleException>? localExceptions = null;
-            exceptions?.TryGetValue(entry.Source.Path, out localExceptions);
-            SigmaMatch result = SigmaExceptions.Apply(entry.Rule.Match(decoded), decoded, localExceptions);
+            SigmaMatch result = entry.Rule.Match(decoded);
+            if (result == SigmaMatch.Yes && exceptions is not null &&
+                exceptions.TryGetValue(entry.Source.Path, out IReadOnlyList<SigmaRuleException>? localExceptions))
+                result = SigmaExceptions.Apply(result, decoded, localExceptions);
             if (includeNonMatches || result != SigmaMatch.No) results.Add(new(entry.Source, result));
         }
         return new(ruleSet.Snapshot, log.AgentId, log.MessageId, results);

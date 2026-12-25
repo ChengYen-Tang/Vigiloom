@@ -8,10 +8,13 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry.Stability;
 
-/// <summary>Reduces admitted OTLP data while holding the existing service write lock.</summary>
-internal static class StabilityMetricWriter
+/// <summary>Indexes tracked rows once per export under the existing service write lock.</summary>
+internal sealed class StabilityMetricWriter(ServiceObservabilityDbContext db)
 {
-    internal static async Task RecordAsync(ServiceObservabilityDbContext db, Guid sourceId, Guid serviceId,
+    private Dictionary<(Guid ServiceId, ByteString Hash), StabilityMetricCursor>? cursors;
+    private Dictionary<(Guid ServiceId, Guid? InstanceId, DateTimeOffset Start), StabilityMetric>? minutes;
+
+    internal async Task RecordAsync(Guid sourceId, Guid serviceId,
         Guid? instanceId, ResourceMetrics resource, ScopeMetrics scope, MetricIngestion.MetricGroup group,
         DateTimeOffset receivedAt, StabilityOptions options, CancellationToken token)
     {
@@ -30,8 +33,7 @@ internal static class StabilityMetricWriter
         ulong cutoffNanos = (ulong)Math.Max(0, (cutoff - DateTimeOffset.UnixEpoch).Ticks) * 100;
         Dictionary<StabilityMetricCursor, DeltaIntervals> deltaCursors = [];
         StabilityServiceState? state = isHttp
-            ? db.StabilityServiceStates.Local.FirstOrDefault(x => x.ServiceId == serviceId)
-                ?? await db.StabilityServiceStates.SingleOrDefaultAsync(x => x.ServiceId == serviceId, token)
+            ? await db.StabilityServiceStates.FindAsync([serviceId], token)
             : null;
         // Only a committed boundary excludes legacy minutes. The first export can span several scopes or instances.
         DateTimeOffset? committedBoundary = state is null || db.Entry(state).State == EntityState.Added
@@ -39,6 +41,7 @@ internal static class StabilityMetricWriter
 
         foreach (MetricIngestion.MetricValue value in group.Points.OrderBy(x => x.Time))
         {
+            token.ThrowIfCancellationRequested();
             DateTimeOffset at = DateTimeOffset.UnixEpoch.AddTicks((long)(value.Time / 100));
             if (at < cutoff) continue;
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(at);
@@ -63,10 +66,15 @@ internal static class StabilityMetricWriter
                 : descriptor.TryCreate(sourceId, serviceId, instanceId, attributes, out identity);
             if (!identified || identity is null) continue;
 
-            byte[] hash = identity.Fingerprint.ToByteArray();
-            StabilityMetricCursor? cursor = db.StabilityMetricCursors.Local.FirstOrDefault(
-                x => x.ServiceId == serviceId && x.SeriesHash.AsSpan().SequenceEqual(hash))
-                ?? await db.StabilityMetricCursors.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.SeriesHash == hash, token);
+            (Guid, ByteString) series = (serviceId, identity.Fingerprint);
+            cursors ??= db.StabilityMetricCursors.Local.ToDictionary(x => (x.ServiceId, ByteString.CopyFrom(x.SeriesHash)));
+            byte[]? hash = null;
+            if (!cursors.TryGetValue(series, out StabilityMetricCursor? cursor))
+            {
+                hash = identity.Fingerprint.ToByteArray();
+                cursor = await db.StabilityMetricCursors.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.SeriesHash == hash, token);
+                if (cursor is not null) cursors.Add(series, cursor);
+            }
             if (payload is not null && cursor is not null && at == cursor.LastAt && cursor.Point.AsSpan().SequenceEqual(payload))
                 continue;
 
@@ -83,15 +91,7 @@ internal static class StabilityMetricWriter
                 if (covered) continue;
             }
 
-            StabilityMetric? summary = db.StabilityMetrics.Local.FirstOrDefault(x =>
-                x.ServiceId == serviceId && x.InstanceId == instanceId && x.Start == minute && !x.Daily)
-                ?? await db.StabilityMetrics.SingleOrDefaultAsync(x =>
-                    x.ServiceId == serviceId && x.InstanceId == instanceId && x.Start == minute && !x.Daily, token);
-            if (summary is null)
-            {
-                summary = new() { ServiceId = serviceId, InstanceId = instanceId, Start = minute };
-                db.StabilityMetrics.Add(summary);
-            }
+            StabilityMetric summary = await GetMinuteAsync(serviceId, instanceId, minute, token);
 
             // Late points can improve retained history without reopening settled alert transitions.
             summary.Incomplete |= minute.AddMinutes(2) < receivedAt;
@@ -122,8 +122,9 @@ internal static class StabilityMetricWriter
 
             if (cursor is null)
             {
-                cursor = new() { ServiceId = serviceId, InstanceId = instanceId, SeriesHash = hash };
+                cursor = new() { ServiceId = serviceId, InstanceId = instanceId, SeriesHash = hash! };
                 db.StabilityMetricCursors.Add(cursor);
+                cursors.Add(series, cursor);
             }
             if (at > cursor.LastAt)
             {
@@ -140,6 +141,24 @@ internal static class StabilityMetricWriter
             // Keep the latest point readable by versions that predate interval tracking.
             if (intervals.LatestPoint is { } latest) cursor.Point = Compact(latest);
         }
+    }
+
+    private async ValueTask<StabilityMetric> GetMinuteAsync(Guid serviceId, Guid? instanceId,
+        DateTimeOffset minute, CancellationToken token)
+    {
+        minutes ??= db.StabilityMetrics.Local.Where(x => !x.Daily).ToDictionary(x => (x.ServiceId, x.InstanceId, x.Start));
+        (Guid, Guid?, DateTimeOffset) bucket = (serviceId, instanceId, minute);
+        if (minutes.TryGetValue(bucket, out StabilityMetric? summary)) return summary;
+
+        summary = await db.StabilityMetrics.SingleOrDefaultAsync(x =>
+            x.ServiceId == serviceId && x.InstanceId == instanceId && x.Start == minute && !x.Daily, token);
+        if (summary is null)
+        {
+            summary = new() { ServiceId = serviceId, InstanceId = instanceId, Start = minute };
+            db.StabilityMetrics.Add(summary);
+        }
+        minutes.Add(bucket, summary);
+        return summary;
     }
 
     private static void AddLoad(StabilityMetric summary, Metric metric, NumberDataPoint point)

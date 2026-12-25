@@ -20,7 +20,7 @@ internal sealed class MsrcUpdateSummary(string? product)
         }
         entry.ActionRequired |= candidate.Advisory.HasCustomerActionNotice;
         if (product is null || entry.Ambiguous) return;
-        bool? match = MsrcWindowsProduct.HasProductReference(candidate, product);
+        bool? match = MsrcWindowsProduct.Match(candidate, product).Referenced;
         if (match is null) entry.Ambiguous = true;
         if (match != true) return;
         entry.ProductDocuments++;
