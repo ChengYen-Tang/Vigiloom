@@ -72,13 +72,14 @@ ushort cachePort = otlp ? ushort.Parse(args[4]) : (ushort)0;
 if (otlp && cachePort == 0) throw new ArgumentException("Expected the temporary Garnet port.");
 bool gateway = otlp || args is [_, _, "paced-gateway"] or [_, _, "paced-gateway", _];
 bool maintenance = args is [_, "serial" or "overlap", "maintenance", _];
-bool metrics = maintenance || args is [_, "default" or "sequential" or "row", "metrics", _];
+bool retention = args is [_, "retention"];
+bool metrics = retention || maintenance || args is [_, "default" or "sequential" or "row", "metrics", _];
 int lanes = (metrics || gateway) && args.Length >= 4 ? int.Parse(args[3]) : 16;
 if (lanes is < 1 or > 128) throw new ArgumentException("Specify 1–128 concurrent Agent lanes.");
 bool http = gateway || args is [_, _, "paced-http"];
 bool paced = http || args is [_, _, "paced"];
 if ((!paced && !metrics && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
-    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | speed-recovery | <profile> <serial|overlap> maintenance <lanes> | <profile> <default|sequential|row> metrics <lanes> | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]|paced-otlp <Agent lanes> <temporary Garnet port>]");
+    throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | speed-recovery | <profile> retention | <profile> <serial|overlap> maintenance <lanes> | <profile> <default|sequential|row> metrics <lanes> | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced|paced-http|paced-gateway [Agent lanes]|paced-otlp <Agent lanes> <temporary Garnet port>]");
 
 int[] workers = metrics ? [] : args[1].Split(',').Select(int.Parse).ToArray();
 if (!metrics && (workers.Length is < 1 or > 12 || workers.Any(count => count is < 1 or > 3)))
@@ -105,7 +106,8 @@ try
         if (metrics)
         {
             Hosts simulated = new(hostPool.ConnectionString, agents, null, lanes);
-            if (maintenance) await MetricMaintenanceProbe.RunAsync(database.ConnectionString, simulated, args[1] == "overlap", token);
+            if (retention) await RetentionProbe.RunAsync(database.ConnectionString, simulated, token);
+            else if (maintenance) await MetricMaintenanceProbe.RunAsync(database.ConnectionString, simulated, args[1] == "overlap", token);
             else await MetricProbe.RunAsync(database.ConnectionString, simulated, args[1], token);
             return;
         }

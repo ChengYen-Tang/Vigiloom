@@ -1,0 +1,131 @@
+using System.Data;
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Vigiloom.Contracts.Agent;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
+using Vigiloom.HostMonitoring.Persistence;
+
+namespace Vigiloom.Capacity;
+
+internal static class RetentionProbe
+{
+    public static async Task RunAsync(string database, Hosts hosts, CancellationToken token)
+    {
+        await hosts.InitializeAsync(token);
+        await hosts.RunAsync(0, token);
+        await hosts.VerifyAsync(0, token);
+        await using HostMonitoringDbContext db = await hosts.Contexts.CreateDbContextAsync(token);
+        Guid[] agents = await db.InboxStates.Select(state => state.Id).ToArrayAsync(token);
+        HostMetricMaintenance jobs = new(hosts.Contexts, NullLogger<HostMetricMaintenance>.Instance);
+        await jobs.RollupAsync(token);
+        if (await db.HostMetrics.AnyAsync(point => !point.Aggregated, token))
+            throw new InvalidOperationException("Incomplete live rollup before retention.");
+        DateTimeOffset old = new(DateTime.UtcNow.Date.AddDays(-2), TimeSpan.Zero);
+        await using SqlConnection connection = new(database);
+        await connection.OpenAsync(token);
+        await ReportSpaceAsync(connection, "live", token);
+        await SeedAsync(connection, agents, old, token);
+        await ReportSpaceAsync(connection, "seeded", token);
+        int remaining = agents.Length * 80;
+        if (await db.HostMetrics.CountAsync(point => point.OccurredAt < old.AddMinutes(5), token) != remaining ||
+            await db.HostMetricRollups.CountAsync(bucket => bucket.WindowStart == old, token) != agents.Length)
+            throw new InvalidOperationException("Unexpected expired fixture size.");
+
+        await using SqlCommand sample = connection.CreateCommand();
+        sample.CommandText = "SELECT used_log_space_in_bytes FROM sys.dm_db_log_space_usage";
+        for (int pass = 1; pass <= 5 && remaining > 0; pass++)
+        {
+            Storage before = await Storage.ReadAsync(database, token);
+            long initial = Convert.ToInt64(await sample.ExecuteScalarAsync(token));
+            long peak = initial;
+            int samples = 1;
+            Stopwatch timer = Stopwatch.StartNew();
+            Task cleanup = jobs.RetainAsync(token);
+            try
+            {
+                while (!cleanup.IsCompleted && await Task.WhenAny(cleanup, Task.Delay(500, token)) != cleanup)
+                {
+                    peak = Math.Max(peak, Convert.ToInt64(await sample.ExecuteScalarAsync(token)));
+                    samples++;
+                }
+            }
+            finally { await cleanup; }
+            timer.Stop();
+            long final = Convert.ToInt64(await sample.ExecuteScalarAsync(token));
+            Storage delta = (await Storage.ReadAsync(database, token)).Since(before);
+            int pending = await db.HostMetrics.CountAsync(point => point.OccurredAt < old.AddMinutes(5), token);
+            Console.WriteLine(JsonSerializer.Serialize(new { pass, timer.Elapsed.TotalMilliseconds, removed = remaining - pending,
+                pending, initialLogBytes = initial, sampledPeakLogBytes = Math.Max(peak, final), finalLogBytes = final,
+                samples = samples + 1, storage = delta }));
+            if (pending >= remaining) throw new InvalidOperationException("Retention made no progress.");
+            remaining = pending;
+        }
+
+        await hosts.VerifyAsync(0, token);
+        if (remaining != 0 || await db.HostMetrics.AnyAsync(point => point.OccurredAt < old.AddMinutes(5), token) ||
+            await db.HostMetricRollups.AnyAsync(bucket => bucket.WindowStart == old, token) ||
+            await db.HostMetricRollups.SumAsync(bucket => bucket.Count, token) != agents.Length * 8)
+            throw new InvalidOperationException("Retention did not reconcile.");
+        await ReportSpaceAsync(connection, "drained", token);
+    }
+
+    private static async Task ReportSpaceAsync(SqlConnection connection, string checkpoint, CancellationToken token)
+    {
+        await using SqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT SUM(used_page_count) * 8, SUM(reserved_page_count) * 8,
+                (SELECT total_log_size_in_bytes FROM sys.dm_db_log_space_usage),
+                (SELECT recovery_model_desc FROM sys.databases WHERE database_id = DB_ID())
+            FROM sys.dm_db_partition_stats
+            WHERE object_id IN (OBJECT_ID('agent.HostMetrics'), OBJECT_ID('agent.HostMetricRollups'))
+            """;
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(token);
+        await reader.ReadAsync(token);
+        Console.WriteLine(JsonSerializer.Serialize(new { checkpoint, usedKiB = reader.GetInt64(0),
+            reservedKiB = reader.GetInt64(1), logSizeBytes = reader.GetInt64(2), recovery = reader.GetString(3) }));
+    }
+
+    // Generate ten reports per Agent in one expired five-minute bucket. No ingestion or policy changes.
+    private static async Task SeedAsync(SqlConnection connection, Guid[] agents, DateTimeOffset start, CancellationToken token)
+    {
+        using DataTable points = new();
+        points.Columns.Add("AgentId", typeof(Guid));
+        points.Columns.Add("BatchId", typeof(Guid));
+        points.Columns.Add("Ordinal", typeof(int));
+        points.Columns.Add("MessageId", typeof(Guid));
+        points.Columns.Add("OccurredAt", typeof(DateTimeOffset));
+        points.Columns.Add("ReceivedAt", typeof(DateTimeOffset));
+        points.Columns.Add("Kind", typeof(int));
+        points.Columns.Add("Source", typeof(string));
+        points.Columns.Add("Value", typeof(double));
+        points.Columns.Add("Aggregated", typeof(bool));
+        using SqlBulkCopy copy = new(connection) { DestinationTableName = "agent.HostMetrics" };
+        foreach (DataColumn field in points.Columns) copy.ColumnMappings.Add(field.ColumnName, field.ColumnName);
+        for (int wave = 0; wave < 10; wave++)
+        {
+            for (int index = 0; index < agents.Length; index++)
+            {
+                Guid batch = Guid.CreateVersion7();
+                DateTimeOffset received = start.AddSeconds(wave * 30 + 8 + index * 20.0 / agents.Length);
+                for (int ordinal = 0; ordinal < 8; ordinal++)
+                    points.Rows.Add(agents[index], batch, ordinal, Guid.CreateVersion7(), received.AddSeconds(-ordinal),
+                        received, (int)AgentMetricKind.CpuTotalPercent, "cpu", 42d, true);
+                if (points.Rows.Count < 8000 && index + 1 < agents.Length) continue;
+                await copy.WriteToServerAsync(points, token);
+                points.Clear();
+            }
+        }
+        await using SqlCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT agent.HostMetricRollups (AgentId, Kind, Source, WindowStart, LastOccurredAt, [Count], Minimum, Maximum, [Sum])
+            SELECT AgentId, Kind, Source, @start, MAX(OccurredAt), COUNT_BIG(*), MIN([Value]), MAX([Value]), SUM([Value])
+            FROM agent.HostMetrics WHERE OccurredAt < DATEADD(minute, 5, @start) GROUP BY AgentId, Kind, Source;
+            CHECKPOINT;
+            """;
+        command.Parameters.Add(new SqlParameter("@start", SqlDbType.DateTimeOffset) { Value = start });
+        await command.ExecuteNonQueryAsync(token);
+    }
+}

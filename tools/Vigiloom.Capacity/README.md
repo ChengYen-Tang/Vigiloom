@@ -204,3 +204,15 @@ Run both orders on fresh databases. Profiles 1–4 select 100, 1,000, 5,000 or 1
 The jobs run directly with their production batch and time limits. The probe checks heartbeat sequences, durable receipts, device ownership, retained sample counts, aggregate counts and sums. The final rollup must drain the remaining wave. A failure to drain within one invocation is a failed capacity check even if a later scheduled invocation might catch up.
 
 Compare the registration index separately from the other inbox indexes. The first checkpoint follows session creation, before the first batch creates inbox rows. Used and reserved KiB come from partition statistics. Leaf counters count SQL index operations across partitions, including the fixture's timestamp edits. They can reset if the SQL engine evicts metadata. Compare physical log bytes per phase separately from occupied space. The mixed phase excludes initial registration and includes retention. The fixture uses a single CPU series per Agent and does not reproduce a full day of resident metrics.
+
+## Five minutes of expired Host metrics
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 2 retention
+```
+
+Use profiles 1–4. Each fresh database starts with eight live CPU points and one receipt per Agent through the application. After rolling up the live data, the fixture bulk loads ten already aggregated batches of eight expired points per Agent into one UTC five-minute interval. It adds the corresponding rollups and issues a checkpoint in the temporary database. Only the live batch has a receipt. This isolates the scheduled cleanup cost from ingestion, competing rollups and network delays.
+
+A first pass with pending samples fails the single invocation capacity check. The probe calls the same job again immediately if needed to measure recovery, up to five passes total. The last reconciliation checks fresh receipts, samples and rollup counts after all passes. Production jobs have a 45-second loop budget, can finish an in-progress batch beyond that deadline and normally run five minutes apart.
+
+Space checkpoints include used and reserved pages of both metric tables with all their indexes. Pages can remain allocated after rows are deleted. They do not measure operating system free space. Log size covers the entire temporary database. Compare start, finish and sampled peak occupation (roughly 500 ms plus query time between samples) with bytes written during each job. Short peaks may be missed. Log file allocation includes growth during setup.
