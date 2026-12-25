@@ -9,7 +9,7 @@ using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Operations.Application;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
-using Vigiloom.Testing.SqlServer;
+using Vigiloom.Security.Tests.Fixtures;
 
 namespace Vigiloom.Security.Tests.Vulnerabilities;
 
@@ -20,12 +20,11 @@ public sealed class EpssSnapshotSqlTests(TestContext context)
 {
     [TestMethod]
     public Task Refresh_ActivatesValidatedScoresAndKeepsThemAfterFailedDownload() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             string content = $"#model_version:v1,score_date:{DateTimeOffset.UtcNow:yyyy-MM-ddTHH:mm:ssZ}\ncve,epss,percentile\n" +
                 string.Concat(Enumerable.Range(0, 1001).Select(i => $"CVE-2025-{i + 1000},0.00006,0.2\n"));
             using Handler handler = new() { Body = Compress(content) };
@@ -47,12 +46,11 @@ public sealed class EpssSnapshotSqlTests(TestContext context)
 
     [TestMethod]
     public Task Staging_RejectsDuplicatesTruncationAndRevokedDigests() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = EpssSnapshotStage.SourceKey, Enabled = true, MaximumRecords = 10000 };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);

@@ -40,12 +40,11 @@ public sealed class LinuxInventorySqlTests(TestContext context)
     }
     [TestMethod]
     public Task Fedora_CentralCatalogWorksWithoutDnfAndTracksUpdates() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             MutableClock clock = new(now);
@@ -128,12 +127,11 @@ public sealed class LinuxInventorySqlTests(TestContext context)
 
     [TestMethod]
     public Task Rpm_HidesMissingAndStaleEvidenceAndPagesPendingVendorUpdates() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             MutableClock clock = new(now);

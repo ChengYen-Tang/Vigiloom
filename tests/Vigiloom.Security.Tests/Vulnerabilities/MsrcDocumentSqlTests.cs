@@ -31,12 +31,11 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
 {
     [TestMethod]
     public Task UpdateEvidenceReadsLargeDocumentsIndividuallyAndMergesTheSameCve() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = MsrcSnapshotStage.SourceKey, Enabled = true, MaximumBytes = 64 * 1024 * 1024, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
@@ -97,12 +96,11 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task ProductLookup_PagesDistinctCvesAndRejectsChangedSource() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = MsrcSnapshotStage.SourceKey, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
@@ -748,12 +746,11 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
         }, context.CancellationToken);
     [TestMethod]
     public Task Stage_StoresConsistentSnapshotAndReusesIdenticalContent() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = MsrcSnapshotStage.SourceKey, Enabled = true };
             db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token);
             using MsrcHandler handler = new();

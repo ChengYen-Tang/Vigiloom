@@ -11,6 +11,7 @@ using Vigiloom.Operations.Persistence;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
+using Vigiloom.Security.Tests.Fixtures;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Security.Tests.Vulnerabilities;
@@ -106,13 +107,12 @@ public sealed class DebianAdvisorySqlTests(TestContext context)
 
     [TestMethod]
     public Task Stage_PublishesOnlyCompleteRevisionAndKeepsFailedStagingUnavailable() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "debian-security", Enabled = true, MaximumBytes = 134217728, MaximumRecords = 500000 };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);

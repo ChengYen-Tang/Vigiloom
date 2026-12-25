@@ -69,6 +69,40 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
         await ReusableSecurityDatabase.ExecuteAsync(AssertCleanAsync, context.CancellationToken);
     }
 
+    [TestMethod]
+    public async Task FailedWorkCase_ClearsBothSchemasAndPreservesMigrationHistory()
+    {
+        string? firstDatabase = null;
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
+        {
+            firstDatabase = database.DatabaseName;
+            await WriteAsync(database.ConnectionString, token);
+            await using SqlConnection connection = new(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO [scheduling].[WorkReceipts] ([MessageId], [PayloadHash], [CompletedAt])
+                VALUES (@id, CONVERT(binary(32), 0x01), SYSUTCDATETIME())
+                """;
+            command.Parameters.Add("@id", System.Data.SqlDbType.UniqueIdentifier).Value = Guid.CreateVersion7();
+            Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
+            throw new InvalidOperationException("Expected failure");
+        }, context.CancellationToken));
+
+        await ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
+        {
+            Assert.AreEqual(firstDatabase, database.DatabaseName);
+            await AssertCleanAsync(database, token);
+            await using SqlConnection connection = new(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM [scheduling].[WorkReceipts]";
+            Assert.AreEqual(0, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
+            command.CommandText = "SELECT COUNT(*) FROM [scheduling].[__EFMigrationsHistory]";
+            Assert.IsGreaterThan(0, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
+        }, context.CancellationToken);
+    }
+
     private static async Task WriteAsync(string connectionString, CancellationToken token)
     {
         await using SecurityAnalysisDbContext db = Open(connectionString);
