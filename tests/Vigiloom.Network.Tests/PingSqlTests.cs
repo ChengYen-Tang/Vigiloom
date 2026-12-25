@@ -1303,6 +1303,11 @@ public sealed class PingSqlTests
         PingHistoryPage first = await reader.QueryAsync(query, token);
         PingHistoryPage second = await reader.QueryAsync(query with { Page = 2 }, token);
         Assert.AreEqual(60L, first.Total);
+        Assert.AreEqual(start, second.LastObservedAt);
+        PingHistoryPage empty = await reader.QueryAsync(query with { Target = "absent" }, token);
+        Assert.AreEqual(0L, empty.Total);
+        Assert.IsFalse(empty.RollupsPending);
+        Assert.IsNull(empty.LastObservedAt);
         Assert.HasCount(50, first.Items); Assert.HasCount(10, second.Items);
         Assert.AreEqual(0d, first.Items[0].LatencyMilliseconds);
         Assert.AreEqual(50d, second.Items[0].LatencyMilliseconds);
