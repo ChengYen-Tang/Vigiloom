@@ -53,6 +53,18 @@ Allow four minutes for this isolated scenario. Two successful waves establish 50
 
 Force two further waves of timed-out measurements and two successful waves, with two, three, two and one polling workers respectively. The last wave runs alongside the retention job, with 2,500 expired, already aggregated samples. The probe checks their removal and verifies the live samples, rollup totals and state transitions per device. Wave spacing is compressed except for actual timeout and lease waits. This exercises the SQL protocol without process termination, real ICMP, alert dispatch or a machine failure.
 
+## Message backlog and diagnostic cache
+
+From PowerShell with Linux containers available, run the script below. It uses the same isolated SQL fixture, starts fresh RabbitMQ and Garnet containers on dynamic loopback ports, then removes them and their anonymous volumes. Use the script so the probe never targets an existing broker or cache.
+
+```powershell
+./tools/Vigiloom.Capacity/Transport.ps1
+```
+
+The probe uses a reserved, non-listening port to refuse connections. It enqueues 512 persistent events in one SQL transaction and checks that an unavailable broker pauses dispatch after one attempt. Switching the connection setting to the test broker must allow one dispatcher pass to confirm the backlog and clear payloads. A separate channel verifies every ID and 512-character payload and acknowledges the messages. This does not interrupt established connections or exercise a downstream business handler.
+
+The disconnected cache test measures one optional diagnostic append followed by three groups of 750 reception lookups (250 services × three signals). It uses a separate connected writer and reader for the healthy case. After warmup, eight lanes write and read back 128 exports per size. Each export contains 1, 16 or 64 diagnostic records with distinct instance IDs and 512-byte payloads. Timings include payload creation and validation. The probe uses synthetic bytes without parsing OTLP.
+
 ## Public Ping reads
 
 Run a separate read-only workload on 1,536 seeded devices in one public group.

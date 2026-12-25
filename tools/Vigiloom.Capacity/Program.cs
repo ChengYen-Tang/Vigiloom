@@ -15,6 +15,12 @@ if (args is ["ping-recovery"])
     return;
 }
 
+if (args is ["transport", string rabbit, string garnet])
+{
+    await TransportProbe.RunAsync(ushort.Parse(rabbit), ushort.Parse(garnet));
+    return;
+}
+
 bool paced = args is [_, _, "paced"];
 if ((!paced && args.Length != 2) || !int.TryParse(args[0], out int profile) || profile is < 1 or > 4)
     throw new ArgumentException("Usage: Vigiloom.Capacity public-ping | ping-recovery | <profile 1..4> <Network worker counts, e.g. 1,2,3,1> [paced]");
