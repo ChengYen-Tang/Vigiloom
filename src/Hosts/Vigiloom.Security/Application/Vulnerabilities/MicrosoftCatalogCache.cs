@@ -42,19 +42,20 @@ public sealed class MicrosoftCatalogCache : IDisposable
         bool complete = true;
         int fetched = 0;
         int relationCount = 0;
-        foreach (string? kb in kbs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        foreach (string? kb in kbs.Distinct(StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
             try
             {
                 (Entry? entry, bool requested) = await GetAsync(product, kb, fetched < MaximumRequestsPerBatch && !deadline.IsCancellationRequested, deadline.Token, token, budget);
                 if (requested) fetched++;
-                if (entry?.Result is not { Status: CatalogRelationStatus.Ready, UpdateId: { } updateId, SupersededKbs: { } relations })
+                if (entry?.Result is not { Status: CatalogRelationStatus.Ready or CatalogRelationStatus.Partial, UpdateId: { } updateId, SupersededKbs: { } relations })
                 {
                     if (entry is null || entry.Result.Status == CatalogRelationStatus.Unavailable) unavailable.Add(kb);
                     complete = false;
                     continue;
                 }
+                if (entry.Result.Status == CatalogRelationStatus.Partial) complete = false;
                 if (relations.Count > MaximumRelationsPerBatch - relationCount) { complete = false; break; }
                 relationCount += relations.Count;
                 result.Add(new(product, kb, updateId, entry.ObservedAt, relations));

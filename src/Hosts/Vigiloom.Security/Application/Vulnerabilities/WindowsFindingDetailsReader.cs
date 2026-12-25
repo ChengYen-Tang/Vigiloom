@@ -15,6 +15,10 @@ internal static class WindowsFindingDetailsReader
                 (result.SupersedingKbs is null || result.SupersedingKbs.Count <= 500 && result.SupersedingKbs.All(ValidKb))
                 && (result.CatalogReferences is null || result.CatalogReferences.Count <= 40 && result.CatalogReferences.All(x =>
                     x is not null && ValidKb(x.InstalledKb) && ValidKb(x.SupersededKb) && x.UpdateId != Guid.Empty))
+                && (result.Cumulative is not { } link || ValidKb(link.InstalledKb) && ValidKb(link.ReplacedKb) &&
+                    result.SupersedingKbs?.Contains(link.InstalledKb) == true &&
+                    Version.TryParse(link.InstalledBuild, out Version? installed) && Version.TryParse(link.FixedBuild, out Version? fix) &&
+                    installed.Build == fix.Build && installed > fix)
                 && result.MicrosoftSeverity is null or "Critical" or "Important" or "Moderate" or "Low"
                 ? result : null;
         }

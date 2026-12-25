@@ -6,7 +6,7 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 internal sealed record WindowsCveEvidence(string Cve, IReadOnlyList<string> ObservedKbs,
     bool HasCustomerActionNotice, bool RebootObserved, bool AmbiguousProduct, bool VendorKnownAffected = false,
     IReadOnlyList<string>? SupersedingKbs = null, IReadOnlyList<WindowsCatalogReference>? CatalogReferences = null, bool CatalogReferencesTruncated = false,
-    string? MicrosoftSeverity = null);
+    string? MicrosoftSeverity = null, WindowsCumulativeReference? Cumulative = null);
 internal sealed record WindowsCatalogEvidence(string Product, string InstalledKb, string UpdateId, DateTimeOffset ObservedAt,
     IReadOnlyList<string> SupersededKbs);
 
@@ -41,13 +41,14 @@ internal static class WindowsPatchCorrelation
             foreach (string? value in item.SupersededKbs)
             {
                 token.ThrowIfCancellationRequested();
-                if (NormalizeKb(value) is { } superseded)
+                if (NormalizeKb(value) is { } superseded && installedKb != superseded)
                 {
                     if (!replacements.TryGetValue(superseded, out HashSet<WindowsCatalogReference>? available)) replacements.Add(superseded, available = []);
                     available.Add(new(installedKb, superseded, updateId, item.ObservedAt));
                 }
             }
         }
+        Dictionary<string, WindowsCumulativeReference> chain = WindowsCumulativeUpdates.Resolve(assessment, replacements, installed, token);
         return assessment.Candidates.GroupBy(x => x.Cve, StringComparer.Ordinal).Select(group =>
         {
             token.ThrowIfCancellationRequested();
@@ -55,22 +56,29 @@ internal static class WindowsPatchCorrelation
             HashSet<string> superseding = new(StringComparer.Ordinal);
             HashSet<WindowsCatalogReference> references = new();
             bool reboot = false;
-            foreach (WindowsProductCandidate? candidate in group)
+            WindowsCumulativeReference? cumulative = null;
+            foreach (WindowsProductCandidate candidate in group.Where(item => item.ProductReference == true))
                 foreach (MsrcRemediation? fix in candidate.Remediations)
                     if (NormalizeKb(fix.Description) is { } kb)
                     {
                         if (installed.TryGetValue(kb, out bool pending)) { observed.Add(kb); reboot |= pending; }
+                        if (chain.TryGetValue(kb, out WindowsCumulativeReference? link) && fix.FixedBuild == link.FixedBuild &&
+                            fix.Subtype == "Security Update" && (cumulative is null || string.CompareOrdinal(kb, cumulative.ReplacedKb) < 0))
+                            cumulative = link;
                         if (replacements.TryGetValue(kb, out HashSet<WindowsCatalogReference>? newer))
                             foreach (WindowsCatalogReference? reference in newer) { references.Add(reference); superseding.Add(reference.InstalledKb); reboot |= installed[reference.InstalledKb]; }
                     }
             bool knownAffected = group.Any(x => x.VendorKnownAffected);
+            bool ambiguous = group.Any(x => x.ProductReference is null) || knownAffected && group.Any(x => x.OtherProductStatus);
+            if (observed.Count > 0 || references.Count > 0 || ambiguous || !knownAffected) cumulative = null;
+            if (cumulative is not null) superseding.Add(cumulative.InstalledKb);
             WindowsCatalogReference[] orderedReferences = references.OrderBy(x => x.InstalledKb, StringComparer.Ordinal)
                 .ThenBy(x => x.SupersededKb, StringComparer.Ordinal).ThenBy(x => x.UpdateId).ThenBy(x => x.ObservedAt).Take(40).ToArray();
             string? severity = group.SelectMany(x => x.Severities ?? []).OrderBy(SeverityRank).FirstOrDefault();
             WindowsCveEvidence? evidence = new(group.Key, observed.Order(StringComparer.Ordinal).ToArray(),
                 group.Any(x => x.HasCustomerActionNotice), reboot,
-                group.Any(x => x.ProductReference is null) || knownAffected && group.Any(x => x.OtherProductStatus), knownAffected,
-                superseding.Order(StringComparer.Ordinal).ToArray(), orderedReferences, references.Count > orderedReferences.Length, severity);
+                ambiguous, knownAffected,
+                superseding.Order(StringComparer.Ordinal).ToArray(), orderedReferences, references.Count > orderedReferences.Length, severity, cumulative);
             while (evidence.CatalogReferences is { Count: > 0 } included && System.Text.Json.JsonSerializer.Serialize(evidence).Length > 8192)
                 evidence = evidence with { CatalogReferences = included.Take(included.Count / 2).ToArray(), CatalogReferencesTruncated = true };
             return evidence;
@@ -94,7 +102,7 @@ internal static class WindowsPatchCorrelation
         return installed;
     }
 
-    private static string? NormalizeKb(string? value)
+    internal static string? NormalizeKb(string? value)
     {
         if (value is null) return null;
         ReadOnlySpan<char> digits = value.AsSpan();
