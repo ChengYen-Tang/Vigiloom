@@ -8,7 +8,7 @@ namespace Vigiloom.HostMonitoring.Application.HostMetrics;
 
 internal static class HostMetricRollupCore
 {
-    internal const int BatchSize = 250;
+    internal const int BatchSize = 500;
 
     internal static async Task<int?> RunBatchAsync(DbContext db, CancellationToken token)
     {
@@ -33,8 +33,10 @@ internal static class HostMetricRollupCore
                 AgentId uniqueidentifier NOT NULL, Kind int NOT NULL, [Source] varbinary(256) NOT NULL,
                 Dimension varbinary(512) NULL, OccurredAt datetimeoffset(7) NOT NULL, [Value] float NOT NULL
             );
+            -- The clustered RowId scan revisits the entire processed prefix for every batch.
             WITH pending AS (
-                SELECT TOP (@batchSize) * FROM [agent].[HostMetrics] WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                SELECT TOP (@batchSize) * FROM [agent].[HostMetrics]
+                    WITH (INDEX(IX_HostMetrics_Unaggregated), UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE Aggregated = 0 ORDER BY RowId
             )
             UPDATE pending SET Aggregated = 1

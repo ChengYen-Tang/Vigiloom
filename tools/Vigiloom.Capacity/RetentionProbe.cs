@@ -52,9 +52,9 @@ internal static class RetentionProbe
             long peak = initial;
             int samples = 1;
             Stopwatch timer = Stopwatch.StartNew();
-            Task cleanup = simultaneous && pass == 1
-                ? Task.WhenAll(jobs.RetainAsync(token), jobs.RollupAsync(token))
-                : jobs.RetainAsync(token);
+            Task<double> retention = MeasureAsync(jobs.RetainAsync, token);
+            Task<double>? rollup = simultaneous && pass == 1 ? MeasureAsync(jobs.RollupAsync, token) : null;
+            Task cleanup = rollup is null ? retention : Task.WhenAll(retention, rollup);
             try
             {
                 while (!cleanup.IsCompleted && await Task.WhenAny(cleanup, Task.Delay(500, token)) != cleanup)
@@ -68,7 +68,9 @@ internal static class RetentionProbe
             long final = Convert.ToInt64(await sample.ExecuteScalarAsync(token));
             Storage delta = (await Storage.ReadAsync(database, token)).Since(before);
             int pending = await db.HostMetrics.CountAsync(point => point.OccurredAt < old.AddMinutes(5), token);
+            int unaggregated = await db.HostMetrics.CountAsync(point => !point.Aggregated, token);
             Console.WriteLine(JsonSerializer.Serialize(new { pass, timer.Elapsed.TotalMilliseconds, removed = remaining - pending,
+                retentionMs = await retention, rollupMs = rollup is null ? (double?)null : await rollup, unaggregated,
                 pending, initialLogBytes = initial, sampledPeakLogBytes = Math.Max(peak, final), finalLogBytes = final,
                 samples = samples + 1, storage = delta }));
             if (pending >= remaining) throw new InvalidOperationException("Retention made no progress.");
@@ -81,6 +83,13 @@ internal static class RetentionProbe
             await db.HostMetricRollups.SumAsync(bucket => bucket.Count, token) != agents.Length * liveWaves * 8)
             throw new InvalidOperationException("Retention did not reconcile.");
         await ReportSpaceAsync(connection, "drained", token);
+    }
+
+    private static async Task<double> MeasureAsync(Func<CancellationToken, Task> job, CancellationToken token)
+    {
+        Stopwatch timer = Stopwatch.StartNew();
+        await job(token);
+        return timer.Elapsed.TotalMilliseconds;
     }
 
     private static async Task ReportSpaceAsync(SqlConnection connection, string checkpoint, CancellationToken token)

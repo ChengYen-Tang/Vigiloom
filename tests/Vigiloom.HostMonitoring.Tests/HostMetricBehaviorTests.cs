@@ -253,6 +253,48 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task RollupSkipsAnUncommittedSampleAcrossBatchesThenCountsItOnce(bool snapshot) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await ReadCommittedSnapshot.ConfigureAsync(database, snapshot, token);
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
+            DateTimeOffset time = new(2026, 11, 1, 0, 1, 0, TimeSpan.Zero);
+            Guid agent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            int count = HostMetricRollupCore.BatchSize * 2 + 1;
+            for (int i = 0; i < count; i++)
+                db.HostMetrics.Add(new HostMetric(agent, batch, i,
+                    new(Guid.CreateVersion7(), time.AddMilliseconds(i), AgentMetricKind.CpuTotalPercent, "cpu", null, 1), time));
+            await db.SaveChangesAsync(token);
+            HostMetricMaintenance jobs = new(factory, NullLogger<HostMetricMaintenance>.Instance);
+            await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
+            {
+                await db.Database.ExecuteSqlRawAsync("""
+                    UPDATE agent.HostMetrics WITH (ROWLOCK) SET Aggregated = 1
+                    WHERE RowId = (SELECT MIN(RowId) FROM agent.HostMetrics)
+                    """, token);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                await jobs.RollupAsync(deadline.Token);
+                await transaction.RollbackAsync(token);
+            }
+
+            Assert.AreEqual(1, await db.HostMetrics.CountAsync(metric => !metric.Aggregated, token));
+            Assert.AreEqual(count - 1L, await db.HostMetricRollups.SumAsync(bucket => bucket.Count, token));
+            await jobs.RollupAsync(token);
+            await jobs.RollupAsync(token);
+            Assert.IsFalse(await db.HostMetrics.AnyAsync(metric => !metric.Aggregated, token));
+            HostMetricRollup result = await db.HostMetricRollups.SingleAsync(token);
+            Assert.AreEqual((long)count, result.Count);
+            Assert.AreEqual((double)count, result.Sum);
+            Assert.AreEqual(time.AddMilliseconds(count - 1), result.LastOccurredAt);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task RollupFailureDoesNotMarkRawSamplesAggregated() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

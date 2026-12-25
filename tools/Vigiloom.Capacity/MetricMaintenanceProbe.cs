@@ -11,8 +11,10 @@ namespace Vigiloom.Capacity;
 
 internal static class MetricMaintenanceProbe
 {
-    public static async Task RunAsync(string database, Hosts hosts, bool overlap, CancellationToken token)
+    public static async Task RunAsync(string database, Hosts hosts, string mode, CancellationToken token)
     {
+        bool overlap = mode != "serial";
+        bool concurrentRollup = mode == "busy";
         await hosts.InitializeAsync(token);
         await ReportSpaceAsync("registered");
         await hosts.RunAsync(0, token);
@@ -24,11 +26,11 @@ internal static class MetricMaintenanceProbe
             UPDATE agent.HostMetrics SET OccurredAt = DATEADD(hour,-25,OccurredAt), ReceivedAt = DATEADD(hour,-25,ReceivedAt)
             """, token);
         if (expired != agents.Length * 8) throw new InvalidOperationException("Expired sample seed mismatch.");
-        await hosts.RunAsync(1, token);
-        await hosts.VerifyAsync(1, token);
         HostMetricMaintenance jobs = new(hosts.Contexts, NullLogger<HostMetricMaintenance>.Instance);
+        if (!concurrentRollup) await SendLiveWaveAsync();
         await MeasureAsync("initial-rollup", () => jobs.RollupAsync(token));
-        await VerifyRollupsAsync(16);
+        await VerifyRollupsAsync(concurrentRollup ? 8 : 16);
+        if (concurrentRollup) await SendLiveWaveAsync();
         await ReportSpaceAsync("before-cleanup");
 
         HostMetricReader history = new(hosts.Contexts, TimeProvider.System);
@@ -46,7 +48,8 @@ internal static class MetricMaintenanceProbe
                     throw new InvalidOperationException("Concurrent history returned missing, expired or unrelated points.");
                 Interlocked.Increment(ref pages);
             }, token);
-            if (overlap) await Task.WhenAll(writes, reads, RetainAsync(writes));
+            if (concurrentRollup) await Task.WhenAll(writes, reads, RetainAsync(writes), RollupAsync(writes));
+            else if (overlap) await Task.WhenAll(writes, reads, RetainAsync(writes));
             else
             {
                 await Task.WhenAll(writes, reads);
@@ -81,6 +84,22 @@ internal static class MetricMaintenanceProbe
                               ELSE OBJECT_NAME(i.object_id) END
                 """).ToArrayAsync(token);
             Console.WriteLine(JsonSerializer.Serialize(new { checkpoint, objects }));
+        }
+
+        async Task SendLiveWaveAsync()
+        {
+            await hosts.RunAsync(1, token);
+            await hosts.VerifyAsync(1, token);
+        }
+
+        async Task RollupAsync(Task writes)
+        {
+            int before = Volatile.Read(ref pages);
+            bool writingAtStart = !writes.IsCompleted;
+            Stopwatch timer = Stopwatch.StartNew();
+            await jobs.RollupAsync(token);
+            Console.WriteLine(JsonSerializer.Serialize(new { name = "rollup", timer.Elapsed.TotalMilliseconds,
+                pagesDuringRollup = Volatile.Read(ref pages) - before, writingAtStart, writingAtEnd = !writes.IsCompleted }));
         }
 
         async Task RetainAsync(Task writes)

@@ -226,3 +226,11 @@ dotnet run -c Release --project tools/Vigiloom.Capacity -- schedule-cost
 ```
 
 Use an isolated fixture with one lightweight Hangfire worker. The probe manually triggers the real recurring retention job against empty metric tables. It checks for succeeded jobs with expiration timestamps at 288 and 1,440 executions, the respective daily counts at five-minute and one-minute cadence. Compare the difference in used and reserved pages of the Hangfire schema and database log bytes written since baseline. The compressed timeline omits natural expiry, periodic scheduler scans and any competing jobs. These are costs for a day's worth of successful work before expiry, not a measurement of permanent daily growth.
+
+## Busy metric maintenance
+
+```powershell
+dotnet run -c Release --project tools/Vigiloom.Capacity -- 3 busy maintenance 16
+```
+
+Use the same fixture as [concurrent history](#concurrent-host-history-and-retention), but roll up only the expired wave before submitting the first live wave. This leaves eight unprocessed points per Agent when history reads, live uploads with retries, rollup and retention start together. The final drain processes live arrivals missed by the concurrent pass. Inspect both maintenance timers, in-flight writer flags and completed pages alongside upload and read P95 before interpreting the comparison. Require the same final exact per-Agent counts and sums.
