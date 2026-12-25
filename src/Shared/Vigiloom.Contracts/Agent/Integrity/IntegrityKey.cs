@@ -17,7 +17,7 @@ public static class IntegrityKey
         for (int index = 0; index < components.Count; index++)
         {
             string? component = components[index];
-            if (component is null || component is "." or ".." || component.Any(char.IsControl) || !WellFormed(component) ||
+            if (component is null || component is "." or ".." || TextValidation.ContainsControl(component) || !WellFormed(component) ||
                 component.Length == 0 && (kind != IntegrityItemKind.RegistryValue || index != components.Count - 1))
                 throw new ArgumentException("Invalid integrity key component.", nameof(components));
             parts[index + 1] = "+" + Uri.EscapeDataString(component);
@@ -42,7 +42,7 @@ public static class IntegrityKey
             try
             {
                 string decoded = Uri.UnescapeDataString(encoded);
-                if (decoded is "." or ".." || decoded.Any(char.IsControl) || !WellFormed(decoded) ||
+                if (decoded is "." or ".." || TextValidation.ContainsControl(decoded) || !WellFormed(decoded) ||
                     !encoded.SequenceEqual(Uri.EscapeDataString(decoded))) return false;
             }
             catch (UriFormatException) { return false; }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Linux.Inventory;
 
@@ -70,7 +71,7 @@ public static class SystemDetailsReader
                 value = result.ToString();
             }
         }
-        return string.IsNullOrWhiteSpace(value) || value.Length > 256 || value.Any(char.IsControl) ? null : value;
+        return string.IsNullOrWhiteSpace(value) || value.Length > 256 || TextValidation.ContainsControl(value) ? null : value;
     }
 
     internal static DateTimeOffset? ParseBoot(string content)

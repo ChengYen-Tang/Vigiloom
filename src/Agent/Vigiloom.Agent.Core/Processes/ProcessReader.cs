@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Core.Processes;
@@ -47,7 +48,7 @@ public static class ProcessReader
                     ulong nativeStart = ReadLinuxStartTicks(id);
                     DateTimeOffset started = new(process.StartTime.ToUniversalTime(), TimeSpan.Zero);
                     string name = process.ProcessName;
-                    if (started == default || string.IsNullOrWhiteSpace(name) || name.Length > 2048 || name.Any(char.IsControl))
+                    if (started == default || string.IsNullOrWhiteSpace(name) || name.Length > 2048 || TextValidation.ContainsControl(name))
                     { partial = true; continue; }
 
                     int? parent = null;
@@ -89,7 +90,7 @@ public static class ProcessReader
         }
     }
 
-    internal static bool ValidPath(string? path) => !string.IsNullOrWhiteSpace(path) && path.Length <= 2000 && !path.Any(char.IsControl);
+    internal static bool ValidPath(string? path) => !string.IsNullOrWhiteSpace(path) && path.Length <= 2000 && !TextValidation.ContainsControl(path);
 
     internal static ulong ReadLinuxStartTicks(int processId)
     {

@@ -234,7 +234,7 @@ public static class InventoryChunkCodec
     }
 
     private static bool ValidText(string? value, int limit, bool optional) =>
-        value is null ? optional : value.Length <= limit && !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+        value is null ? optional : value.Length <= limit && !string.IsNullOrWhiteSpace(value) && !TextValidation.ContainsControl(value);
 
     private static bool VersionMatchesSource(int version, InventorySource source) => source switch
     {

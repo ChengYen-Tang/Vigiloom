@@ -1,5 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Security.Application.Intelligence.Repositories;
 
@@ -36,7 +37,7 @@ internal static class RepositoryArchive
                 throw new InvalidDataException($"Repository archive contains an unsupported entry type: {entry.EntryType}.");
             string? path = entry.Name;
             if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Length > 512 || path.Contains('\\') || path.Contains(':') ||
-                path.Any(char.IsControl) || path.Split('/').Any(part => part is "." or "..") || !paths.Add(path.TrimEnd('/')))
+                TextValidation.ContainsControl(path) || path.Split('/').Any(part => part is "." or "..") || !paths.Add(path.TrimEnd('/')))
                 throw new InvalidDataException("Repository archive contains an invalid or duplicate path.");
             await accept(path[prefix.Length..], entry, token);
         }

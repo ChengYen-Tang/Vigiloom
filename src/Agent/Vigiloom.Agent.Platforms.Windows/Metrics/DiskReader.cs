@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Windows.Metrics;
 
@@ -96,7 +97,7 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
             if (start < 0 || end <= start) { incomplete = true; continue; }
             string instance = path[(start + 1)..end];
             if (instance == "_Total") continue;
-            if (instance.Length is 0 or > 256 || instance.Any(char.IsControl)) { incomplete = true; continue; }
+            if (instance.Length is 0 or > 256 || TextValidation.ContainsControl(instance)) { incomplete = true; continue; }
             if (counters.Count == MaximumDisks) { incomplete = true; break; }
             nint[]? handles = new nint[Names.Length];
             for (int i = 0; i < Names.Length; i++)

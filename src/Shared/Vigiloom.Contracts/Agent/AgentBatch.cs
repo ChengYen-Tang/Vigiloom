@@ -71,6 +71,6 @@ public static class AgentBatchCodec
     }
 
     private static bool ValidText(string? value, int maxLength) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength && !TextValidation.ContainsControl(value);
 
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Linux.Processes;
@@ -40,7 +41,7 @@ public static class ListenerReader
             { partial = true; continue; }
             ReadOnlySpan<char> addressField = local[..separator];
             if (addressField[0] == '[' && addressField[^1] == ']') addressField = addressField[1..^1];
-            if (addressField.IsWhiteSpace() || addressField.Length > 256 || ContainsControl(addressField))
+            if (addressField.IsWhiteSpace() || addressField.Length > 256 || TextValidation.ContainsControl(addressField))
             { partial = true; continue; }
             (HashSet<int?> ids, bool overflow) = ReadProcessIds(line);
             partial |= overflow;
@@ -57,12 +58,6 @@ public static class ListenerReader
             partial ? reasons == 0 ? InventoryPartialReason.Other : reasons : null);
     }
 
-    private static bool ContainsControl(ReadOnlySpan<char> value)
-    {
-        foreach (char character in value)
-            if (char.IsControl(character)) return true;
-        return false;
-    }
 
     internal static (HashSet<int?> Ids, bool Overflow) ReadProcessIds(ReadOnlySpan<char> line)
     {

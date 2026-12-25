@@ -79,7 +79,7 @@ public static class AgentLogBatchCodec
     }
 
     private static bool ValidName(string? value, int limit) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !TextValidation.ContainsControl(value);
 
     private static bool ValidOptional(string? value, int limit) => value is null || ValidName(value, limit);
 }

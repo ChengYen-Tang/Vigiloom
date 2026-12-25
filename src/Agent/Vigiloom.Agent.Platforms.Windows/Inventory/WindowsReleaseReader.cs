@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using Microsoft.Win32;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Windows.Inventory;
 
@@ -52,5 +53,5 @@ public static class WindowsReleaseReader
         return true;
     }
 
-    private static bool ValidText(string value) => value.Length <= 256 && !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+    private static bool ValidText(string value) => value.Length <= 256 && !string.IsNullOrWhiteSpace(value) && !TextValidation.ContainsControl(value);
 }

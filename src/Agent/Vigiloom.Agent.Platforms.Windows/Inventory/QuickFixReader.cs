@@ -2,6 +2,7 @@ using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Windows.Inventory;
 
@@ -53,9 +54,9 @@ public static class QuickFixReader
     internal static bool TryCreate(string id, string? description, string? installedOn, out InstalledPatch? patch)
     {
         patch = null;
-        if (string.IsNullOrWhiteSpace(id) || id.Length > MaximumLength || id.Any(char.IsControl) ||
+        if (string.IsNullOrWhiteSpace(id) || id.Length > MaximumLength || TextValidation.ContainsControl(id) ||
             description?.Length > MaximumLength || installedOn?.Length > MaximumLength ||
-            (description?.Any(char.IsControl) ?? false) || (installedOn?.Any(char.IsControl) ?? false)) return false;
+            TextValidation.ContainsControl(description) || TextValidation.ContainsControl(installedOn)) return false;
         patch = new(id, string.IsNullOrWhiteSpace(description) ? null : description,
             string.IsNullOrWhiteSpace(installedOn) ? null : installedOn);
         return true;

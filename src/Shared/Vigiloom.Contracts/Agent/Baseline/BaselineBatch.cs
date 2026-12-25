@@ -47,8 +47,8 @@ public static class BaselineBatchCodec
         batch.Items.All(item => item is not null && item.SourceId.Version == 7 && item.RevisionId.Version == 7 &&
             BaselineSelection.IsActivationVersionValid(item.ActivationVersion) && Text(item.CheckId, 128) && Text(item.OperatingSystem, 128) &&
             item.ObservedAt != default && item.ObservedAt.Offset == TimeSpan.Zero && Enum.IsDefined(item.Outcome) &&
-            (item.Evidence is null || item.Evidence.Length <= 512 && !item.Evidence.Any(char.IsControl)));
+            (item.Evidence is null || item.Evidence.Length <= 512 && !TextValidation.ContainsControl(item.Evidence)));
 
     private static bool Text(string? value, int max) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= max && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= max && !TextValidation.ContainsControl(value);
 }

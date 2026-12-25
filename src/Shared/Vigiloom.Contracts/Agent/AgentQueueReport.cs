@@ -37,7 +37,7 @@ public sealed record AgentRuntimeReport([property: JsonRequired] string Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCapabilities? Capabilities = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCpuFeatures? CpuFeatures = null)
 {
-    public bool IsValid() => !string.IsNullOrWhiteSpace(Version) && Version.Length <= 128 && !Version.Any(char.IsControl) &&
+    public bool IsValid() => !string.IsNullOrWhiteSpace(Version) && Version.Length <= 128 && !TextValidation.ContainsControl(Version) &&
         AgentPlatform.IsValid(RuntimeIdentifier) &&
         (CpuFeatures is null || (CpuFeatures.Value & ~AgentCpuFeatures.Standard) == 0) &&
         (CpuPercent is null || double.IsFinite(CpuPercent.Value) && CpuPercent >= 0) &&

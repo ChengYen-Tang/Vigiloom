@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Platforms.Linux.Logs;
@@ -149,7 +150,7 @@ internal sealed record JournalMetadata(string? Provider, string? Level, string? 
             if (delimiter <= 0 || delimiter == field.Value.Length - 1) continue;
             ReadOnlySpan<char> name = field.Value.AsSpan(0, delimiter);
             ReadOnlySpan<char> value = field.Value.AsSpan(delimiter + 1);
-            if (value.Length > 256 || ContainsControl(value) || value.IsWhiteSpace()) continue;
+            if (value.Length > 256 || TextValidation.ContainsControl(value) || value.IsWhiteSpace()) continue;
             if (provider is null && name.SequenceEqual("SYSLOG_IDENTIFIER")) provider = value.ToString();
             else if (level is null && name.SequenceEqual("PRIORITY") && value.Length == 1 && value[0] is >= '0' and <= '7') level = value.ToString();
             else if (user is null && name.SequenceEqual("_UID") && IsNumber(value)) user = value.ToString();
@@ -162,12 +163,6 @@ internal sealed record JournalMetadata(string? Provider, string? Level, string? 
     {
         foreach (char c in value) if (!char.IsAsciiDigit(c)) return false;
         return value.Length > 0;
-    }
-
-    private static bool ContainsControl(ReadOnlySpan<char> value)
-    {
-        foreach (char c in value) if (char.IsControl(c)) return true;
-        return false;
     }
 }
 

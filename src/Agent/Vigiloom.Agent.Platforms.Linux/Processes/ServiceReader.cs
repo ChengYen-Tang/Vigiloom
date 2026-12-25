@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Linux.Processes;
 
@@ -75,5 +76,5 @@ public static class ServiceReader
         return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, entries.Values.ToArray());
     }
 
-    private static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 2048 && !text.Any(char.IsControl);
+    private static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 2048 && !TextValidation.ContainsControl(text);
 }

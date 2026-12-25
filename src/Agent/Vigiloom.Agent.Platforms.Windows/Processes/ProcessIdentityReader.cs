@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Windows.Processes;
@@ -43,7 +44,7 @@ public static partial class ProcessIdentityReader
                 }
                 else reason = (reason ?? 0) | NativeReason();
             }
-            if (path?.Any(char.IsControl) == true) path = null;
+            if (TextValidation.ContainsControl(path)) path = null;
         }
         if (account is null || includeExecutablePath && path is null) reason ??= InventoryPartialReason.Other;
         return new(account, path, reason);

@@ -88,7 +88,7 @@ public static class IntegrityChunkCodec
         {
             if (item is null || !IntegrityKey.IsValid(item.Kind, item.Key) || !keys.Add(item.Key) ||
                 !ValidDigest(item.ContentDigest) || !ValidDigest(item.SecurityDigest) ||
-                item.Owner is { } owner && (string.IsNullOrWhiteSpace(owner) || owner.Length > 256 || owner.Any(char.IsControl)) ||
+                item.Owner is { } owner && (string.IsNullOrWhiteSpace(owner) || owner.Length > 256 || TextValidation.ContainsControl(owner)) ||
                 item.Kind is IntegrityItemKind.Directory or IntegrityItemKind.RegistryKey && item.ContentDigest is not null ||
                 chunk.Outcome == IntegrityScanOutcome.Complete && item.Kind is IntegrityItemKind.File or IntegrityItemKind.RegistryValue && item.ContentDigest is null)
                 return false;

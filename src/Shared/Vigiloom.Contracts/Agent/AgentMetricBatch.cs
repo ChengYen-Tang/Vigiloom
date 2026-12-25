@@ -84,7 +84,7 @@ public static class AgentMetricBatchCodec
     }
 
     private static bool ValidText(string? value, int limit) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !value.Any(char.IsControl);
+        !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !TextValidation.ContainsControl(value);
 
     private static bool RequiresDimension(AgentMetricKind kind) => kind is AgentMetricKind.CpuCorePercent or
         AgentMetricKind.VolumeTotalBytes or AgentMetricKind.VolumeAvailableBytes or

@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using Microsoft.Win32;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Agent.Platforms.Windows.Inventory;
 
@@ -62,7 +63,7 @@ public static class UninstallRegistryReader
                 if (!RegistryRead.Stamp(key.Handle, out uint afterCount, out long afterWrite) ||
                     beforeCount != afterCount || beforeWrite != afterWrite) { partial = true; continue; }
                 if (string.IsNullOrWhiteSpace(displayName)) continue;
-                if (displayName.Any(char.IsControl) || version?.Any(char.IsControl) == true || publisher?.Any(char.IsControl) == true)
+                if (TextValidation.ContainsControl(displayName) || TextValidation.ContainsControl(version) || TextValidation.ContainsControl(publisher))
                 { partial = true; continue; }
                 if (string.IsNullOrWhiteSpace(version)) version = null;
                 if (string.IsNullOrWhiteSpace(publisher)) publisher = null;

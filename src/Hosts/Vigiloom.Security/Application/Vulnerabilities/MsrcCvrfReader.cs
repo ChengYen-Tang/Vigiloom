@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Globalization;
+using Vigiloom.Contracts;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
@@ -156,12 +157,12 @@ internal static class MsrcCvrfReader
         if (raw is null || raw.Length > limit) throw Invalid();
         string text = raw.Trim();
         if (text.Length == 0) return null;
-        return text.Any(char.IsControl) ? throw Invalid() : text;
+        return TextValidation.ContainsControl(text) ? throw Invalid() : text;
     }
     private static string Text(JsonElement value, int limit)
     {
         string? text = value.GetString();
-        return text is { Length: > 0 } && text.Length <= limit && !text.Any(char.IsControl) ? text : throw Invalid();
+        return text is { Length: > 0 } && text.Length <= limit && !TextValidation.ContainsControl(text) ? text : throw Invalid();
     }
     private static InvalidDataException Invalid() => new("Invalid MSRC CVRF document.");
 }

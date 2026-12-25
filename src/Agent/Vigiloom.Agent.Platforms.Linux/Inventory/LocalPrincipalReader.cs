@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text;
 using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Linux.Inventory;
@@ -108,5 +109,5 @@ public static class LocalPrincipalReader
         public HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     }
 
-    private static bool ValidName(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= MaximumNameLength && !value.Any(char.IsControl);
+    private static bool ValidName(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= MaximumNameLength && !TextValidation.ContainsControl(value);
 }

@@ -1,5 +1,6 @@
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Agent.Core.Metrics;
 
@@ -68,5 +69,5 @@ public static class HostHardwareReader
         return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, result);
     }
 
-    private static bool Valid(string? value, int limit) => !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !value.Any(char.IsControl);
+    private static bool Valid(string? value, int limit) => !string.IsNullOrWhiteSpace(value) && value.Length <= limit && !TextValidation.ContainsControl(value);
 }
