@@ -83,7 +83,7 @@ public static class IntegrityChunkCodec
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
         if (chunk.Outcome is IntegrityScanOutcome.PermissionDenied or IntegrityScanOutcome.Unsupported or IntegrityScanOutcome.Error && chunk.TotalItems != 0) return false;
-        HashSet<string>? keys = new(StringComparer.Ordinal);
+        HashSet<string> keys = new(chunk.Items.Count, StringComparer.Ordinal);
         foreach (IntegrityItem? item in chunk.Items)
         {
             if (item is null || !IntegrityKey.IsValid(item.Kind, item.Key) || !keys.Add(item.Key) ||

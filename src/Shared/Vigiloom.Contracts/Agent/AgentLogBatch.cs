@@ -64,7 +64,7 @@ public static class AgentLogBatchCodec
             batch.SourceId.Version != 7 || batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             !Enum.IsDefined(batch.SourceKind) || !ValidName(batch.SourceName, 512) || batch.ParserVersion < 1 ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
-        HashSet<Guid>? ids = new();
+        HashSet<Guid> ids = new(batch.Items.Count);
         foreach (AgentLogRecord? item in batch.Items)
         {
             if (item is null || item.MessageId.Version != 7 || !ids.Add(item.MessageId) ||

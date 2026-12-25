@@ -69,7 +69,7 @@ public static class AgentMetricBatchCodec
         if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= AgentBatchCodec.MaximumItems }) return false;
-        HashSet<Guid>? ids = new();
+        HashSet<Guid> ids = new(batch.Items.Count);
         foreach (AgentMetricPoint? point in batch.Items)
         {
             if (point is null || point.MessageId.Version != 7 || !ids.Add(point.MessageId) ||

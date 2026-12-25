@@ -174,7 +174,7 @@ public static class InventoryChunkCodec
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
         if (chunk.Outcome is InventoryOutcome.PermissionDenied or InventoryOutcome.Unsupported or InventoryOutcome.Error && chunk.TotalItems != 0) return false;
-        HashSet<string>? keys = new(StringComparer.Ordinal);
+        HashSet<string> keys = new(chunk.Items.Count, StringComparer.Ordinal);
         int memberCount = 0;
         foreach (InventoryEntry? item in chunk.Items)
         {
