@@ -223,6 +223,12 @@ public sealed class HostLogTests(TestContext context)
             using (HttpResponseMessage structured = await client.PostAsJsonAsync("/internal/v1/host-logs",
                 input with { Batch = batch with { BatchId = Guid.CreateVersion7(), Items = [multiline, gap] } }, token))
                 Assert.AreEqual(HttpStatusCode.OK, structured.StatusCode);
+            Guid[] deliveries = await logs.HostLogSecurityReferences
+                .Where(x => x.AgentId == input.AgentId && (x.MessageId == multiline.MessageId || x.MessageId == gap.MessageId))
+                .Select(x => x.DeliveryId).ToArrayAsync(token);
+            Assert.HasCount(2, deliveries);
+            Assert.AreEqual(deliveries[0], deliveries[1]);
+            Assert.AreEqual(7, deliveries[0].Version);
             HostLogPage? structuredHistory = await client.GetFromJsonAsync<HostLogPage>($"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}", token);
             HostLogEntry storedMultiline = structuredHistory!.Items.Single(x => x.MessageId == multiline.MessageId);
             HostLogEntry? storedGap = structuredHistory.Items.Single(x => x.MessageId == gap.MessageId);
