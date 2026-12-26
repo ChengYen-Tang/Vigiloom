@@ -9,14 +9,10 @@ Have your deployment's setup key ready. The username and password you choose her
 1. Open `/account/setup` on the Gateway. Enter the **Setup key**. For Docker, use `VIGILOOM_SETUP_TOKEN` from `.env`. For standalone services, use `Vigiloom__SetupToken`.
 2. Enter the **Administrator username**, type the password twice, and select **Create an administrator**. Sign in with the new credentials. If an administrator already exists, the setup page redirects you to sign-in or the console.
 3. Remove the setup key and restart Web and Identity.
-   - **Docker Compose** — Set `VIGILOOM_SETUP_TOKEN=''` in `.env`. Keep the empty entry and recreate Web and Identity using the matching command below.
+   - **Docker Compose** — Set `VIGILOOM_SETUP_TOKEN=''` in `.env`. Keep the empty entry and recreate Web and Identity with the command below.
    - **Standalone services.** Remove the `Vigiloom__SetupToken` environment variable from Web and Identity and restart both services.
 
-   | Deployment | Run after clearing the token |
-   | --- | --- |
-   | Bundled SQL Server | `docker compose up -d --no-build --no-deps --force-recreate vigiloom-identity vigiloom-web` |
-   | External SQL Server | `docker compose -f compose.external-sql.yaml up -d --no-build --no-deps --force-recreate vigiloom-identity vigiloom-web` |
-   | Build from source | `docker compose -f compose.yaml -f compose.dev.yaml up -d --no-build --no-deps --force-recreate vigiloom-identity vigiloom-web` |
+   `docker compose up -d --no-build --no-deps --force-recreate vigiloom-identity vigiloom-web`
 
 4. Sign in again. Open **Platform settings → Platform health and jobs**, then select **Self** in **Overview**. Check that Vigiloom services are reporting. If the list is empty, check connectivity from each service to Observability.
 

@@ -2,15 +2,9 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/storage.md)
 
-Work in the original `docker/` directory with the same `.env`, project name and volumes. Use `stop` for temporary downtime and `start` to resume the same containers. Follow the update steps below to apply changed settings or images.
+Work in the original `docker/` directory with the same `.env`, project name and volumes. Follow the update steps below to apply changed settings or images.
 
-| Deployment | Stop | Resume |
-| --- | --- | --- |
-| Bundled SQL Server | `docker compose stop` | `docker compose start` |
-| External SQL Server | `docker compose -f compose.external-sql.yaml stop` | `docker compose -f compose.external-sql.yaml start` |
-| Build from source | `docker compose -f compose.yaml -f compose.dev.yaml stop` | `docker compose -f compose.yaml -f compose.dev.yaml start` |
-
-The external SQL stack omits `sql-data`. If keys and packages are stored on the host, set `VIGILOOM_DATA_PATH` to the original absolute path containing `keys/` and `packages/`. When moving directories, set `COMPOSE_PROJECT_NAME` to the original project name.
+Use `docker compose stop` and `docker compose start` for every selection. Back up and maintain external services separately. Only local SQL and RabbitMQ create `sql-data` and `rabbitmq-data` respectively. If keys and packages are stored on the host, set `VIGILOOM_DATA_PATH` to the original absolute path containing `keys/` and `packages/`. When moving directories, set `COMPOSE_PROJECT_NAME` to the original project name.
 
 | Named volumes | Contents |
 | --- | --- |
@@ -28,19 +22,15 @@ On Docker Desktop for Windows, keep the named volumes. Mounting a Windows folder
 
 Back up the eight SQL databases, other persistent data, keys and configuration. Verify that you can restore them. Preserve credentials, project name, port bindings, subnet, certificate settings and `VIGILOOM_SETUP_TOKEN=''`.
 
-Check RabbitMQ before replacing any files.
-
-| Deployment | Check RabbitMQ version |
-| --- | --- |
-| Bundled SQL Server | `docker compose exec rabbitmq rabbitmq-diagnostics -q server_version` |
-| External SQL Server | `docker compose -f compose.external-sql.yaml exec rabbitmq rabbitmq-diagnostics -q server_version` |
-| Build from source | `docker compose -f compose.yaml -f compose.dev.yaml exec rabbitmq rabbitmq-diagnostics -q server_version` |
+Before replacing files, check a bundled broker with `docker compose exec rabbitmq rabbitmq-diagnostics -q server_version`. Skip the bundled broker upgrade below if RabbitMQ is external.
 
 New installations default to 4.4.2. If the volume uses 4.1.x, set `VIGILOOM_RABBITMQ_TAG` in `.env` to the current image tag (for example, `4.1.8-alpine`). Follow the [RabbitMQ upgrade guide](https://www.rabbitmq.com/docs/upgrade) to upgrade through 4.2.x and verify stable feature flags before moving to 4.4.x. Do not downgrade a broker using its existing volume.
 
-Use one update sequence below. For Docker Hub, obtain the Compose file for the target Server release, update `VIGILOOM_IMAGE_TAG` in the existing `.env` and check the images before pulling. For development, check out the target source revision first. Schedule downtime before `stop` and stop any other services and replicas writing to the same databases.
+Keep the original `.env` and replace the complete `docker/` directory, including `infrastructure/`. When first adopting the modules, [set your selection](docker.md#modules) with `COMPOSE_PATH_SEPARATOR=,` and `COMPOSE_FILE` to match the existing deployment. For local SQL, remove any example external SQL host and username. For external SQL with bundled RabbitMQ and Garnet use `COMPOSE_FILE=compose.yaml,infrastructure/rabbitmq.yaml,infrastructure/garnet.yaml` and drop explicit `-f` arguments. Changing endpoints does not move data. Plan a separate migration before switching hosts.
 
-### Bundled SQL Server
+Check `docker compose config --services` against the intended dependencies. Schedule downtime and stop any other writers to the same databases. For Docker Hub, update `VIGILOOM_IMAGE_TAG` in `.env`. For development, check out the target source revision first.
+
+### Docker Hub images
 
 ```bash
 docker compose config --images
@@ -51,25 +41,14 @@ docker compose ps -a
 docker compose logs --tail 80 migrator
 ```
 
-### External SQL Server
-
-```bash
-docker compose -f compose.external-sql.yaml config --images
-docker compose -f compose.external-sql.yaml pull
-docker compose -f compose.external-sql.yaml stop
-docker compose -f compose.external-sql.yaml up -d --no-build
-docker compose -f compose.external-sql.yaml ps -a
-docker compose -f compose.external-sql.yaml logs --tail 80 migrator
-```
-
 ### Build from source
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml config --images
-docker compose -f compose.yaml -f compose.dev.yaml stop
-docker compose -f compose.yaml -f compose.dev.yaml up -d --build
-docker compose -f compose.yaml -f compose.dev.yaml ps -a
-docker compose -f compose.yaml -f compose.dev.yaml logs --tail 80 migrator
+docker compose config --images
+docker compose stop
+docker compose up -d --build
+docker compose ps -a
+docker compose logs --tail 80 migrator
 ```
 
 ### After the update

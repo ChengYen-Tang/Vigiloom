@@ -137,7 +137,7 @@ jobs:
             $dockerfile.Replace('__SERVICE_DIRECTORY__', $directory).Replace('__SERVICE_EXECUTABLE__', $executable) |
               Set-Content -LiteralPath (Join-Path $output 'Dockerfile') -Encoding utf8
             Copy-Item LICENSE $output
-            if (-not $IsWindows) { Copy-Item docker/compose-instance.sh $output }
+            if (-not $IsWindows) { Copy-Item docker/scripts/compose-instance.sh $output }
           }
           if (-not $IsWindows) {
             $deployment = Join-Path $env:RUNNER_TEMP 'vigiloom-deployment'
@@ -146,16 +146,43 @@ jobs:
             Copy-Item -Recurse docs $deployment
             Copy-Item -Recurse packaging/server/systemd $deployment
             $compose = New-Item -ItemType Directory -Force (Join-Path $deployment 'docker')
-            Copy-Item docker/README.md, docker/compose.yaml, docker/compose.external-sql.yaml, docker/initialize-databases.sql $compose
+            Copy-Item docker/README.md, docker/compose.yaml, docker/compose.override.yaml $compose
+            Copy-Item -Recurse docker/infrastructure $compose
+            $scripts = New-Item -ItemType Directory -Force (Join-Path $compose 'scripts')
+            Copy-Item docker/scripts/initialize-databases.sql $scripts
             $composeEnvironment = Join-Path $compose '.env.example'
             (Get-Content docker/.env.example) -replace '^VIGILOOM_IMAGE_TAG=.*$', "VIGILOOM_IMAGE_TAG=$env:RELEASE_VERSION" |
               Set-Content -LiteralPath $composeEnvironment -Encoding utf8
-            # Validate the archived files without storing test credentials in the archive.
-            $env:VIGILOOM_SQL_PASSWORD = 'ValidationOnly1!'
-            foreach ($file in 'compose.yaml', 'compose.external-sql.yaml') {
-              docker compose --env-file $composeEnvironment -f (Join-Path $compose $file) config --quiet
-              if ($LASTEXITCODE -ne 0) { throw "Invalid deployment file: $file" }
-            }
+            # Validate the archived template and all eight infrastructure combinations.
+            Push-Location $compose
+            try {
+              docker compose config --quiet
+              if ($LASTEXITCODE -ne 0) { throw 'Invalid default Compose stack.' }
+              docker compose --env-file .env.example config --quiet
+              if ($LASTEXITCODE -ne 0) { throw 'Invalid Compose template.' }
+              $env:COMPOSE_PATH_SEPARATOR = ','
+              $env:VIGILOOM_SQL_PASSWORD = 'ValidationOnly1!'
+              $env:VIGILOOM_RABBITMQ_PASSWORD = 'ValidationOnly2!'
+              foreach ($mask in 0..7) {
+                $files = @('compose.yaml')
+                $env:VIGILOOM_SQL_SERVER = if ($mask -band 1) { $null } else { 'sql.example.com,1433' }
+                $env:VIGILOOM_SQL_USER = if ($mask -band 1) { $null } else { 'vigiloom' }
+                $env:VIGILOOM_RABBITMQ_HOST = if ($mask -band 2) { $null } else { 'mq.example.com' }
+                $env:VIGILOOM_GARNET_CONNECTION = if ($mask -band 4) { $null } else { 'cache.example.com:6379' }
+                if ($mask -band 1) { $files += 'infrastructure/sqlserver.yaml' }
+                if ($mask -band 2) { $files += 'infrastructure/rabbitmq.yaml' }
+                if ($mask -band 4) { $files += 'infrastructure/garnet.yaml' }
+                $env:COMPOSE_FILE = $files -join ','
+                $services = docker compose --env-file .env.example config --services
+                if ($LASTEXITCODE -ne 0 -or 'migrator' -notin $services) { throw "Invalid stack: $env:COMPOSE_FILE" }
+                foreach ($name in 'sqlserver', 'sql-init', 'rabbitmq', 'garnet') {
+                  $module = if ($name -eq 'sql-init') { 'sqlserver' } else { $name }
+                  if (($name -in $services) -ne ("infrastructure/$module.yaml" -in $files)) {
+                    throw "Unexpected service selection for $name in $env:COMPOSE_FILE"
+                  }
+                }
+              }
+            } finally { Pop-Location }
             Write-ReleaseArchive $deployment "vigiloom-deployment-$env:RELEASE_VERSION.tar.gz"
           }
       - uses: actions/upload-artifact@v4

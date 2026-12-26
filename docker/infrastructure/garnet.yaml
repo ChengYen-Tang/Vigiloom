@@ -1,0 +1,7 @@
+services:
+  garnet:
+    image: ghcr.io/microsoft/garnet:2.2.14
+    restart: unless-stopped
+    command: ["--memory", "128m", "--page", "4m", "--index", "8m"]
+    tmpfs:
+      - /data

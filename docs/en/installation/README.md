@@ -7,7 +7,7 @@ For a published build, choose a **Server** release with a `vigiloom-mcp-` asset 
 | Deployment | Method | Prerequisites |
 | --- | --- | --- |
 | Evaluate the full platform on one host | [Docker Hub](docker.md) | Linux x64 containers, Docker Compose, Bash, curl, and OpenSSL |
-| Run containers with an existing SQL Server | [External SQL Server](docker.md#external-sql) | Linux x64 containers, Docker Compose, SQL Server 2019 or later |
+| Reuse existing infrastructure | [Mix local and external services](docker.md#modules) | Container access to any externally managed SQL Server 2019+, RabbitMQ or Garnet |
 | Test local changes | [Build from source](docker.md#source) | Full checkout, Linux x64 containers and Docker Compose |
 | Manage service processes and databases individually | [GitHub Releases](packages.md) | A Windows or Linux x64 host, SQL Server, RabbitMQ, and Garnet |
 

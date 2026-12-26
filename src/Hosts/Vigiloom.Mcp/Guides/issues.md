@@ -44,7 +44,7 @@ Include the details that help reproduce this type of failure.
 | Symptom | Useful evidence |
 | --- | --- |
 | UI or live updates | Page path with IDs removed, role, locale, filters, API result versus display and behavior after refresh |
-| Startup or upgrade | Source and target versions, Compose variant, bundled or external SQL, first failed service, exit code and migration error |
+| Startup or upgrade | Source and target versions, image source, which of SQL Server, RabbitMQ and Garnet are external, first failed service, exit code and migration error |
 | Missing data or alerts | Expected cadence, last receipt, source state, coverage, observed gap and recovery |
 | Agent or Updater | OS, CPU architecture, installed and target versions, last heartbeat, failing installation or update stage |
 | MCP | Client and transport, failing protocol step, tool and operation, sanitized input shape, status and error code |
