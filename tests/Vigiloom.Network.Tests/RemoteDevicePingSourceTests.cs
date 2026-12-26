@@ -163,6 +163,84 @@ public sealed class RemoteDevicePingSourceTests
         Assert.AreEqual(expectedCalls, calls);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ConcurrentChecksPreserveTargetResultsAndFallback(bool legacy)
+    {
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int batchCalls = 0;
+        int singleTargets = 0;
+        int batchedTargets = 0;
+        using Handler handler = new(async request =>
+        {
+            await release.Task.WaitAsync(TestContext.CancellationToken);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/verify-batch", StringComparison.Ordinal))
+            {
+                PingTargetVerification[]? entries = await request.Content!.ReadFromJsonAsync<PingTargetVerification[]>(cancellationToken: TestContext.CancellationToken);
+                Assert.IsNotNull(entries);
+                Assert.IsTrue(entries.Length is >= 2 and <= PingTargetVerification.MaximumBatchSize);
+                Interlocked.Increment(ref batchCalls);
+                if (legacy) return new(HttpStatusCode.MethodNotAllowed);
+                Interlocked.Add(ref batchedTargets, entries.Length);
+                int[] valid = Enumerable.Range(0, entries.Length).Where(i => entries[i].Target == "current").ToArray();
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(valid) };
+            }
+            Assert.AreEqual("/internal/v1/ping-targets/verify?statusOnly=true", request.RequestUri.PathAndQuery);
+            PingTargetVerification? entry = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
+            Assert.IsNotNull(entry);
+            Interlocked.Increment(ref singleTargets);
+            return new(entry.Target == "current" ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        // Both direct requests hold their slots until all other checks have joined.
+        RemoteDevicePingSource source = new(client) { JoinMilliseconds = Timeout.Infinite };
+        Guid device = Guid.CreateVersion7();
+        CancellationToken token = TestContext.CancellationToken;
+        bool[] expected = Enumerable.Range(0, 64).Select(i => i % 3 != 0).ToArray();
+        Task<bool>[] checks = expected.Select(valid =>
+            source.IsCurrentAsync(device, new byte[8], valid ? "current" : "obsolete", token)).ToArray();
+        release.SetResult();
+        Assert.AreSequenceEqual(expected, await Task.WhenAll(checks));
+        Assert.AreEqual(8, batchCalls);
+        Assert.AreEqual(expected.Length, singleTargets + batchedTargets);
+        if (legacy) Assert.AreEqual(expected.Length, singleTargets);
+    }
+
+    [TestMethod]
+    public async Task CancelledBatchCannotCancelOrAuthorizeOtherChecks()
+    {
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using Handler handler = new(async request =>
+        {
+            await release.Task.WaitAsync(TestContext.CancellationToken);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/verify-batch", StringComparison.Ordinal))
+            {
+                PingTargetVerification[]? entries = await request.Content!.ReadFromJsonAsync<PingTargetVerification[]>(cancellationToken: TestContext.CancellationToken);
+                Assert.IsNotNull(entries);
+                Assert.AreSequenceEqual(new byte[] { 1, 2 }, entries.Select(x => x.Version[0]));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { 1 }) };
+            }
+            return new(HttpStatusCode.NoContent);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client) { JoinMilliseconds = Timeout.Infinite };
+        using CancellationTokenSource cancelled = new();
+        Guid id = Guid.CreateVersion7();
+        CancellationToken token = TestContext.CancellationToken;
+        Task<bool> Check(byte version, CancellationToken ct) =>
+            source.IsCurrentAsync(id, [version, 0, 0, 0, 0, 0, 0, 0], "same.example", ct);
+        Task<bool>[] direct = [Check(1, token), Check(2, token)];
+        Task<bool>[] interrupted = [Check(3, cancelled.Token), Check(4, cancelled.Token)];
+        Task<bool>[] other = [Check(1, token), Check(2, token)];
+        cancelled.Cancel();
+        release.SetResult();
+        await Task.WhenAll(direct);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Task.WhenAll(interrupted));
+        Assert.IsTrue(interrupted.All(check => check.IsCanceled));
+        Assert.AreSequenceEqual(new[] { false, true }, await Task.WhenAll(other));
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);

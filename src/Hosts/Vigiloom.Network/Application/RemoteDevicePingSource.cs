@@ -52,11 +52,61 @@ public sealed class RemoteDevicePingSource(HttpClient client) : IDevicePingSourc
         }
     }
 
+    internal int JoinMilliseconds { get; init; } = 1;
+    private readonly SemaphoreSlim direct = new(2, 2);
+    private readonly Lock gate = new();
+    private Verification? pending;
+
+    private sealed class Verification(CancellationToken token)
+    {
+        public CancellationToken Token { get; } = token;
+        public List<PingTargetVerification> Targets { get; } = new(PingTargetVerification.MaximumBatchSize);
+        public TaskCompletionSource<bool[]> Results { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     public async Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        PingTargetVerification check = new(id, version, target);
+        if (direct.Wait(0))
+        {
+            try { return await VerifySingleAsync(check, token); }
+            finally { direct.Release(); }
+        }
+
+        // Only join callers sharing cancellation, before sending any of their checks.
+        Verification batch;
+        int position;
+        lock (gate)
+        {
+            if (pending is null || pending.Token != token) pending = new(token);
+            batch = pending;
+            position = batch.Targets.Count;
+            batch.Targets.Add(check);
+            if (batch.Targets.Count == PingTargetVerification.MaximumBatchSize) pending = null;
+        }
+        if (position == 0)
+        {
+            bool acquired = await direct.WaitAsync(JoinMilliseconds);
+            lock (gate)
+                if (pending == batch) pending = null;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                batch.Results.SetResult(await GetCurrentAsync(batch.Targets, token));
+            }
+            catch (OperationCanceledException ex) { batch.Results.SetCanceled(ex.CancellationToken); }
+            catch (Exception ex) { batch.Results.SetException(ex); }
+            finally { if (acquired) direct.Release(); }
+        }
+        return (await batch.Results.Task)[position];
+    }
+
+    private async Task<bool> VerifySingleAsync(PingTargetVerification check, CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, "internal/v1/ping-targets/verify?statusOnly=true")
         {
-            Content = JsonContent.Create(new PingTargetVerification(id, version, target))
+            Content = JsonContent.Create(check)
         };
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
@@ -75,11 +125,7 @@ public sealed class RemoteDevicePingSource(HttpClient client) : IDevicePingSourc
 
     public async Task<bool[]> GetCurrentAsync(IReadOnlyList<PingTargetVerification> targets, CancellationToken token)
     {
-        if (targets.Count == 1)
-        {
-            PingTargetVerification target = targets[0];
-            return [await IsCurrentAsync(target.DeviceId, target.Version, target.Target, token)];
-        }
+        if (targets.Count == 1) return [await VerifySingleAsync(targets[0], token)];
 
         using HttpRequestMessage request = new(HttpMethod.Post, "internal/v1/ping-targets/verify-batch")
         {
@@ -90,7 +136,7 @@ public sealed class RemoteDevicePingSource(HttpClient client) : IDevicePingSourc
         {
             // Resources may still be running a previous version during a rolling update.
             response.Dispose();
-            return await Task.WhenAll(targets.Select(target => IsCurrentAsync(target.DeviceId, target.Version, target.Target, token)));
+            return await Task.WhenAll(targets.Select(target => VerifySingleAsync(target, token)));
         }
         response.EnsureSuccessStatusCode();
         int[] positions = await response.Content.ReadFromJsonAsync<int[]>(cancellationToken: token)

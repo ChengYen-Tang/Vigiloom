@@ -14,14 +14,14 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261222142100_CompressLogIdentities";
+        public override string LastMigrationId => "20261225161428_CoverDeviceMetricRegistrations";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("agent")
-                .HasAnnotation("ProductVersion", "11.0.0")
+                .HasAnnotation("ProductVersion", "11.0.1")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -869,6 +869,8 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .IsUnique();
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DeviceId", "DeviceGeneration"), new[] { "Id" });
 
                     b.ToTable("HostInboxStates", "agent");
                 });

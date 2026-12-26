@@ -16,21 +16,20 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
         int stopClaiming = 0;
         try
         {
-            while (true)
+            while (Volatile.Read(ref stopClaiming) == 0)
             {
                 int available = current.MaxConcurrency - running.Count;
-                if (available > 0 && Volatile.Read(ref stopClaiming) == 0)
+                if (available > 0)
                 {
                     IReadOnlyList<PingLease> leases = await store.ClaimAsync(current,
                         Math.Min(PingTargetVerification.MaximumBatchSize, available), cutoff, token);
-                    if (leases.Count > 0)
-                    {
-                        Task<bool[]> verification = store.GetCurrentAsync(leases, token);
-                        for (int i = 0; i < leases.Count; i++) running.Add(MeasureAsync(leases[i], verification, i));
-                        continue;
-                    }
+                    // The cutoff is fixed. Drain this scan once instead of rechecking an empty queue
+                    // after each completion. The next poll also picks up rows skipped by READPAST.
+                    if (leases.Count == 0) break;
+                    Task<bool[]> verification = store.GetCurrentAsync(leases, token);
+                    for (int i = 0; i < leases.Count; i++) running.Add(MeasureAsync(leases[i], verification, i));
+                    continue;
                 }
-                if (running.Count == 0) return applied;
                 await Task.WhenAny(running);
                 for (int i = running.Count - 1; i >= 0; i--)
                 {
@@ -45,6 +44,7 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
         {
             await Task.WhenAll(running);
         }
+        return applied;
 
         async Task MeasureAsync(PingLease lease, Task<bool[]> verification, int position)
         {

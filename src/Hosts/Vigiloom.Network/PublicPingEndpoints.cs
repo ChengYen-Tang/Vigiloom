@@ -6,7 +6,7 @@ internal static class PublicPingEndpoints
     {
         app.MapPost("/internal/v1/public-ping", async (Guid[] ids, PublicPing reader, CancellationToken token) =>
         {
-            if (ids.Length > 50 || ids.Distinct().Count() != ids.Length) return Results.BadRequest();
+            if (ids.Length > PublicPingReads.MaximumBatchSize || ids.Distinct().Count() != ids.Length) return Results.BadRequest();
             return Results.Ok(await reader.ReadBatchAsync(ids, token));
         });
         app.MapPost("/internal/v1/public-ping/latency", async (Guid[] ids, DateTimeOffset from, DateTimeOffset to,
@@ -19,10 +19,10 @@ internal static class PublicPingEndpoints
             return Results.Ok(await reader.LatencyAsync(ids, from, to, token));
         }).RequireRateLimiting("api-client");
         RouteGroupBuilder group = app.MapGroup("/api/v1/public/devices/{id:guid}/ping");
-        group.MapGet("/", async (Guid id, PublicPing reader, HttpContext context, CancellationToken token) =>
+        group.MapGet("/", async (Guid id, PublicPing reader, PublicPingReads reads, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            return await reader.ReadAsync(id, token) is { } result ? Results.Ok(result) : Results.NotFound();
+            return await reads.ReadAsync(id, reader, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).RequireRateLimiting("api-client");
         group.MapGet("/history", async (Guid id, DateTimeOffset from, DateTimeOffset to, PublicPing reader, HttpContext context, CancellationToken token) =>
         {

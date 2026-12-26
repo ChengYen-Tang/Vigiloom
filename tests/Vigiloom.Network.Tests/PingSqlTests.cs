@@ -172,6 +172,34 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    public Task StatusBatchKeepsDeviceAndExactTargetTogether() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        (Device router, Device server) = await SeedAsync(resources, token);
+        Guid first = router.Id;
+        Guid second = server.Id;
+        byte[] version = [1, 2, 3, 4, 5, 6, 7, 8];
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            foreach (Guid id in new[] { first, second })
+                db.PingTargets.Add(new PingTargetState
+                {
+                    DeviceId = id, DeviceVersion = version, Target = "same.example", Enabled = true, DueAt = clock.Now,
+                    State = Reachability.Reachable, MeasuredAt = clock.Now, Outcome = PingOutcome.Success,
+                    LatencyMilliseconds = id == first ? 10 : 50
+                });
+            await db.SaveChangesAsync(token);
+        }
+        IReadOnlyDictionary<Guid, DevicePingStatus> batch = await store.GetStatusesAsync(
+            [new(first, version, ["SAME.example", "same.example", "missing"]), new(second, version, ["same.example"])], token);
+        Assert.AreEqual(Reachability.Unknown, batch[first].Targets[0].State);
+        Assert.AreEqual(10d, batch[first].Targets[1].LatencyMilliseconds);
+        Assert.AreEqual(Reachability.Unknown, batch[first].Targets[2].State);
+        Assert.AreEqual(50d, batch[second].Targets.Single().LatencyMilliseconds);
+    });
+
+    [TestMethod]
     public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
@@ -604,6 +632,45 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task Commit_FencesPolicyUntilSampleIsSaved(bool snapshotReads) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        (Device device, Device _) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        await store.ReconcileAsync(policy, token);
+        await DueAsync(network, token);
+        PingLease lease = (await store.ClaimAsync(policy, token)).Single(x => x.DeviceId == device.Id);
+        PingMeasurement measurement = new(PingOutcome.Success, lease.Target, 5);
+        Assert.IsFalse(await store.CommitAsync(lease, policy with { Version = policy.Version + " " }, measurement, clock.Now, "central", token));
+
+        await using NetworkDbContext db = network.CreateDbContext();
+        PauseFirstRollup gate = new();
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(db.Database.GetConnectionString()).AddInterceptors(gate).Options;
+        PingStore tested = new(new PooledDbContextFactory<NetworkDbContext>(options), new TestDevicePingSource(resources), clock);
+        const string update = "UPDATE network.PingSettings WITH (NOWAIT) SET IntervalSeconds = IntervalSeconds WHERE Name = N'central'";
+        Task<bool> commit = tested.CommitAsync(lease, policy, measurement, clock.Now, "central", token);
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            SqlException locked = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(update, token));
+            Assert.AreEqual(1222, locked.Number);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            await commit;
+        }
+        Assert.IsTrue(await commit);
+        Assert.AreEqual(1, await db.Database.ExecuteSqlRawAsync(update, token));
+    }, snapshotReads);
+
+    [TestMethod]
     public Task FencingDeviceChangesAndSettingsConflicts() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
@@ -835,6 +902,37 @@ public sealed class PingSqlTests
         finally { probe.Release.TrySetResult(); await run; }
         Assert.AreEqual(10, probe.Calls);
     });
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task RunnerPicksUpSkippedTargetOnNextPoll(bool snapshotReads) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
+    {
+        (Device locked, Device available) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, TimeProvider.System, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), TimeProvider.System);
+        await store.ReconcileAsync(await settings.GetAsync(token), token);
+        await DueAsync(network, token);
+        CountingProbe probe = new();
+        PingRunner runner = new(settings, store, probe, TimeProvider.System);
+        await using NetworkDbContext db = network.CreateDbContext();
+        await using (IDbContextTransaction owner = await db.Database.BeginTransactionAsync(token))
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE network.PingTargets WITH (ROWLOCK) SET Generation = Generation + 1
+                WHERE DeviceId = {locked.Id}
+                """, token);
+            await runner.RunOnceAsync(token, "current", refreshCatalog: false);
+            Assert.AreEqual(2, probe.Calls);
+            Assert.AreEqual(2, await db.PingSamples.CountAsync(x => x.DeviceId == available.Id, token));
+            await owner.RollbackAsync(token);
+        }
+        await runner.RunOnceAsync(token, "current", refreshCatalog: false);
+        Assert.AreEqual(3, probe.Calls);
+        Assert.AreEqual(1, await db.PingSamples.CountAsync(x => x.DeviceId == locked.Id, token));
+        Assert.IsTrue(await db.PingTargets.AllAsync(x => x.Generation == 1 && x.LeaseUntil == null, token));
+    }, snapshotReads);
 
     [TestMethod]
     public Task RunnerSamplesEachConfiguredTargetExactlyOnce() => WithReusableDatabase(async (resources, network, token) =>
@@ -1124,9 +1222,11 @@ public sealed class PingSqlTests
     }, snapshotReads);
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public Task PingLiveWriteAndBackfill_KeepBothSamples(bool snapshotReads) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public Task PingLiveWriteAndBackfill_KeepBothSamples(bool snapshotReads, bool forceConflict) => WithOptionalSnapshotDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
         (Device device, Device _) = await SeedAsync(resources, token);
@@ -1142,17 +1242,50 @@ public sealed class PingSqlTests
                 clock.Now, clock.Now, PingOutcome.Success, 10));
             await db.SaveChangesAsync(token);
         }
-        Task<bool> live = store.CommitAsync(lease, policy, new(PingOutcome.Success, "127.0.0.1", 30), clock.Now, "central", token);
-        Task<int> backfill = new PingRollupBackfill(network).RunBatchAsync(token);
-        await Task.WhenAll(live, backfill);
-        Assert.IsTrue(await live);
+        PingRollupBackfill backfill = new(network);
+        PingMeasurement measurement = new(PingOutcome.Success, "127.0.0.1", 30);
+        if (forceConflict)
+        {
+            await using NetworkDbContext db = network.CreateDbContext();
+            BackfillBeforeSave interceptor = new(backfill);
+            DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+                .UseSqlServer(db.Database.GetConnectionString()).AddInterceptors(interceptor).Options;
+            PingStore competing = new(new PooledDbContextFactory<NetworkDbContext>(options), new TestDevicePingSource(resources), clock);
+            Assert.IsTrue(await competing.CommitAsync(lease, policy, measurement, clock.Now, "central", token));
+            Assert.AreEqual(2, interceptor.Attempts);
+        }
+        else
+        {
+            Task<bool> live = store.CommitAsync(lease, policy, measurement, clock.Now, "central", token);
+            await Task.WhenAll(live, backfill.RunBatchAsync(token));
+            Assert.IsTrue(await live);
+        }
         await using NetworkDbContext check = network.CreateDbContext();
+        Assert.AreEqual(2, await check.PingSamples.CountAsync(x => x.DeviceId == device.Id, token));
+        Assert.IsNull((await check.PingTargets.SingleAsync(x => x.DeviceId == device.Id && x.Target == lease.Target, token)).LeaseUntil);
         PingRollup bucket = await check.PingRollups.SingleAsync(x => x.DeviceId == device.Id, token);
         Assert.AreEqual(2L, bucket.Attempts);
         Assert.AreEqual(2L, bucket.Successes);
         Assert.AreEqual(40d, bucket.LatencySum);
         Assert.IsTrue(await check.PingSamples.Where(x => x.DeviceId == device.Id).AllAsync(x => x.Aggregated, token));
     }, snapshotReads);
+
+    private sealed class BackfillBeforeSave(PingRollupBackfill backfill) : SaveChangesInterceptor
+    {
+        public int Attempts { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (++Attempts == 1)
+            {
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(1, await backfill.RunBatchAsync(timeout.Token));
+            }
+            return result;
+        }
+    }
 
     [TestMethod]
     [DataRow(false)]
@@ -1179,7 +1312,7 @@ public sealed class PingSqlTests
             PingSample sample = target is null ? new(measured.Id, "central", start, start, true, 5) :
                 new(measured.Id, target, measured.Address, "central", 1, start, start, PingOutcome.Success, 5);
             writer.PingSamples.Add(sample);
-            await PingRollupWriter.AddAsync(writer, sample, token);
+            await PingRollupWriter.AddAsync(writer, sample, backfill: true, token);
             await writer.SaveChangesAsync(token);
             await write.CommitAsync(token);
         }
@@ -1275,7 +1408,7 @@ public sealed class PingSqlTests
             CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
             if (command.CommandText.Contains("FROM [network].[PingRollups]", StringComparison.Ordinal) &&
-                command.CommandText.Contains("WITH (UPDLOCK, HOLDLOCK,", StringComparison.Ordinal))
+                command.CommandText.Contains("WITH (UPDLOCK,", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref attempts) == 1)
                 {

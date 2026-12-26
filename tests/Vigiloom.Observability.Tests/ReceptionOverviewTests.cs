@@ -1,6 +1,10 @@
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using StackExchange.Redis;
 using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
@@ -13,6 +17,24 @@ namespace Vigiloom.Observability.Tests;
 [TestCategory("Database")]
 public sealed class ReceptionOverviewTests(TestContext context)
 {
+    [TestMethod]
+    public async Task DisconnectedCacheSkipsOptionalReadsAndHonorsCancellation()
+    {
+        using Socket unavailable = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        unavailable.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        int port = ((IPEndPoint)unavailable.LocalEndPoint!).Port;
+        using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(
+            $"127.0.0.1:{port},abortConnect=false,connectRetry=1,connectTimeout=500");
+        Assert.IsFalse(connection.IsConnected);
+        DiagnosticBuffer buffer = new(connection, new());
+        Guid service = Guid.CreateVersion7();
+        Task<DateTimeOffset?> read = buffer.LastReceivedAsync(service, DiagnosticSignal.Log, context.CancellationToken);
+        Assert.IsTrue(read.IsCompletedSuccessfully, "An optional read was queued for a disconnected cache.");
+        Assert.IsNull(await read);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            buffer.LastReceivedAsync(service, DiagnosticSignal.Log, new CancellationToken(canceled: true)));
+    }
+
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task LatestPersistedSignalIsGroupedByApplicationAndNotEventTime() =>

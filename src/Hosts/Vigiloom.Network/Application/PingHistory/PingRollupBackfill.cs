@@ -29,7 +29,7 @@ public sealed class PingRollupBackfill(IDbContextFactory<NetworkDbContext> conte
             """).ToListAsync(token);
         foreach (Domain.PingSample? sample in samples)
         {
-            await PingRollupWriter.AddAsync(db, sample, token);
+            await PingRollupWriter.AddAsync(db, sample, backfill: true, token);
             // Subsequent samples in this batch can belong to the same bucket.
             await db.SaveChangesAsync(token);
         }

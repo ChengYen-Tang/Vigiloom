@@ -30,6 +30,48 @@ public sealed class WorkspaceChangesTests
     }
 
     [TestMethod]
+    public async Task SlowStreamKeepsAllVisibleAreasAndCancelsWhileIdle()
+    {
+        ServiceCollection registrations = new();
+        registrations.AddLogging();
+        registrations.AddChangeSignals(new ConfigurationBuilder().Build());
+        await using ServiceProvider services = registrations.BuildServiceProvider();
+        ChangeSignals signals = services.GetRequiredService<ChangeSignals>();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        using CancellationTokenSource disconnect = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        await using IAsyncEnumerator<string> reader = WorkspaceChanges.Watch(signals, false, disconnect.Token).GetAsyncEnumerator(disconnect.Token);
+        Assert.IsTrue(await reader.MoveNextAsync());
+        Assert.AreEqual("ready", reader.Current);
+
+        // Leave the reader paused while the relay delivers three distinct notifications.
+        TaskCompletionSource delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Next(ChangeArea area)
+        {
+            if (area == ChangeArea.Settings) signals.Mark(ChangeArea.Events);
+            else if (area == ChangeArea.Events) signals.Mark(ChangeArea.HostLogs);
+            else if (area == ChangeArea.HostLogs) delivered.TrySetResult();
+        }
+        signals.Received += Next;
+        signals.Mark(ChangeArea.Settings);
+        IHostedService relay = services.GetRequiredService<IHostedService>();
+        await relay.StartAsync(timeout.Token);
+        try
+        {
+            await delivered.Task.WaitAsync(timeout.Token);
+            Assert.IsTrue(await reader.MoveNextAsync());
+            Assert.AreEqual("Events, HostLogs", reader.Current);
+            Task<bool> idle = reader.MoveNextAsync().AsTask();
+            await disconnect.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => idle);
+        }
+        finally
+        {
+            signals.Received -= Next;
+            await relay.StopAsync(timeout.Token);
+        }
+    }
+
+    [TestMethod]
     public async Task ReadOnlyStreamsCoalesceDataWithoutAdminTopics()
     {
         ServiceCollection registrations = new();

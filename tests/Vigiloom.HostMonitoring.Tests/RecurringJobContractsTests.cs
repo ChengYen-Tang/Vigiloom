@@ -1,6 +1,7 @@
 using Hangfire;
 using Hangfire.Common;
 using Hangfire.SqlServer;
+using Hangfire.Storage;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
@@ -13,6 +14,26 @@ namespace Vigiloom.HostMonitoring.Tests;
 [TestCategory("Database")]
 public sealed class RecurringJobContractsTests(TestContext context)
 {
+    [TestMethod]
+    public Task HostRestartsKeepOneMinutelyJobForEachMetricTask() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            SqlServerStorage storage = new(database.ConnectionString, new SqlServerStorageOptions { PrepareSchemaIfNecessary = true });
+            RecurringJobManager manager = new(storage);
+            HostMetricMaintenanceSchedule schedule = new(manager);
+            await schedule.StartAsync(token);
+            await schedule.StartAsync(token);
+            using IStorageConnection connection = storage.GetConnection();
+            List<RecurringJobDto> jobs = connection.GetRecurringJobs();
+            Assert.HasCount(2, jobs);
+            foreach (string operation in new[] { nameof(IHostMetricMaintenance.RollupAsync), nameof(IHostMetricMaintenance.RetainAsync) })
+            {
+                RecurringJobDto job = jobs.Single(item => item.Job.Method.Name == operation);
+                Assert.AreEqual(Cron.Minutely(), job.Cron);
+                Assert.AreEqual("host", job.Job.Queue);
+            }
+        }, context.CancellationToken);
+
     [TestMethod]
     public void HangfireReadsFiltersFromSharedContracts()
     {

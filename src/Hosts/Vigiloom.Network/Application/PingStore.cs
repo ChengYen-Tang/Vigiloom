@@ -273,7 +273,9 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 FROM OPENJSON({payload}) AS entry
                 CROSS APPLY OPENJSON(entry.[value])
                     WITH (DeviceId uniqueidentifier, Target nvarchar(253), Generation bigint) AS claim
-                INNER JOIN network.PingTargets AS state ON state.DeviceId = claim.DeviceId
+                -- Nested OPENJSON can overestimate this small batch and scan unrelated locked targets.
+                INNER JOIN network.PingTargets AS state WITH (FORCESEEK (PK_PingTargets (DeviceId, Target)))
+                    ON state.DeviceId = claim.DeviceId
                     AND state.Target = claim.Target AND state.Generation = claim.Generation
                 WHERE state.Enabled = 1 AND state.LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
                 """).ToArrayAsync(token);
@@ -298,32 +300,51 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         for (int attempt = 1; ; attempt++)
         {
             try { return await CommitOnceAsync(lease, settings, measurement, measuredAt, location, token); }
-            catch (Exception ex) when (attempt < maxAttempts && IsDeadlock(ex))
+            catch (Exception ex) when (attempt < maxAttempts && IsRetryableConflict(ex))
             {
-                // SQL Server has rolled back the victim transaction. Retry from a fresh context
-                // and revalidate the lease, device, and settings before writing the same result.
+                // The failed transaction has been disposed. Revalidate the lease, device and
+                // settings in a fresh context before writing the same measurement.
                 await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(10, 51) * attempt), token);
             }
         }
     }
 
-    private static bool IsDeadlock(Exception ex)
+    private static bool IsRetryableConflict(Exception ex)
     {
         // EF Core can wrap a transient SqlException in InvalidOperationException or DbUpdateException.
         for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
+        {
             if (cause is SqlException { Number: 1205 }) return true;
+            // Backfill can insert the missing bucket between the live read and SaveChanges.
+            if (cause is SqlException { Number: 2601 } collision &&
+                collision.Message.Contains("IX_PingRollups_DeviceId_WindowStart_Target_Location", StringComparison.Ordinal))
+                return true;
+        }
         return false;
     }
 
     private async Task<bool> CommitOnceAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,
         DateTimeOffset measuredAt, string location, CancellationToken token)
     {
+        byte[] version = new byte[8];
+        if (settings.Version is not { Length: 12 } || !Convert.TryFromBase64String(settings.Version, version, out int length) ||
+            length != version.Length || Convert.ToBase64String(version) != settings.Version) return false;
+
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        PingSetting current = await db.PingSettings.FromSqlRaw("SELECT * FROM [network].[PingSettings] WITH (HOLDLOCK) WHERE [Name] = N'central'").SingleAsync(token);
-        if (Convert.ToBase64String(current.Version) != settings.Version) return false;
-        PingTargetState? state = await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
-        if (state is null) return false;
+        // Keep the settings → target lock order used by settings updates. Separate statements in
+        // one command prevent a join plan from locking the target before reading the policy.
+        List<PingTargetState> targets = await db.PingTargets.FromSql($"""
+            DECLARE @current binary(8);
+            SELECT @current = [Version] FROM network.PingSettings WITH (HOLDLOCK) WHERE [Name] = N'central';
+            IF @current IS NULL THROW 50001, 'Central Ping settings are missing.', 1;
+            SELECT * FROM network.PingTargets WITH (UPDLOCK, HOLDLOCK)
+            WHERE @current = {version} AND DeviceId = {lease.DeviceId} AND Target = {lease.Target}
+              AND Generation = {lease.Generation} AND Enabled = 1
+              AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+            """).ToListAsync(token);
+        if (targets.Count == 0) return false;
+        PingTargetState state = targets.Single();
         Reachability previous = state.State;
         if (IsStale(state.MeasuredAt, measuredAt, settings.IntervalSeconds))
         {
@@ -345,7 +366,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         PingSample sample = new(lease.DeviceId, lease.Target, measurement.Address, location, lease.Generation,
             measuredAt, receivedAt, measurement.Outcome, measurement.LatencyMilliseconds) { AdapterId = state.AdapterId };
         db.PingSamples.Add(sample);
-        await PingRollupWriter.AddAsync(db, sample, token);
+        await PingRollupWriter.AddAsync(db, sample, backfill: false, token);
         if (previous != state.State)
         {
             db.PingStateEvents.Add(new PingStateEvent { DeviceId = lease.DeviceId, Target = lease.Target, Generation = lease.Generation,

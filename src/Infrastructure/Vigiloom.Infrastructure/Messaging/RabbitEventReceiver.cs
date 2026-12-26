@@ -46,7 +46,10 @@ public sealed class RabbitEventReceiver(RabbitConnection connections, EventTopol
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
                     catch (Exception ex)
                     {
-                        logger.LogWarning("Event processing failed: {ExceptionType}", ex.GetType().Name);
+                        logger.LogWarning("Event processing or acknowledgment failed: {ExceptionType}", ex.GetType().Name);
+                        // The broker requeues unacknowledged messages on disconnect. Waiting here
+                        // delays channel shutdown and a closed connection cannot republish them.
+                        if (!connection.IsOpen || !channel.IsOpen) return;
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                         // Republish to the back of this queue so a missing predecessor can be handled.
                         // Ack only after the broker confirms the replacement; retries preserve MessageId.

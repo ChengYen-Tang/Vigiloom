@@ -89,6 +89,10 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
 
     internal async Task<DateTimeOffset?> LastReceivedAsync(Guid serviceId, DiagnosticSignal signal, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        // Reception overviews already have persisted times. Avoid queueing three optional
+        // reads per service while disconnected, without changing the write backlog policy.
+        if (!connection.IsConnected) return null;
         try
         {
             RedisValue[] values = await connection.GetDatabase()
