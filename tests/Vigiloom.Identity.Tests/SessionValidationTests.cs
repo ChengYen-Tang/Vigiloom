@@ -2,6 +2,7 @@ extern alias IdentityHost;
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -28,6 +29,7 @@ public sealed class SessionValidationTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             int accountReads = 0;
+            int commands = 0;
             using WebApplicationFactory<IdentityHost::Program> factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
@@ -35,6 +37,7 @@ public sealed class SessionValidationTests
                 builder.ConfigureServices(services => services.ConfigureDbContext<IdentityAccessDbContext>(options =>
                     options.LogTo((eventId, _) => eventId == RelationalEventId.CommandExecuted, data =>
                     {
+                        Interlocked.Increment(ref commands);
                         if (data is CommandExecutedEventData command && command.Command.CommandText.Contains("[AspNetUsers]", StringComparison.Ordinal))
                             Interlocked.Increment(ref accountReads);
                     }), ServiceLifetime.Singleton));
@@ -52,6 +55,7 @@ public sealed class SessionValidationTests
             ValidateSessionRequest request = new(account.Id, stamp);
             using HttpClient client = factory.CreateClient();
             accountReads = 0;
+            commands = 0;
             using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
@@ -60,7 +64,19 @@ public sealed class SessionValidationTests
                 Assert.AreEqual(account.Id, session!.AccountId);
                 Assert.Contains("ReadOnly", session.Roles);
                 Assert.AreEqual(1, accountReads);
+                Assert.AreEqual(1, commands);
             }
+            Role second = new("Second");
+            Assert.IsTrue((await roles.CreateAsync(second)).Succeeded);
+            Assert.IsTrue((await roles.AddClaimAsync(second, new Claim("region", "west"))).Succeeded);
+            Assert.IsTrue((await roles.AddClaimAsync(second, new Claim("region", "east"))).Succeeded);
+            Assert.IsTrue((await users.AddToRoleAsync(account, "Second")).Succeeded);
+            Assert.IsTrue((await users.AddClaimAsync(account, new Claim("language", "en"))).Succeeded);
+            await VerifyClaimsAsync();
+            Assert.IsTrue((await users.RemoveFromRoleAsync(account, "Second")).Succeeded);
+            await VerifyClaimsAsync();
+            Assert.IsTrue((await users.RemoveFromRoleAsync(account, "ReadOnly")).Succeeded);
+            await VerifyClaimsAsync();
             Assert.IsTrue((await users.SetLockoutEnabledAsync(account, true)).Succeeded);
             Assert.IsTrue((await users.SetLockoutEndDateAsync(account, DateTimeOffset.UtcNow.AddMinutes(5))).Succeeded);
             using (HttpResponseMessage locked = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token))
@@ -77,5 +93,18 @@ public sealed class SessionValidationTests
             Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             using HttpResponseMessage revokedCookie = await client.PostAsJsonAsync("/internal/identity/cookies/validate", request, token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, revokedCookie.StatusCode);
+
+            async Task VerifyClaimsAsync()
+            {
+                ClaimsPrincipal expected = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<Account>>()
+                    .CreateAsync(account);
+                commands = 0;
+                using HttpResponseMessage result = await client.PostAsJsonAsync("/internal/identity/cookies/validate", request, token);
+                Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
+                ValidatedCookieResponse? actual = await result.Content.ReadFromJsonAsync<ValidatedCookieResponse>(token);
+                Assert.AreEqual(2, commands);
+                Assert.AreEquivalent(expected.Claims.Select(claim =>
+                    new IdentityClaim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)), actual!.Claims);
+            }
         }, TestContext.CancellationToken);
 }
