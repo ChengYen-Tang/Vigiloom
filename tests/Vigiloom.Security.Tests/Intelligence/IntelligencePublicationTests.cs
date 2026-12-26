@@ -18,6 +18,7 @@ using Vigiloom.Security.Application.Baseline;
 using Vigiloom.Security.Application.Inventory;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
+using Vigiloom.Security.Tests.Fixtures;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Security.Tests.Intelligence;
@@ -97,7 +98,7 @@ public sealed class IntelligencePublicationTests(TestContext context)
 
     [TestMethod]
     public Task Revocation_IsAuditedAtomicallyAndInvalidatesActiveSelection() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> securityOptions = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
@@ -105,8 +106,6 @@ public sealed class IntelligencePublicationTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory<SecurityAnalysisDbContext> contexts = new(() => new(securityOptions));
             Factory<OperationsDbContext> operations = new(() => new(operationOptions));
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = operations.CreateDbContext()) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             IntelligenceRevision revision = Revision(source.Id, 1, 1);
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); await db.SaveChangesAsync(token); }

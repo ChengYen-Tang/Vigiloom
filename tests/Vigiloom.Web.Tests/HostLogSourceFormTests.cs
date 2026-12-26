@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.AgentVersions;
 using Vigiloom.Web.HostMonitoring;
@@ -25,9 +24,8 @@ public sealed class HostLogSourceFormTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorCanCreateLogSource() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid id = Guid.CreateVersion7();
             HostHandler host = new(id);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

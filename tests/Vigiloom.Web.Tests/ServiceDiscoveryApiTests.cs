@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Api;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -15,9 +14,8 @@ public sealed class ServiceDiscoveryApiTests(TestContext context)
 {
     [TestMethod]
     public Task MutationsRequireAnAdministratorAndAntiforgery() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);

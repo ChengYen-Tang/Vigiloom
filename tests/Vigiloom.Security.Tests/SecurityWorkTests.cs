@@ -23,7 +23,7 @@ using Vigiloom.Security.Domain;
 using Vigiloom.Security.Application.Detection;
 using Vigiloom.Security.Persistence;
 using Vigiloom.Security;
-using Vigiloom.Testing.SqlServer;
+using Vigiloom.Security.Tests.Fixtures;
 
 namespace Vigiloom.Security.Tests;
 
@@ -34,9 +34,8 @@ public sealed class SecurityWorkTests(TestContext context)
 {
     [TestMethod]
     public Task DeviceDeletionPreservesAuditsAndRejectsLateSecurityWork() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString).Options;
             RegisteredAgentIdentity target = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -145,9 +144,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task RealDetectionHandlersConsumeHostWorkWithoutActiveRules() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             ServiceCollection services = new();
             services.AddLogging();
@@ -192,9 +190,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task HostLogDeliveryRunsBothAnalysersOnce() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
             using HttpClient http = new(new HostHandler([])) { BaseAddress = new Uri("http://host/") };
             RecordingHandler sigma = new(HostLogDispatch.MessageType);
@@ -225,9 +222,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task FailedNotificationRollsBackScanChange() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             YaraScans scans = new(new Factory(options), TimeProvider.System, new FailingNotifier());
             RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -244,9 +240,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task ScanChangesAndNotificationAreCommittedTogether() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
             YaraScanNotifier notifier = new(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
@@ -274,9 +269,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task SecurityOwnedYaraWorkIsScopedToAgentAndCanBeCancelled() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             YaraScans? scans = new(new Factory(options), TimeProvider.System);
             RegisteredAgentIdentity? identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -297,9 +291,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task BaselineResultsAndTimelineAreCommittedTogether() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             IntelligenceSource source = new() { Key = BaselineSources.LinuxShadow };
@@ -345,9 +338,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task DetectionTimelineUsesCallerTransaction() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             IConfigurationRoot config = new ConfigurationBuilder().Build();
             DetectionTimelineWriter writer = new(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
@@ -382,9 +374,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task RemovedIntegrityScopeDoesNotLeaveARecurringDelivery() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             Guid agent = Guid.CreateVersion7();
             Guid device = Guid.CreateVersion7();
             DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -409,9 +400,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task OutOfOrderAndConflictingInventoryKeepsCommittedStaging() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             Guid agent = Guid.CreateVersion7();
             Guid device = Guid.CreateVersion7();
@@ -445,9 +435,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task SavesYaraResultBeforeDeletingHostBatchAndDeduplicatesRetry() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             Guid agent = Guid.CreateVersion7();
             Guid device = Guid.CreateVersion7();
@@ -504,9 +493,8 @@ public sealed class SecurityWorkTests(TestContext context)
 
     [TestMethod]
     public Task RecordsYaraStartOnceAndKeepsFinalStatus() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithSchedulingAsync(async (database, token) =>
         {
-            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             Guid agent = Guid.CreateVersion7();
             Guid device = Guid.CreateVersion7();

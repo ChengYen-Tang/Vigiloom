@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -17,9 +16,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class SpeedDetailsPageTests(TestContext context)
 {
     [TestMethod]
-    public Task AdministratorCanCancelQueuedMeasurement() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task AdministratorCanCancelQueuedMeasurement() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid id = Guid.CreateVersion7();
         Queued queued = new(id);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -58,9 +56,8 @@ public sealed class SpeedDetailsPageTests(TestContext context)
 
     [TestMethod]
     public Task DetailsShowCoordinatesOnlyWhenAvailable() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid populated = Guid.CreateVersion7(); Guid missing = Guid.CreateVersion7(); Guid partialRun = Guid.CreateVersion7();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {

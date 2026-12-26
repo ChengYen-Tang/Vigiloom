@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.ServiceDetails;
 using Vigiloom.Web.Services;
@@ -24,9 +23,8 @@ public sealed class DeploymentLinkPageTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorCanCreateAndEndRelationshipThroughApi() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid service = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7(); Guid instance = Guid.CreateVersion7();
             Links links = new(service, device, instance);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

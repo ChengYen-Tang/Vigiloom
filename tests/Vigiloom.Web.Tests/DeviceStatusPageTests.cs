@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Testing.SqlServer;
+using Vigiloom.Infrastructure.Clients.HostMonitoring;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -22,9 +22,8 @@ public sealed class DeviceStatusPageTests(TestContext context)
 {
     [TestMethod]
     public Task DevicePageShowsPingAndAgentStatesIndependently() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid id = Guid.CreateVersion7();
             Statuses statuses = new();
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -42,6 +41,7 @@ public sealed class DeviceStatusPageTests(TestContext context)
                     services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(statuses);
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceResponse(id));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new NotFound());
+                    services.AddHttpClient(nameof(RemoteHostMetrics)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
                 });
             });
             using HttpClient reader = PingTestSite.Client(web);

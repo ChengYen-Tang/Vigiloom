@@ -13,7 +13,6 @@ using Microsoft.Extensions.DependencyInjection;
 using IdentityHost::Vigiloom.Identity.Persistence;
 using IdentityHost::Vigiloom.Identity.Domain;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -27,9 +26,8 @@ public sealed class AccountManagementHttpTests
 
     [TestMethod]
     public Task AdministratorCanCreateAccount_ReaderCanResetAndChangePassword_ButCannotManage() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");

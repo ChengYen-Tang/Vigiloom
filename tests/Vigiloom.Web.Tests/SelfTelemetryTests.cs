@@ -1,11 +1,16 @@
+using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
-using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using OpenTelemetry.Trace;
+using Microsoft.Extensions.Logging;
 using OpenTelemetry.Metrics;
+using OpenTelemetry.Proto.Collector.Metrics.V1;
+using OpenTelemetry.Proto.Collector.Trace.V1;
+using OpenTelemetry.Trace;
 using Vigiloom.Infrastructure.Telemetry;
 
 namespace Vigiloom.Web.Tests;
@@ -17,46 +22,35 @@ public sealed class SelfTelemetryTests(TestContext context)
     [Timeout(30000, CooperativeCancellation = true)]
     public async Task ExportsTracesToInternalOtlpEndpoint()
     {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Vigiloom:SelfTelemetry:Url"] = $"http://127.0.0.1:{port}", ["Vigiloom:SelfTelemetry:Enabled"] = "true"
-        });
-        builder.AddVigiloomSelfTelemetry("Vigiloom.Web");
-        using IHost host = builder.Build();
+        ConcurrentQueue<byte[]> exports = new();
+        await using WebApplication receiver = CreateReceiver("traces", exports);
+        await receiver.StartAsync(context.CancellationToken);
+        string address = receiver.Urls.Single();
+        using IHost host = CreateExporter("Vigiloom.Web", "Vigiloom:SelfTelemetry:Url", address);
         await host.StartAsync(context.CancellationToken);
-        using HttpClient client = new();
-        Task<HttpResponseMessage> work = client.GetAsync($"http://127.0.0.1:{port}/work", context.CancellationToken);
-        Assert.StartsWith("GET /work ", await RespondToTelemetryAsync(listener, context.CancellationToken));
-        using HttpResponseMessage response = await work;
+        using HttpClient client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient();
+        using HttpResponseMessage response = await client.GetAsync(address + "/work", context.CancellationToken);
         response.EnsureSuccessStatusCode();
-        Task<bool> flush = Task.Run(() => host.Services.GetRequiredService<TracerProvider>().ForceFlush(10000), context.CancellationToken);
-        string path = await RespondToTelemetryAsync(listener, context.CancellationToken);
-        Assert.StartsWith("POST /internal/v1/self-otlp/v1/traces ", path);
-        Assert.IsTrue(await flush);
-        await StopHostAsync(host, listener, context.CancellationToken);
+        Assert.IsTrue(host.Services.GetRequiredService<TracerProvider>().ForceFlush(10000));
+        Assert.Contains(payload => ExportTraceServiceRequest.Parser.ParseFrom(payload).ResourceSpans
+            .SelectMany(resource => resource.ScopeSpans).Any(scope => scope.Spans.Count > 0), exports);
+        await host.StopAsync(context.CancellationToken);
     }
 
     [TestMethod]
     [Timeout(30000, CooperativeCancellation = true)]
     public async Task IdleServiceExportsSelfMetricToConfiguredObservationService()
     {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Services:Observability:Url"] = $"http://127.0.0.1:{port}", ["Vigiloom:SelfTelemetry:Enabled"] = "true" });
-        builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
-        using IHost host = builder.Build();
+        ConcurrentQueue<byte[]> exports = new();
+        await using WebApplication receiver = CreateReceiver("metrics", exports);
+        await receiver.StartAsync(context.CancellationToken);
+        using IHost host = CreateExporter("Vigiloom.Network", "Services:Observability:Url", receiver.Urls.Single());
         await host.StartAsync(context.CancellationToken);
-        Task<bool> flush = Task.Run(() => host.Services.GetRequiredService<MeterProvider>().ForceFlush(10000), context.CancellationToken);
-        Assert.StartsWith("POST /internal/v1/self-otlp/v1/metrics ", await RespondToTelemetryAsync(listener, context.CancellationToken));
-        Assert.IsTrue(await flush);
-        await StopHostAsync(host, listener, context.CancellationToken);
+        Assert.IsTrue(host.Services.GetRequiredService<MeterProvider>().ForceFlush(10000));
+        Assert.Contains(payload => ExportMetricsServiceRequest.Parser.ParseFrom(payload).ResourceMetrics
+            .SelectMany(resource => resource.ScopeMetrics).SelectMany(scope => scope.Metrics)
+            .Any(metric => metric.Name == "vigiloom.service.running"), exports);
+        await host.StopAsync(context.CancellationToken);
     }
 
     [TestMethod]
@@ -69,50 +63,34 @@ public sealed class SelfTelemetryTests(TestContext context)
         Assert.IsNull(host.Services.GetService<MeterProvider>());
     }
 
-    private static async Task StopHostAsync(IHost host, TcpListener listener, CancellationToken token)
+    private static IHost CreateExporter(string service, string setting, string address)
     {
-        using CancellationTokenSource stopping = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task responder = Task.Run(async () =>
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            try
-            {
-                while (!stopping.IsCancellationRequested) await RespondAsync(listener, stopping.Token);
-            }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
-            catch (SocketException) when (stopping.IsCancellationRequested) { }
-            catch (ObjectDisposedException) when (stopping.IsCancellationRequested) { }
-        }, CancellationToken.None);
-        try
-        {
-            await host.StopAsync(token);
-            host.Dispose();
-        }
-        finally
-        {
-            await stopping.CancelAsync();
-            listener.Stop();
-            await responder;
-        }
+            [setting] = address,
+            ["Vigiloom:SelfTelemetry:Enabled"] = "true"
+        });
+        builder.AddVigiloomSelfTelemetry(service);
+        return builder.Build();
     }
 
-    private static async Task<string> RespondToTelemetryAsync(TcpListener listener, CancellationToken token)
+    private static WebApplication CreateReceiver(string signal, ConcurrentQueue<byte[]> exports)
     {
-        string request;
-        do
+        // Keep serving concurrent exports through provider disposal, even when a connection closes before sending a request.
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        WebApplication receiver = builder.Build();
+        receiver.MapGet("/work", () => Results.Ok());
+        receiver.MapPost("/internal/v1/self-health", () => Results.Ok());
+        receiver.MapPost("/internal/v1/self-otlp/v1/{kind}", async (string kind, HttpContext http) =>
         {
-            request = await RespondAsync(listener, token);
-        } while (request.StartsWith("POST /internal/v1/self-health ", StringComparison.Ordinal));
-        return request;
-    }
-
-    private static async Task<string> RespondAsync(TcpListener listener, CancellationToken token)
-    {
-        using TcpClient connection = await listener.AcceptTcpClientAsync(token);
-        await using NetworkStream stream = connection.GetStream();
-        using StreamReader reader = new(stream, Encoding.ASCII, leaveOpen: true);
-        string request = await reader.ReadLineAsync(token) ?? throw new InvalidOperationException("Missing HTTP request.");
-        while (!string.IsNullOrEmpty(await reader.ReadLineAsync(token))) { }
-        await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), token);
-        return request;
+            using MemoryStream body = new();
+            await http.Request.Body.CopyToAsync(body, http.RequestAborted);
+            if (kind == signal) exports.Enqueue(body.ToArray());
+            return Results.Ok();
+        });
+        return receiver;
     }
 }

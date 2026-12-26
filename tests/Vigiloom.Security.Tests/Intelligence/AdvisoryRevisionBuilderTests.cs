@@ -76,15 +76,13 @@ public sealed class AdvisoryRevisionBuilderTests(TestContext context)
 
     [TestMethod]
     public Task Activation_DoesNotUndoPreviouslyPublishedWithdrawal() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             AdvisoryImportStore store = new(contexts, TimeProvider.System);
@@ -142,15 +140,13 @@ public sealed class AdvisoryRevisionBuilderTests(TestContext context)
 
     [TestMethod]
     public Task Activation_RechecksProvenanceAndRecordsAudit() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             AdvisoryImportStore store = new(contexts, TimeProvider.System);

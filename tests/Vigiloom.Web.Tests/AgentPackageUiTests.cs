@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -24,9 +23,8 @@ public sealed class AgentPackageUiTests(TestContext context)
 {
     [TestMethod]
     public Task ReleasePageShowsCachedPlatformsAndHandlesUnavailableDownload() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using WebApplicationFactory<Program> web = Site(identity, new DownloadHandler(), out AgentPackageView removed);
             using HttpClient client = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(client, "admin", token);
@@ -170,9 +168,8 @@ public sealed class AgentPackageUiTests(TestContext context)
 
     [TestMethod, TestCategory("Browser"), DoNotParallelize]
     public Task DownloadRetryAndCrossPageAssignment() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using FleetHandler handler = new();
             using WebApplicationFactory<Program> web = Site(identity, handler, out _);
             web.UseKestrel(0);

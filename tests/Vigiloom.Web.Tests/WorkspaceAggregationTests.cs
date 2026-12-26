@@ -14,7 +14,6 @@ using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
@@ -30,9 +29,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     [TestCategory("Browser")]
     [DoNotParallelize]
     public Task ServiceComparison_LiveUpdatesKeepTheReadersChoiceUntilNavigation() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid healthy = Guid.CreateVersion7(), waiting = Guid.CreateVersion7(), stopped = Guid.CreateVersion7();
             Observations observations = new(healthy, waiting, stopped);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -85,9 +83,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     [DataRow(false)]
     [DataRow(true)]
     public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded(bool pingFails) =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid critical = Guid.CreateVersion7(); Guid host = Guid.CreateVersion7();
             Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
             Devices devices = new(critical, host, pingFails);

@@ -164,15 +164,13 @@ public sealed class SigmaRefreshTests(TestContext context)
 
     [TestMethod]
     public Task SourceSelection_CanSwitchRollbackAndRejectRevokedVersion() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(token);
             TestClock clock = new(DateTimeOffset.UtcNow);
             string? commit = First;
             string Rule(string id) => $"title: Example\nid: abc\nauthor: Author\nlogsource: {{product: windows, service: security}}\ndetection:\n  selection: {{EventID: {id}}}\n  condition: selection\n";
@@ -371,15 +369,13 @@ public sealed class SigmaRefreshTests(TestContext context)
 
     [TestMethod]
     public Task CorrelationRuleTesting_SavesBaseRuleAndPolicyEvidence() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext init = contexts.CreateDbContext()) await init.Database.MigrateAsync(token);
-            await using (OperationsDbContext init = new(operations)) await init.Database.MigrateAsync(token);
             TestClock clock = new(DateTimeOffset.UtcNow);
             const string rule = "title: Failed login\nname: failed_login\nauthor: Author\nlogsource: {product: windows, service: security}\ndetection:\n  selection: {EventID: 4625}\n  condition: selection\n";
             const string correlation = "title: Repeated login failure\nauthor: Author\ncorrelation:\n  type: event_count\n  rules: [failed_login]\n  group-by: [TargetUserName]\n  timespan: 5m\n  condition: {gte: 3}\n";

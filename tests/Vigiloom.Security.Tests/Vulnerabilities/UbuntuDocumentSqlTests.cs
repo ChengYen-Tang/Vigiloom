@@ -9,6 +9,7 @@ using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Operations.Application;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
+using Vigiloom.Security.Tests.Fixtures;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Security.Tests.Vulnerabilities;
@@ -20,13 +21,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 {
     [TestMethod]
     public Task Publication_BlocksRollbackAcrossWithdrawalButAllowsLaterReappearance() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             IntelligenceRevision old = NewRevision(source.Id, 1);
             IntelligenceRevision withdrawn = NewRevision(source.Id, 2);
@@ -72,13 +72,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task Candidates_RequireEligibleRevisionAndReportTruncation() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true };
             IntelligenceRevision? revision = NewRevision(source.Id, 3);
             revision.MappingVersion = UbuntuRevisionStage.MappingVersion;
@@ -121,13 +120,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task Refresh_StagesOfficialEndpointAndKeepsFailedUpdateUnpublished() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             using FeedHandler handler = new() { Content = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid) };
             UbuntuRefresh refresh = new(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
             Assert.AreEqual(UbuntuRefreshResult.Disabled, await refresh.RunDueAsync(token));
@@ -198,13 +196,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task RevisionStage_RejectsDamagedArchiveThenRetriesAndReusesRevision() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true, MaximumRecords = 100 };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
@@ -253,13 +250,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task Archive_StagesActualDocumentsWithoutPublishingRevision() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "ubuntu-archive-test" };
             IntelligenceRevision revision = NewRevision(source.Id, 1);
             db.IntelligenceSources.Add(source);
@@ -276,13 +272,12 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
     [TestMethod]
     public Task Writer_RollsBackIncompleteDocumentAndReusesCommittedDocument() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "ubuntu-writer-test" };
             IntelligenceRevision first = NewRevision(source.Id, 1);
             IntelligenceRevision second = NewRevision(source.Id, 2);
