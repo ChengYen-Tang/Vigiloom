@@ -348,6 +348,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             await db.SaveChangesAsync(token);
             db.ChangeTracker.Clear();
             UbuntuPackageEvaluation evaluation = new(new Factory(options), TimeProvider.System);
+            HashSet<string> indexed = await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:24.04:LTS",
+                [.. Enumerable.Range(0, 256).Select(i => $"absent{i}"), "openssl ", null, "  "], token);
+            Assert.AreEqual("openssl", Assert.ContainsSingle(indexed));
+            Assert.IsEmpty(await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:24.04:LTS", ["OpenSSL"], token));
+            Assert.IsEmpty(await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:22.04:LTS", ["openssl"], token));
+
             LinuxPackageAssessment? finding = await evaluation.EvaluateAsync(owner, TimeSpan.FromHours(1), token);
             Assert.AreEqual(LinuxEvaluationStatus.Ready, finding.Status);
             Assert.AreEqual(MatchState.Affected, finding.Findings!.Single(x => x.PackageKey == "openssl:amd64").State);

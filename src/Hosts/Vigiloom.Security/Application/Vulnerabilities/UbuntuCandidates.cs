@@ -12,6 +12,21 @@ internal static class UbuntuCandidates
 {
     private const long MaximumExpandedBytes = 64L * 1024 * 1024;
 
+    // Scopes cover all retained revisions. A hit must still pass LoadAsync's revision and document checks.
+    internal static async Task<HashSet<string>> IndexedSourcesAsync(SecurityAnalysisDbContext db, string ecosystem,
+        IEnumerable<string?> names, CancellationToken token)
+    {
+        HashSet<string> indexed = new(StringComparer.Ordinal);
+        foreach (string[] batch in names.OfType<string>().Where(name => name.Length <= 256 && !string.IsNullOrWhiteSpace(name)).Chunk(256))
+        {
+            string[] matches = await db.UbuntuScopes.Where(scope => scope.Ecosystem == ecosystem && batch.Contains(scope.SourcePackage))
+                .Select(scope => scope.SourcePackage).Distinct().ToArrayAsync(token);
+            // SQL Server equality pads trailing spaces even with BIN2 collation.
+            foreach (string match in matches) indexed.Add(match.TrimEnd(' '));
+        }
+        return indexed;
+    }
+
     internal static async Task<UbuntuCandidatePage> LoadAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId,
         string ecosystem, string package, int maximumDocuments, string? afterAdvisoryId, CancellationToken token)
     {
