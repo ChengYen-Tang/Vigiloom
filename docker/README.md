@@ -4,11 +4,23 @@ Use Linux x64 containers. Run the commands from this directory. The Linux
 images handle Self replica identification internally. Keep the images and
 Compose files on the same Server release.
 
+[English deployment guide](../docs/en/installation/docker.md) · [繁體中文部署手冊](../docs/zh-tw/installation/docker.md)
+
 | Deployment | Files | Start |
 | --- | --- | --- |
 | Bundled SQL Server 2025 Developer for evaluation | [compose.yaml](compose.yaml) and `.env` | `docker compose up -d` |
 | Existing SQL Server | [compose.external-sql.yaml](compose.external-sql.yaml) and `.env` | `docker compose -f compose.external-sql.yaml up -d` |
 | Build from a source checkout | `compose.yaml`, `compose.dev.yaml` and `.env` | `docker compose -f compose.yaml -f compose.dev.yaml up -d --build` |
+
+Choose one row. The external SQL file runs alone. The development file is
+an override and requires a full checkout. The deployment archive includes
+only the two standalone stacks. In the repository, `tests/compose.rabbitmq.yaml`
+starts an isolated broker for integration tests and has no role in deployment.
+
+See [startup and log checks](../docs/en/installation/start.md),
+[removing the setup token](../docs/en/installation/setup.md) and
+[stop, resume and upgrade commands](../docs/en/installation/storage.md)
+for each option.
 
 For a new installation, copy [.env.example](.env.example) to `.env` and
 fill in the SQL password, RabbitMQ password and a random setup token of at
@@ -49,7 +61,7 @@ upgrade. The bundled stack stores SQL data in `sql-data`. Both stacks use
 `rabbitmq-data`, `keys` and `packages` by default.
 
 New installations use RabbitMQ 4.4.2. Before reusing a volume, check the
-running version with `docker compose exec rabbitmq rabbitmq-diagnostics -q server_version`.
+running version using the [command for your stack](../docs/en/installation/storage.md).
 For an existing 4.1.x broker, set `VIGILOOM_RABBITMQ_TAG` in `.env` to its
 current tag (for example, `4.1.8-alpine`) before applying this Compose file.
 Follow the [RabbitMQ upgrade guide](https://www.rabbitmq.com/docs/upgrade)

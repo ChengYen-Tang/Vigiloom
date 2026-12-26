@@ -2,7 +2,13 @@
 
 [Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/storage.md)
 
-Use `docker compose stop` and `docker compose start` to pause and resume services. When recreating containers, keep the same Compose project name, configuration, and volumes.
+Work in the original `docker/` directory with the same `.env`, project name and volumes. Use `stop` for temporary downtime and `start` to resume the same containers. Follow the update steps below to apply changed settings or images.
+
+| Deployment | Stop | Resume |
+| --- | --- | --- |
+| Bundled SQL Server | `docker compose stop` | `docker compose start` |
+| External SQL Server | `docker compose -f compose.external-sql.yaml stop` | `docker compose -f compose.external-sql.yaml start` |
+| Build from source | `docker compose -f compose.yaml -f compose.dev.yaml stop` | `docker compose -f compose.yaml -f compose.dev.yaml start` |
 
 The external SQL stack omits `sql-data`. If keys and packages are stored on the host, set `VIGILOOM_DATA_PATH` to the original absolute path containing `keys/` and `packages/`. When moving directories, set `COMPOSE_PROJECT_NAME` to the original project name.
 
@@ -20,11 +26,54 @@ On Docker Desktop for Windows, keep the named volumes. Mounting a Windows folder
 
 ## Update the deployment
 
-Check the current RabbitMQ version with `docker compose exec rabbitmq rabbitmq-diagnostics -q server_version` before replacing the Compose file. New installations default to 4.4.2. If the volume uses 4.1.x, set `VIGILOOM_RABBITMQ_TAG` in `.env` to the current image tag (for example, `4.1.8-alpine`). Follow the [RabbitMQ upgrade guide](https://www.rabbitmq.com/docs/upgrade) to upgrade through 4.2.x and verify stable feature flags before moving to 4.4.x. Do not downgrade a broker using its existing volume.
+Back up the eight SQL databases, other persistent data, keys and configuration. Verify that you can restore them. Preserve credentials, project name, port bindings, subnet, certificate settings and `VIGILOOM_SETUP_TOKEN=''`.
 
-1. Back up the eight SQL databases, other persistent data, keys and configuration. Check that you can restore them. Preserve the Compose project name, volumes, database passwords and RabbitMQ credentials.
-2. Get the [Compose file](docker.md) for the same Server tag. Reapply your port, network and certificate settings. Keep `VIGILOOM_SETUP_TOKEN=''`. Update `VIGILOOM_IMAGE_TAG` in the existing `.env` without regenerating passwords.
-3. Check `docker compose config --images`, then run `docker compose pull`. Schedule downtime, stop all writers and replicas, then run `docker compose up -d --no-build` with the same project name.
-4. Verify the Migrator result in the [startup checks](start.md). Inspect instances, dependencies and timestamps in [Self](../administrator/self.md). Reconnect [MCP clients](../administrator/mcp.md) to refresh tools and guides.
+Check RabbitMQ before replacing any files.
+
+| Deployment | Check RabbitMQ version |
+| --- | --- |
+| Bundled SQL Server | `docker compose exec rabbitmq rabbitmq-diagnostics -q server_version` |
+| External SQL Server | `docker compose -f compose.external-sql.yaml exec rabbitmq rabbitmq-diagnostics -q server_version` |
+| Build from source | `docker compose -f compose.yaml -f compose.dev.yaml exec rabbitmq rabbitmq-diagnostics -q server_version` |
+
+New installations default to 4.4.2. If the volume uses 4.1.x, set `VIGILOOM_RABBITMQ_TAG` in `.env` to the current image tag (for example, `4.1.8-alpine`). Follow the [RabbitMQ upgrade guide](https://www.rabbitmq.com/docs/upgrade) to upgrade through 4.2.x and verify stable feature flags before moving to 4.4.x. Do not downgrade a broker using its existing volume.
+
+Use one update sequence below. For Docker Hub, obtain the Compose file for the target Server release, update `VIGILOOM_IMAGE_TAG` in the existing `.env` and check the images before pulling. For development, check out the target source revision first. Schedule downtime before `stop` and stop any other services and replicas writing to the same databases.
+
+### Bundled SQL Server
+
+```bash
+docker compose config --images
+docker compose pull
+docker compose stop
+docker compose up -d --no-build
+docker compose ps -a
+docker compose logs --tail 80 migrator
+```
+
+### External SQL Server
+
+```bash
+docker compose -f compose.external-sql.yaml config --images
+docker compose -f compose.external-sql.yaml pull
+docker compose -f compose.external-sql.yaml stop
+docker compose -f compose.external-sql.yaml up -d --no-build
+docker compose -f compose.external-sql.yaml ps -a
+docker compose -f compose.external-sql.yaml logs --tail 80 migrator
+```
+
+### Build from source
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml config --images
+docker compose -f compose.yaml -f compose.dev.yaml stop
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+docker compose -f compose.yaml -f compose.dev.yaml ps -a
+docker compose -f compose.yaml -f compose.dev.yaml logs --tail 80 migrator
+```
+
+### After the update
+
+Verify the Migrator result in the [startup checks](start.md). Inspect instances, dependencies and timestamps in [Self](../administrator/self.md). Reconnect [MCP clients](../administrator/mcp.md) to refresh tools and guides.
 
 For standalone packages, stop writers and run the matching [Migrator](databases.md) once with `fresh-install`. It applies pending migrations across the eight databases. [Start services](services.md) after it succeeds.

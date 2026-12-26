@@ -53,7 +53,7 @@ You can also use the console for routine operations.
 
 Use **Docker Compose** to try the full platform on one host. You'll need a host that can run Linux x64 containers, Bash, curl, and OpenSSL. No .NET SDK is required.
 
-For an existing database server, follow the [external SQL Server guide](docs/en/installation/docker.md#external-sql).
+For an existing SQL Server or a local source build, [compare the three Compose options](docs/en/installation/docker.md). [External SQL Server](docs/en/installation/docker.md#external-sql) uses a standalone file.
 
 1. Follow the [deployment guide](docs/en/installation/docker.md) to download `docker/compose.yaml` for your release. [Generate the initial `.env` file](docs/en/installation/docker.md#credentials).
 2. Check that `VIGILOOM_IMAGE_TAG` matches your Server version. Run the following commands in the directory containing `compose.yaml`.
