@@ -410,6 +410,20 @@ public sealed class TimelineTests(TestContext context)
             EventTimelinePage? outside = await client.GetFromJsonAsync<EventTimelinePage>($"{security}&excludeSelf=true", token);
             Assert.AreEqual(device, Assert.ContainsSingle(inside!.Items).ResourceId);
             Assert.AreEqual(other, Assert.ContainsSingle(outside!.Items).ResourceId);
+            string countPath = $"/internal/v1/events/security-count?from={from}&until={until}";
+            Assert.AreEqual(1, await client.GetFromJsonAsync<int>($"{countPath}&groupId={groupId:D}", token));
+            await using (OperationsDbContext db = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
+            {
+                for (int index = 0; index < 51; index++)
+                    db.Set<TimelineRecord>().Add(new TimelineRecord
+                    {
+                        MessageId = Guid.CreateVersion7(), ResourceId = device, ResourceKind = "device",
+                        Time = now, Source = "sigma", Summary = "Finding", Link = "", Evidence = ""
+                    });
+                await db.SaveChangesAsync(token);
+            }
+            Assert.AreEqual(51, await client.GetFromJsonAsync<int>($"{countPath}&groupId={groupId:D}", token));
+            Assert.AreEqual(1, await client.GetFromJsonAsync<int>(countPath, token));
             Guid actor = Guid.CreateVersion7();
             OperationAudit access = new(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
             using (HttpResponseMessage saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))
