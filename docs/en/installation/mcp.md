@@ -8,12 +8,7 @@ For exports, also forward POST requests to `/api/v1/exports/download` on the sam
 
 ## Docker Compose
 
-The default Compose file starts `vigiloom-mcp` from `kenneth850511/vigiloom-mcp` with the same image tag as the rest of the platform. Only Gateway needs an external port. For a source build, [create the local configuration](docker.md#credentials) in the checkout’s `docker/` directory and start the development stack.
-
-```sh
-cd docker
-docker compose -f compose.yaml -f compose.dev.yaml up -d --build
-```
+The default Compose file starts `vigiloom-mcp` from `kenneth850511/vigiloom-mcp` with the same image tag as the rest of the platform. Only Gateway needs an external port. For a source build, [configure the development override](docker.md#source) and [start the stack](start.md#source).
 
 ## Windows or Linux packages
 

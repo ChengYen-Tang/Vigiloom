@@ -1,4 +1,4 @@
-# Use with compose.yaml to build the platform from source.
+# Append to COMPOSE_FILE after the selected infrastructure modules in a full checkout.
 services:
   migrator:
     image: vigiloom-preview-migrator:local

@@ -6,9 +6,31 @@ Open **Devices & hosts**, find the computer, and select **View**. If a user repo
 
 ## Find the slowdown
 
-Under **Performance**, select a range that covers the incident. Compare CPU, memory, and disk activity. In the example, CPU usage spikes just after 16:50 UTC. Check the logs a few minutes before and after that spike. If the whole range is empty, select **View Agent** and check the heartbeat and **Last reported (UTC)** time for each module.
+In **Performance**, choose the last 30 minutes or 1, 6, 12 or 24 hours. Find the CPU spike and check [host logs](#logs) a few minutes before and after it. If the range has no samples, select **View Agent** and check the heartbeat and **Last reported (UTC)** for each module.
 
-![CPU usage over 30 minutes with a spike shortly after 16:50 UTC, the last heartbeat, and the View Agent link](../images/host-performance.jpg)
+![Host performance showing CPU, memory, volumes and the time range](../images/host-performance.jpg)
+
+Each row in the volume table represents a volume reported by the Agent. Compare the percentage used with the available space to identify the volume that is running low. A dash indicates a missing reading.
+
+<a id="traffic"></a>
+
+## Which adapter saw the traffic spike?
+
+1. Under **Network traffic**, expand the adapter name. Verify your selection against its name, MAC or IP address. This changes the displayed data only. To track changing IP addresses, [edit the Ping targets](ping.md#adapters).
+2. Check the sample time and rate unit, then compare **Receive** and **Send**. **Latest errors/s** shows errors per second at the most recent sample.
+3. **Peak** is the highest sample within the selected range. The chart uses one-minute averages, or five-minute averages for 12 and 24 hours. A brief spike can exceed the plotted line. A gap does not establish zero traffic.
+
+![Receive and send rates, peaks, errors per second and average traffic for one adapter](../images/host-traffic.jpg)
+
+For the connection speed at the platform’s network exit, see [Network speed](speed.md). The adapter chart measures actual traffic on the monitored host.
+
+## Check processes and listening endpoints
+
+Open **Processes & connections** and check the snapshot time. Search **Process snapshot** by name or PID. Look up that PID in **Listening endpoints** to check the address and protocol. Use **OS services** to filter system services by name and state.
+
+A **Partial snapshot** can still list processes with missing details such as start times. Compare timestamps across snapshots because a PID may be reused.
+
+<a id="logs"></a>
 
 ## Filter host logs
 
