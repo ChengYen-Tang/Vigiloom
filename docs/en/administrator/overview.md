@@ -10,7 +10,7 @@ In **Overview**, choose a group and time range at the top right. **All groups (e
 
 ![Overview with the group and time filters above the device, service, Agent, and security event cards](../images/monitoring-overview.jpg)
 
-The first three cards compare reachable devices, healthy services, and online Agents with their respective totals. In this example, **Healthy services** shows **0 / 2** because both services are stopped or disabled. Select the card to see which services are affected. **Security events** counts events during the selected period.
+The first three cards show reachable devices, healthy services, and Agents with a current heartbeat as a fraction of each total. Select a card to open the corresponding list. **Security events** counts events during the selected period. Check the group and time range before comparing counts.
 
 A group can contain devices, hosts, and applications. Choose a starting point based on what you want to check.
 

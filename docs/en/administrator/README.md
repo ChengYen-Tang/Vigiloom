@@ -17,7 +17,8 @@ If the platform has no administrator yet, [complete initial setup](../installati
 
 - [Add a Ping device](ping.md)
 - [Install an Agent on a host](agent.md)
-- [Inspect host performance and logs](hosts.md)
+- [Inspect host performance, processes and logs](hosts.md)
+- [Check traffic and errors by adapter](hosts.md#traffic)
 - [Change collection settings and update one Agent](agent-settings.md)
 - [Manage packages and update Agents in bulk](agent-updates.md)
 - [Check vulnerabilities and fixes](security.md)

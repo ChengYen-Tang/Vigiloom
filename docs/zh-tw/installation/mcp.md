@@ -8,12 +8,7 @@ MCP 與 Web 共用 Gateway。如果前方另有反向代理，請讓 `/mcp` 和 
 
 ## Docker Compose
 
-預設 Compose 會啟動 `vigiloom-mcp`，從 `kenneth850511/vigiloom-mcp` 拉取與其他服務相同標籤的映像。對外只需要開放 Gateway。從原始碼建置時，先在專案的 `docker/` 目錄[建立開發設定](docker.md#credentials)，再啟動開發環境。
-
-```sh
-cd docker
-docker compose -f compose.yaml -f compose.dev.yaml up -d --build
-```
+預設 Compose 會啟動 `vigiloom-mcp`，從 `kenneth850511/vigiloom-mcp` 拉取與其他服務相同標籤的映像。對外只需要開放 Gateway。從原始碼建置時，請依[開發部署說明](docker.md#source)設定 `COMPOSE_FILE`，再[啟動整套平台](start.md#source)。
 
 ## Windows 或 Linux 服務包
 
