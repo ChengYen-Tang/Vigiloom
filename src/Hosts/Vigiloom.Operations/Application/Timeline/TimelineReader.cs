@@ -23,10 +23,17 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         query.ResourceId is null or { Version: 7 } && query.Search?.Length is not > 100 &&
         (string.IsNullOrEmpty(query.Source) || ValidSource(query.Source));
 
-    public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, GroupMembers? group, CancellationToken token)
+    internal async Task<int> CountSecurityAsync(EventTimelineQuery query, GroupMembers? group, CancellationToken token)
+    {
+        if (!query.SecurityOnly) throw new ArgumentException("Expected a security query.", nameof(query));
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        // The overview shows 50+ as soon as there is another page.
+        return await SelectEvents(db, query, group).Take(51).CountAsync(token);
+    }
+
+    private static IQueryable<Domain.TimelineRecord> SelectEvents(OperationsDbContext db, EventTimelineQuery query, GroupMembers? group)
     {
         if (!Valid(query) || query.GroupId is not null && group is null) throw new ArgumentException("Invalid timeline query.");
-        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
         DateTimeOffset from = query.From.ToUniversalTime();
         DateTimeOffset until = query.Until.ToUniversalTime();
         IQueryable<Domain.TimelineRecord> selected = db.TimelineRecords.AsNoTracking().Where(x => x.Time >= from && x.Time < until);
@@ -61,7 +68,13 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
                 : selected.Where(x => x.ResourceKind == "device" && devices.Contains(x.ResourceId) ||
                     x.ResourceKind == "service" && services.Contains(x.ResourceId));
         }
-        TimelineRow[] rows = await selected.OrderByDescending(x => x.Time).ThenBy(x => x.Source).ThenByDescending(x => x.RowId)
+        return selected;
+    }
+
+    public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, GroupMembers? group, CancellationToken token)
+    {
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        TimelineRow[] rows = await SelectEvents(db, query, group).OrderByDescending(x => x.Time).ThenBy(x => x.Source).ThenByDescending(x => x.RowId)
             .Skip((query.Page - 1) * 50).Take(51)
             .Select(x => new TimelineRow(new EventTimelineEntry(x.Source, x.Time, x.ResourceId, x.ResourceKind, x.Summary, x.Evidence, x.Link, x.RuleLink), x.LocalLogRowId))
             .ToArrayAsync(token);

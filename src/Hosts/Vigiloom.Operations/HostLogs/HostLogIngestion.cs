@@ -62,9 +62,11 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
         HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);
         Guid deliveryId = Guid.CreateVersion7();
         await events.WriteAsync(new ServiceEvent(deliveryId, HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), db, token);
-        db.HostLogSecurityReferences.AddRange(newIds.Select(id => new HostLogSecurityReference
-            { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
-        await db.SaveChangesAsync(token);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO [logs].[HostLogSecurityReferences] ([DeliveryId], [AgentId], [MessageId])
+            SELECT {deliveryId}, {submission.AgentId}, requested.Id
+            FROM OPENJSON({JsonSerializer.Serialize(newIds)}) WITH (Id uniqueidentifier '$') AS requested;
+            """, token);
 
         await transaction.CommitAsync(token);
         changes?.Mark(ChangeArea.HostLogs | ChangeArea.Events);

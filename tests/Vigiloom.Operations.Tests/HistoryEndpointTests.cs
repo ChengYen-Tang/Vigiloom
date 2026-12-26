@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Operations;
+using Vigiloom.Infrastructure.Clients.Platform;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
@@ -122,5 +123,32 @@ public sealed class HistoryEndpointTests(TestContext context)
             await using OperationsDbContext result = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(open.Id, (await result.Set<PingAlert>().SingleAsync(token)).Id);
             Assert.AreEqual(0, await result.Set<Notification>().CountAsync(token));
+            await VerifyAlertTrendAsync(client, result, token);
         }, context.CancellationToken);
+
+    private static async Task VerifyAlertTrendAsync(HttpClient client, OperationsDbContext db, CancellationToken token)
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddHours(-1).ToOffset(TimeSpan.FromHours(8));
+        DateTimeOffset end = start.AddMinutes(1);
+        Guid device = Guid.CreateVersion7();
+        Guid service = Guid.CreateVersion7();
+        for (int i = -1; i <= 60; i++)
+        {
+            DateTimeOffset time = start.AddSeconds(i);
+            db.Set<PingAlert>().Add(new PingAlert { DeviceId = device, Target = "test.example", OpenedAt = time, RecoveredAt = time });
+        }
+        db.Set<ServiceHealthAlert>().Add(new ServiceHealthAlert
+        {
+            ServiceId = service, TargetId = Guid.CreateVersion7(), OpenedAt = start.AddSeconds(59), State = 1
+        });
+        await db.SaveChangesAsync(token);
+        RemoteNotificationReader reader = new(client);
+        AlertTrendPoint[] points = await reader.GetTrendAsync(start, end, token);
+        Assert.HasCount(61, points);
+        Assert.AreEqual(new AlertTrendPoint(device, true, start.AddSeconds(59)), points[0]);
+        Assert.AreEqual(new AlertTrendPoint(service, false, start.AddSeconds(59)), points[1]);
+        Assert.AreEqual(new AlertTrendPoint(device, true, start), points[^1]);
+        using HttpResponseMessage invalid = await client.GetAsync("/internal/v1/history/alert-trend?start=2026-01-01&end=2026-03-01", token);
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
 }

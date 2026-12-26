@@ -4,7 +4,7 @@ namespace Vigiloom.Web.Publishing;
 
 /// <summary>Uses anonymous readers with bounded server-circuit status and history requests.</summary>
 internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDeviceHistoryReader devices,
-    PublicServiceHistoryReader services, PublicHistoryAdmission admission, PublicStatusAdmission statusAdmission) : IPublicStatusClient
+    PublicServiceHistoryReader services, PublicHistoryAdmission admission, PublicStatusAdmission statusAdmission) : IPublicStatusClient, IPublicLatencyReader
 {
     public Task<PublicStatusSummary?> SummaryAsync(string? search, Guid? groupId, CancellationToken cancellationToken) =>
         ReadStatusAsync(ct => reader.SummaryAsync(Validate(search, 1), groupId, ct), cancellationToken);
@@ -17,6 +17,8 @@ internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDevice
     public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken cancellationToken) =>
         ReadStatusAsync(ct => reader.ServicesAsync(Validate(search, page), page, groupId, ct), cancellationToken);
     public Task<PublicService?> ServiceAsync(Guid id, CancellationToken cancellationToken) => ReadStatusAsync(ct => reader.ServiceAsync(id, ct), cancellationToken);
+    public Task<PublicLatencyBucket[]?> LatencyAsync(Guid[] ids, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+        admission.ReadAsync(ct => devices.LatencyAsync(ids, from, to, ct), token);
     public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
         PublicDeviceHistoryReader.Valid(from, to) ? admission.ReadAsync(ct => devices.ReadAsync(id, from, to, ct), cancellationToken) : throw new ArgumentException("Invalid public history range.");
     public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>

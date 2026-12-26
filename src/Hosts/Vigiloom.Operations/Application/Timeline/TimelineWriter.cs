@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Events;
@@ -15,17 +16,36 @@ public sealed class TimelineWriter
     /// <summary>Stores summaries for locally committed log records in the same transaction.</summary>
     public async Task AppendLocalAsync(IEnumerable<(EventTimelineEntry Entry, long LogRowId)> entries, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        DbContextOptions<OperationsDbContext> options = Options(connection);
-        await using OperationsDbContext db = new(options);
-        await db.Database.UseTransactionAsync(transaction, token);
-        foreach ((EventTimelineEntry Entry, long LogRowId)[]? batch in entries.Chunk(500))
+        await using DbCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        // RowId breaks ties between equal timestamps. Keep the order within each log batch.
+        command.CommandText = """
+            INSERT [operations].[TimelineRecords]
+                ([MessageId], [LocalLogRowId], [Source], [Time], [ResourceId], [ResourceKind], [Summary], [Evidence], [Link], [RuleLink])
+            SELECT [MessageId], [LocalLogRowId], [Source], [Time], [ResourceId], [ResourceKind], [Summary], [Evidence], [Link], [RuleLink]
+            FROM OPENJSON(@rows) WITH (
+                [Ordinal] int, [MessageId] uniqueidentifier, [LocalLogRowId] bigint, [Source] nvarchar(max), [Time] datetimeoffset(7),
+                [ResourceId] uniqueidentifier, [ResourceKind] nvarchar(max), [Summary] nvarchar(max),
+                [Evidence] nvarchar(max), [Link] nvarchar(max), [RuleLink] nvarchar(max))
+            ORDER BY [Ordinal];
+            """;
+        SqlParameter rows = new("@rows", SqlDbType.NVarChar, -1);
+        command.Parameters.Add(rows);
+        foreach ((EventTimelineEntry Entry, long LogRowId)[] batch in entries.Chunk(500))
         {
-            foreach ((EventTimelineEntry entry, long logRowId) in batch)
-                db.TimelineRecords.Add(new TimelineRecord { MessageId = Guid.CreateVersion7(), LocalLogRowId = logRowId, Source = entry.Source,
-                    Time = entry.Time.ToUniversalTime(), ResourceId = entry.ResourceId, ResourceKind = entry.ResourceKind,
-                    Summary = entry.Summary, Evidence = entry.Evidence, Link = entry.Link, RuleLink = entry.RuleLink });
-            await db.SaveChangesAsync(token);
-            db.ChangeTracker.Clear();
+            token.ThrowIfCancellationRequested();
+            rows.Value = JsonSerializer.Serialize(batch.Select(static (item, ordinal) => new
+            {
+                Ordinal = ordinal, MessageId = Guid.CreateVersion7(), LocalLogRowId = item.LogRowId, item.Entry.Source,
+                Time = item.Entry.Time.ToUniversalTime(), item.Entry.ResourceId, item.Entry.ResourceKind,
+                item.Entry.Summary, item.Entry.Evidence, item.Entry.Link, item.Entry.RuleLink
+            }));
+            try { await command.ExecuteNonQueryAsync(token); }
+            catch (SqlException exception)
+            {
+                token.ThrowIfCancellationRequested();
+                throw new DbUpdateException("Failed to append local log timeline records.", exception);
+            }
         }
     }
 

@@ -31,6 +31,33 @@ namespace Vigiloom.Operations.Tests;
 public sealed class TimelineTests(TestContext context)
 {
     [TestMethod]
+    public Task LocalLogBatchesPreserveOrderAndRollBackWithCaller() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using OperationsDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            Guid service = Guid.CreateVersion7();
+            DateTimeOffset at = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8));
+            string evidence = new string('文', 4096) + "\n\\\"";
+            EventTimelineEntry log = new("service-log", at, service, "service", "應用日誌", "", "/services");
+            (EventTimelineEntry Entry, long LogRowId)[] entries = Enumerable.Range(1, 501)
+                .Select(i => (i == 501 ? log with { Evidence = evidence, RuleLink = "/rules" } : log, (long)i)).ToArray();
+
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+            await new TimelineWriter().AppendLocalAsync(entries, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            TimelineRecord[] saved = await db.Set<TimelineRecord>().AsNoTracking().OrderBy(row => row.RowId).ToArrayAsync(token);
+            Assert.AreSequenceEqual(entries.Select(item => item.LogRowId), saved.Select(row => row.LocalLogRowId!.Value));
+            Assert.IsTrue(saved.All(row => row.MessageId.Version == 7 && row.ResourceId == service && row.Time.EqualsExact(at.ToUniversalTime())));
+            Assert.IsNull(saved[0].RuleLink);
+            Assert.AreEqual("/rules", saved[^1].RuleLink);
+            Assert.AreEqual(evidence, saved[^1].Evidence);
+            await transaction.RollbackAsync(token);
+            Assert.IsFalse(await db.Set<TimelineRecord>().AnyAsync(token));
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task RetriedTimelineBatchDoesNotDuplicateEvents() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -383,6 +410,20 @@ public sealed class TimelineTests(TestContext context)
             EventTimelinePage? outside = await client.GetFromJsonAsync<EventTimelinePage>($"{security}&excludeSelf=true", token);
             Assert.AreEqual(device, Assert.ContainsSingle(inside!.Items).ResourceId);
             Assert.AreEqual(other, Assert.ContainsSingle(outside!.Items).ResourceId);
+            string countPath = $"/internal/v1/events/security-count?from={from}&until={until}";
+            Assert.AreEqual(1, await client.GetFromJsonAsync<int>($"{countPath}&groupId={groupId:D}", token));
+            await using (OperationsDbContext db = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
+            {
+                for (int index = 0; index < 51; index++)
+                    db.Set<TimelineRecord>().Add(new TimelineRecord
+                    {
+                        MessageId = Guid.CreateVersion7(), ResourceId = device, ResourceKind = "device",
+                        Time = now, Source = "sigma", Summary = "Finding", Link = "", Evidence = ""
+                    });
+                await db.SaveChangesAsync(token);
+            }
+            Assert.AreEqual(51, await client.GetFromJsonAsync<int>($"{countPath}&groupId={groupId:D}", token));
+            Assert.AreEqual(1, await client.GetFromJsonAsync<int>(countPath, token));
             Guid actor = Guid.CreateVersion7();
             OperationAudit access = new(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
             using (HttpResponseMessage saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))

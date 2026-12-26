@@ -11,6 +11,7 @@ public sealed record NotificationQuery(int Page, string? Source = null, DateOnly
 public sealed record AlertEpisode(Guid Id, string Source, Guid ResourceId, string? Target, Guid? CheckId,
     DateTimeOffset OpenedAt, DateTimeOffset? RecoveredAt, int? State);
 public sealed record AlertEpisodePage(IReadOnlyList<AlertEpisode> Items, int Page, bool HasMore);
+public readonly record struct AlertTrendPoint(Guid ResourceId, bool IsDevice, DateTimeOffset OpenedAt);
 
 public interface INotificationReader
 {

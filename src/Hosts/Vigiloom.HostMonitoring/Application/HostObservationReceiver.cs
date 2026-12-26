@@ -201,7 +201,6 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         {
             if (await existingRuntime.Select(x => x.MessageId).Concat(existingMetrics.Select(x => x.MessageId)).AnyAsync(token))
                 return BatchReceiptStatus.Conflict;
-            duplicates = (await existingLogs.ToArrayAsync(token)).ToHashSet();
         }
 
         DateTimeOffset now = clock.GetUtcNow();
@@ -219,8 +218,16 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             await HostMetricInserter.WriteAsync(db, agentId, batchId, now, metricItems, duplicates, token);
         else if (logBatch is not null)
         {
-            foreach (AgentLogRecord? item in logBatch.Items)
-                if (!duplicates.Contains(item.MessageId)) db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = item.MessageId, ReceivedAt = now });
+            // The receipt lock serializes this Agent. Retried messages keep their original retention timestamp.
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO [agent].[HostLogMessageIds] ([AgentId], [MessageId], [ReceivedAt])
+                SELECT {agentId}, requested.Id, {now}
+                FROM OPENJSON({JsonSerializer.Serialize(ids)}) WITH (Id uniqueidentifier '$') AS requested
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM [agent].[HostLogMessageIds] AS previous
+                    WHERE previous.AgentId = {agentId} AND previous.MessageId = requested.Id
+                );
+                """, token);
         }
         HostSecurityBatch? securityBatch = null;
         if (securityKind is not null)

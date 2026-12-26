@@ -211,9 +211,8 @@
     {
         try
         {
-            EventTimelinePage page = await Services.GetRequiredService<EventTimelineReader>()
-                .GetAsync(new(from, until, Group) { SecurityOnly = true, ExcludeSelf = Group is null }, token);
-            return page.HasMore || page.LimitReached ? $"{page.Items.Count}+" : page.Items.Count.ToString();
+            int count = await Services.GetRequiredService<EventTimelineReader>().GetSecurityCountAsync(from, until, Group, token);
+            return count > 50 ? "50+" : count.ToString();
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {

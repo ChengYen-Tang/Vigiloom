@@ -13,6 +13,27 @@ public sealed class RemoteTimelineReader(HttpClient client)
         using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/audit/event-access", entry, token);
         response.EnsureSuccessStatusCode();
     }
+    public async Task<int> GetSecurityCountAsync(DateTimeOffset from, DateTimeOffset until, Guid? groupId, CancellationToken token)
+    {
+        string path = QueryHelpers.AddQueryString("internal/v1/events/security-count", new Dictionary<string, string?>
+        {
+            ["from"] = from.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["until"] = until.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            ["groupId"] = groupId?.ToString("D")
+        });
+        try
+        {
+            return await client.GetFromJsonAsync<int>(path, token);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // Older Operations instances expose the timeline but not its compact count.
+            EventTimelinePage page = await GetAsync(new(from, until, groupId)
+                { SecurityOnly = true, ExcludeSelf = groupId is null }, token);
+            return page.HasMore || page.LimitReached ? 51 : page.Items.Count;
+        }
+    }
+
     public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, CancellationToken token)
     {
         string path = QueryHelpers.AddQueryString("internal/v1/events", new Dictionary<string, string?>

@@ -22,6 +22,10 @@ internal static class HistoryEndpoints
             NotificationQuery query = new(page ?? 1, source, start, end);
             return Valid(query) ? Results.Ok(await reader.GetEpisodesAsync(query, token)) : Results.BadRequest();
         });
+        history.MapGet("/alert-trend", async (DateTimeOffset start, DateTimeOffset end, NotificationReader reader, CancellationToken token) =>
+            start >= end || end - start > TimeSpan.FromDays(31)
+                ? Results.BadRequest()
+                : Results.Ok(await reader.GetTrendAsync(start, end, token)));
         history.MapGet("/retention", async (AuditRetentionSettings settings, CancellationToken token) =>
             Results.Ok(await settings.GetAsync(token)));
         history.MapPost("/retention/preview", async (RetentionPreviewChange input, AuditRetentionSettings settings, CancellationToken token) =>
