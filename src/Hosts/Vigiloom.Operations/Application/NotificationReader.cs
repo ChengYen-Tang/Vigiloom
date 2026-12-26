@@ -6,6 +6,20 @@ namespace Vigiloom.Operations.Application;
 
 public sealed class NotificationReader(IDbContextFactory<OperationsDbContext> contexts) : INotificationReader
 {
+    public async Task<AlertTrendPoint[]> GetTrendAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken token)
+    {
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        // Keep the episode reader's ordering and maximum (1,000 pages of 50).
+        return await db.PingAlerts.Where(x => x.OpenedAt >= start && x.OpenedAt < end)
+            .Select(x => new { ResourceId = x.DeviceId, IsDevice = true, x.OpenedAt, x.RowId })
+            .Concat(db.ServiceHealthAlerts.Where(x => x.OpenedAt >= start && x.OpenedAt < end)
+                .Select(x => new { ResourceId = x.ServiceId, IsDevice = false, x.OpenedAt, x.RowId }))
+            .OrderByDescending(x => x.OpenedAt).ThenByDescending(x => x.RowId).ThenByDescending(x => x.IsDevice)
+            .Take(50_000)
+            .Select(x => new AlertTrendPoint(x.ResourceId, x.IsDevice, x.OpenedAt))
+            .ToArrayAsync(token);
+    }
+
     public async Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token)
     {
         if (query.Page is < 1 or > 1000 || query.Source is { Length: > 64 } || query.Start > query.End)
