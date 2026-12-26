@@ -9,6 +9,8 @@ internal static class GuideCatalog
     [
         Guide("monitoring", "Choose scope, review health, alerts and public visibility"),
         Guide("investigation", "Correlate incidents and distinguish outages from missing data"),
+        Guide("diagnostics", "Diagnose Vigiloom itself, including Self, deployment and MCP failures"),
+        Guide("issues", "Prepare a redacted Vigiloom bug report and submit it to GitHub with user approval"),
         Guide("network", "Investigate Ping, packet loss and speed tests"),
         Guide("host", "Analyze host metrics, inventory and Windows or Linux logs"),
         Guide("agent", "Check Agent settings, delivery, installation, upgrades and rollback"),
