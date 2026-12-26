@@ -874,6 +874,71 @@ public sealed class HealthRunnerTests(TestContext context)
             }
         }, context.CancellationToken);
 
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
+    public Task WorkerKeepsProbingWhileOneRequestIsBlocked() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            const int fastCount = HealthRunner.Concurrency;
+            using TcpListener slow = new(IPAddress.Loopback, 0);
+            using TcpListener fast = new(IPAddress.Loopback, 0);
+            slow.Start();
+            fast.Start();
+            DbContextOptions<ServiceObservabilityDbContext> options = Options(database.ConnectionString);
+            await using (ServiceObservabilityDbContext db = new(options))
+            {
+                DateTimeOffset now = DateTimeOffset.UtcNow.AddSeconds(-2);
+                db.HealthNetworkPolicies.Add(new HealthNetworkPolicy(["127.0.0.0/8"], now));
+                for (int i = 0; i <= fastCount; i++)
+                {
+                    int port = ((IPEndPoint)(i == 0 ? slow : fast).LocalEndpoint).Port;
+                    MonitoredService service = new(new ServiceCandidate(false, $"orders-{i}", "prod", $"Orders {i}", now), now);
+                    HealthTarget target = new(service.Id, null, $"http://127.0.0.1:{port}/health", 120, 60, 3, 2, now);
+                    target.SetEnabled(true, now);
+                    db.Services.Add(service);
+                    db.HealthTargets.Add(target);
+                    db.HealthSchedules.Add(new HealthSchedule(target.Id, true, now.AddMilliseconds(i)));
+                    db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 0, 0, now));
+                }
+                await db.SaveChangesAsync(token);
+            }
+
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            stop.CancelAfter(TimeSpan.FromSeconds(30));
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource[] received = Enumerable.Range(0, fastCount)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+            using HealthRunner runner = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), TimeProvider.System);
+            using HealthWorker worker = new(runner, Microsoft.Extensions.Logging.Abstractions.NullLogger<HealthWorker>.Instance);
+            TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task blocked = ServeAsync(slow, received[0], hold, stop.Token);
+            Task[] peers = received.Skip(1).Select(signal => ServeAsync(fast, signal, release, stop.Token)).ToArray();
+            try
+            {
+                await worker.StartAsync(stop.Token);
+                await Task.WhenAll(received.Select(signal => signal.Task)).WaitAsync(stop.Token);
+                await using ServiceObservabilityDbContext db = new(options);
+                Assert.AreEqual(HealthRunner.Concurrency, await db.HealthSchedules.CountAsync(x => x.LeaseOwner != null, stop.Token));
+
+                // Keep the first target blocked while all remaining requests, including the next claim, finish.
+                release.SetResult();
+                await Task.WhenAll(peers);
+                await ServeAsync(fast, null, null, stop.Token);
+                while (await db.HealthObservations.CountAsync(stop.Token) < fastCount)
+                    await Task.Delay(25, stop.Token);
+                Assert.AreEqual(fastCount, await db.HealthObservations.Where(x => x.Kind == HealthObservationKind.Healthy)
+                    .Select(x => x.TargetId).Distinct().CountAsync(stop.Token));
+                Assert.IsFalse(blocked.IsCompleted);
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                await worker.StopAsync(CancellationToken.None);
+                try { await Task.WhenAll(peers.Append(blocked)); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            }
+        }, context.CancellationToken);
+
     private static async Task CleanupScanAsync(CancellationTokenSource cancellation, TcpListener listener,
         Task? scan, HealthRunner? runner, Task? server, Exception? failure)
     {
