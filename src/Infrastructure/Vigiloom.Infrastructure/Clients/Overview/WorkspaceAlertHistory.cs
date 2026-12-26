@@ -1,30 +1,23 @@
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Notifications;
+using Vigiloom.Infrastructure.Clients.Platform;
 
 namespace Vigiloom.Infrastructure.Clients.Overview;
 
-public sealed class WorkspaceAlertHistory(INotificationReader alerts, RemoteResourceNames resources)
+public sealed class WorkspaceAlertHistory(RemoteNotificationReader alerts, RemoteResourceNames resources)
 {
     public async Task<WorkspaceAlert[]> ReadAsync(Guid? group, DateTimeOffset start, DateTimeOffset end, CancellationToken token)
     {
-        List<AlertEpisode> episodes = [];
-        DateOnly earliest = DateOnly.FromDateTime(start.UtcDateTime);
-        DateOnly latest = DateOnly.FromDateTime(end.AddTicks(-1).UtcDateTime);
-        for (int page = 1; ; page++)
-        {
-            AlertEpisodePage result = await alerts.GetEpisodesAsync(new(page, Start: earliest, End: latest), token);
-            episodes.AddRange(result.Items.Where(item =>
-                item.Source is "ping" or "service-health" && item.OpenedAt >= start && item.OpenedAt < end));
-            if (!result.HasMore || result.Items.Count == 0) break;
-        }
-
-        HashSet<Guid> deviceIds = episodes.Where(item => item.Source == "ping").Select(item => item.ResourceId).ToHashSet();
-        HashSet<Guid> serviceIds = episodes.Where(item => item.Source == "service-health").Select(item => item.ResourceId).ToHashSet();
+        AlertTrendPoint[] episodes = await alerts.GetTrendAsync(start, end, token);
+        HashSet<Guid> deviceIds = [];
+        HashSet<Guid> serviceIds = [];
+        foreach (AlertTrendPoint episode in episodes)
+            (episode.IsDevice ? deviceIds : serviceIds).Add(episode.ResourceId);
         ResourceNames scope = await resources.ReadMonitoringAsync(group, deviceIds, serviceIds, token);
         List<WorkspaceAlert> selected = [];
-        foreach (AlertEpisode episode in episodes.DistinctBy(item => (item.Source, item.Id)))
+        foreach (AlertTrendPoint episode in episodes)
         {
-            bool isDevice = episode.Source == "ping";
+            bool isDevice = episode.IsDevice;
             Dictionary<Guid, string> names = isDevice ? scope.Devices : scope.Services;
             if (names.TryGetValue(episode.ResourceId, out string? name))
                 selected.Add(new WorkspaceAlert(episode.ResourceId, name, isDevice, episode.OpenedAt));

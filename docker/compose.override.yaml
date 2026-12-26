@@ -1,0 +1,23 @@
+# With no explicit file selection, start all three local dependencies.
+# COMPOSE_FILE in .env replaces this default selection.
+services:
+  vigiloom-identity:
+    environment:
+      Vigiloom__SetupToken: &preview-token ${VIGILOOM_SETUP_TOKEN-VigiloomPreviewSetupToken-ChangeMe-2026}
+  vigiloom-web:
+    environment:
+      Vigiloom__SetupToken: *preview-token
+  sqlserver:
+    extends: { file: infrastructure/sqlserver.yaml, service: sqlserver }
+  sql-init:
+    extends: { file: infrastructure/sqlserver.yaml, service: sql-init }
+  migrator:
+    extends: { file: infrastructure/sqlserver.yaml, service: migrator }
+  rabbitmq:
+    extends: { file: infrastructure/rabbitmq.yaml, service: rabbitmq }
+  garnet:
+    extends: { file: infrastructure/garnet.yaml, service: garnet }
+
+volumes:
+  sql-data:
+  rabbitmq-data:

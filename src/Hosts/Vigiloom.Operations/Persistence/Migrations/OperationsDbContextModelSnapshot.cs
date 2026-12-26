@@ -17,14 +17,14 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222171204_FenceDeletedApplications";
+    public override string LastMigrationId => "20261226032604_IndexSecurityTimeline";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
             .HasDefaultSchema("operations")
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -668,6 +668,14 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
 
                 SqlServerIndexBuilderExtensions.UseDataCompression(index0, DataCompressionType.Page);
                 SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "ResourceKind", "ResourceId" });
+
+                IndexBuilder index1 = b.HasIndex("ResourceId", "Time", "Source", "RowId")
+                    .IsDescending(false, true, false, true)
+                    .HasDatabaseName("IX_TimelineRecords_Security")
+                    .HasFilter("[Source] IN (N'integrity', N'sigma', N'vulnerability', N'baseline', N'ioc', N'yara')");
+
+                SqlServerIndexBuilderExtensions.UseDataCompression(index1, DataCompressionType.Page);
+                SqlServerIndexBuilderExtensions.IncludeProperties(index1, new[] { "ResourceKind" });
 
                 b.ToTable("TimelineRecords", "operations");
             });

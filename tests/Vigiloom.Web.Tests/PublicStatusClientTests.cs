@@ -41,7 +41,7 @@ public sealed class PublicStatusClientTests(TestContext context)
     }
 
     [TestMethod]
-    public async Task GroupLatencyWaitsForHistoryCapacityAcrossThreeDevices()
+    public async Task GroupLatencyFallsBackToBoundedHistoryReadsOnOlderNetworkReplicas()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         PublicDevice[] devices = Enumerable.Range(1, 3).Select(index =>
@@ -63,6 +63,32 @@ public sealed class PublicStatusClientTests(TestContext context)
         Assert.AreEqual(2d, history.Points.Single(point => point.AverageLatencyMilliseconds.HasValue).AverageLatencyMilliseconds);
     }
 
+    [TestMethod]
+    public async Task GroupLatencyCombinesDeviceTotalsAcrossUnevenBatches()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        PublicDevice[] devices = Enumerable.Range(0, 52).Select(i =>
+            new PublicDevice(Guid.CreateVersion7(), $"Device {i}", "Operational", null, now, i != 51)).ToArray();
+        int requests = 0;
+        using HttpClient network = new(new Handler(request =>
+        {
+            Assert.AreEqual(HttpMethod.Post, request.Method);
+            return Json(new[] { ++requests == 1 ? new PublicLatencyBucket(now.AddMinutes(-10), 50, 50)
+                : new PublicLatencyBucket(now.AddMinutes(-10), 52, 1) });
+        })) { BaseAddress = new Uri("http://network/") };
+        RemoteNetworkPublicClient networkClient = new(network);
+        PublicObservationClient observation = new(network);
+        RemotePublicReader remote = new(network, networkClient, observation);
+        using PublicHistoryAdmission admission = new();
+        using PublicStatusAdmission statusAdmission = new();
+        IPublicStatusClient client = new ServerPublicStatusClient(new PublicReader(remote), new PublicDeviceHistoryReader(networkClient),
+            new PublicServiceHistoryReader(remote, observation), admission, statusAdmission);
+        PublicDeviceHistory history = await GroupLatency.ReadAsync(client, devices, 1, TimeProvider.System, context.CancellationToken);
+        Assert.AreEqual(2, requests);
+        Assert.AreEqual(PublicHistoryAdmission.Capacity, admission.Gate.CurrentCount);
+        Assert.AreEqual(2d, history.Points.Single(point => point.AverageLatencyMilliseconds.HasValue).AverageLatencyMilliseconds);
+    }
+
     private sealed class DelayedHistory(DateTimeOffset instant) : HttpMessageHandler
     {
         private int requests;
@@ -70,6 +96,7 @@ public sealed class PublicStatusClientTests(TestContext context)
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (request.Method == HttpMethod.Post) return new(HttpStatusCode.NotFound);
             int latency = Interlocked.Increment(ref requests);
             await Release.Task.WaitAsync(token);
             return Json(new PublicDeviceHistory([new(instant, latency)]));

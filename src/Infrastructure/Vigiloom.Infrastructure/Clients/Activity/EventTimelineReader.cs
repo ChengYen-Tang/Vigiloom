@@ -6,6 +6,9 @@ public sealed class EventTimelineReader(RemoteTimelineReader remote)
 {
     private static readonly string[] Sources = ["host-log", "service-log", "service-trace", "service-health", "inventory", "integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
 
+    public Task<int> GetSecurityCountAsync(DateTimeOffset from, DateTimeOffset until, Guid? groupId, CancellationToken token) =>
+        remote.GetSecurityCountAsync(from, until, groupId, token);
+
     public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, CancellationToken token)
     {
         DateTimeOffset start = query.From.ToUniversalTime(); DateTimeOffset end = query.Until.ToUniversalTime();

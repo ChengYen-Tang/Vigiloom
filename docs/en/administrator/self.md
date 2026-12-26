@@ -9,6 +9,10 @@ When users report a slowdown, identify the affected Vigiloom service and replica
 3. Expand **Dependencies** where available. A result of `2/3` means two of three checks passed. Note any **Unhealthy** or **Timeout** result, its duration in milliseconds and the UTC check time. This is the latest snapshot.
 4. Select **Related evidence** in that row to compare [logs and traces](evidence.md) for the instance and time. If several services are affected, check shared dependencies and job status under **Platform settings → Platform health and jobs**.
 
+![Expanded dependency checks with individual results and durations for a Self instance](../images/self-dependencies.jpg)
+
+If **Dependencies** shows **Heartbeat expired**, expand it and check the UTC timestamp beside **Last known results**. Healthy checks at that time do not confirm current connectivity. Check the count again after the next heartbeat.
+
 ## Interpret the results
 
 | Observation | First check |

@@ -185,7 +185,8 @@ public sealed class GatewayToolTests(TestContext context)
     {
         Assert.IsNotNull(client.ServerInstructions);
         IList<McpClientResource> resources = await client.ListResourcesAsync(cancellationToken: token);
-        Assert.IsNotEmpty(resources);
+        Assert.Contains(resource => resource.Uri == "vigiloom://guides/diagnostics", resources);
+        Assert.Contains(resource => resource.Uri == "vigiloom://guides/issues", resources);
         List<string> guides = [];
         foreach (McpClientResource resource in resources)
         {
@@ -197,6 +198,17 @@ public sealed class GatewayToolTests(TestContext context)
             Assert.AreEqual(resource.Uri, content.Uri);
             Assert.AreEqual(resource.MimeType, content.MimeType);
             Assert.StartsWith("# ", content.Text);
+            if (resource.Name == "diagnostics")
+            {
+                Assert.Contains("`get_workspace`", content.Text);
+                Assert.Contains("vigiloom://guides/issues", content.Text);
+            }
+            if (resource.Name == "issues")
+            {
+                Assert.Contains("https://github.com/ChengYen-Tang/Vigiloom/issues", content.Text);
+                Assert.Contains("vigiloom://guides/diagnostics", content.Text);
+                Assert.Contains("explicit approval", content.Text);
+            }
             guides.Add(content.Text);
         }
         await Assert.ThrowsExactlyAsync<McpProtocolException>(() =>

@@ -1,0 +1,46 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    user: "0:0"
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
+    volumes:
+      - sql-data:/var/opt/mssql
+
+  sql-init:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    user: "0:0"
+    restart: on-failure
+    depends_on:
+      - sqlserver
+    environment:
+      SQLCMDPASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -o pipefail
+        until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
+        for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
+          printf '%s\n' "
+            IF DB_ID(N'$$db') IS NULL
+            BEGIN
+              CREATE DATABASE [$$db];
+              ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
+              ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
+              IF N'$$db' = N'VigiloomHost'
+                ALTER DATABASE [$$db] SET ALLOW_SNAPSHOT_ISOLATION ON;
+              IF N'$$db' IN (N'VigiloomHost', N'VigiloomNetwork')
+                ALTER DATABASE [$$db] SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
+            END
+            GO"
+        done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
+
+  migrator:
+    depends_on:
+      sql-init: { condition: service_completed_successfully }
+
+volumes:
+  sql-data:

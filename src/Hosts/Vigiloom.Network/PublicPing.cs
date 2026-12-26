@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Publishing;
@@ -92,6 +93,38 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
         DateTimeOffset end = to < now ? to : now;
         PublicDeviceHistoryPoint[] points = await ReadBucketsAsync(db, id, policy.Target, start, end, token);
         return policy == await PolicyAsync(id, token) ? new(points, now) : null;
+    }
+
+    private sealed record LatencySample(Guid DeviceId, DateTimeOffset WindowStart, double Latency);
+
+    public async Task<PublicLatencyBucket[]> LatencyAsync(Guid[] ids, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
+    {
+        Dictionary<Guid, PublishedDevicePolicy> policies = await PoliciesAsync(ids, token);
+        PublishedDevicePolicy[] visible = ids.Select(id => policies.GetValueOrDefault(id))
+            .OfType<PublishedDevicePolicy>().Where(policy => policy.PublicSince.HasValue).ToArray();
+        if (visible.Length == 0) return [];
+
+        string targets = JsonSerializer.Serialize(visible.Select(policy => new { policy.Id, policy.Target, policy.PublicSince }));
+        LatencySample[] samples;
+        await using (NetworkDbContext db = await contexts.CreateDbContextAsync(token))
+        {
+            // Only complete five-minute buckets, including the first one wholly inside the publication window.
+            samples = await db.Database.SqlQuery<LatencySample>($"""
+                SELECT r.DeviceId, r.WindowStart, r.LatencySum / NULLIF(r.Successes, 0) AS Latency
+                FROM OPENJSON({targets}) WITH (Id uniqueidentifier, Target nvarchar(253), PublicSince datetimeoffset(7)) AS p
+                JOIN network.PingRollups AS r ON r.DeviceId = p.Id AND r.Target = p.Target
+                WHERE r.Location = N'central' AND r.WindowStart >= {from} AND r.WindowStart < {to}
+                  AND r.WindowStart >= p.PublicSince AND r.WindowStart <= DATEADD(minute, -5, SYSUTCDATETIME())
+                  AND r.Successes > 0 AND r.LatencyOverflow = 0
+                """).ToArrayAsync(token);
+        }
+
+        // Recheck before aggregating so a withdrawn device cannot contribute to either sum or count.
+        Dictionary<Guid, PublishedDevicePolicy> current = await PoliciesAsync(ids, token);
+        return samples.Where(row => policies[row.DeviceId] == current.GetValueOrDefault(row.DeviceId))
+            .GroupBy(row => row.WindowStart)
+            .Select(group => new PublicLatencyBucket(group.Key, group.Sum(row => row.Latency), group.Count()))
+            .ToArray();
     }
 
     public Task<PublicDeviceHistory?> PreviewAsync(Guid id, CancellationToken token) =>

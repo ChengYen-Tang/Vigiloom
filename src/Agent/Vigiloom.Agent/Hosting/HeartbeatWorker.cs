@@ -21,7 +21,7 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
         DateTimeOffset verifyAgain = DateTimeOffset.MinValue;
         using MetricResourceMonitor resources = new();
         AgentSelfMetrics selfMetrics = new(resources, clock);
-        using PeriodicTimer timer = new(TimeSpan.FromSeconds(AgentSettings.Default.HeartbeatSeconds), clock);
+        using HeartbeatSchedule timer = new(clock, Random.Shared.Next(3001));
         while (!stoppingToken.IsCancellationRequested)
         {
             string status;
@@ -68,8 +68,7 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                         inventory?.Bind(owner);
                         integrity?.Bind(owner);
                         baseline?.Bind(owner);
-                        TimeSpan initialPeriod = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
-                        if (timer.Period != initialPeriod) timer.Period = initialPeriod;
+                        timer.SetInterval(settings.Current.HeartbeatSeconds);
                         AgentLogStatusObservation? logReport = logStatus?.ForOwner(owner);
                         if (owner is null || logs.ForOwner(owner)?.Revision != logReport?.Report.Revision) logReport = null;
                         AgentRuntimeReport? runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
@@ -105,8 +104,7 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                 else logger.LogWarning("Agent heartbeat unavailable: {Status}.", status);
                 previous = status;
             }
-            TimeSpan period = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
-            if (timer.Period != period) timer.Period = period;
+            timer.SetInterval(settings.Current.HeartbeatSeconds);
             try { if (!await timer.WaitForNextTickAsync(stoppingToken)) break; }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
