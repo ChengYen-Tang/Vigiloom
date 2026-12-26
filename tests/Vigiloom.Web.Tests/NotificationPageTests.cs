@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Notifications;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -18,9 +17,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class NotificationPageTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanPageNotificationsWithoutRenderingHtml() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanPageNotificationsWithoutRenderingHtml() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Notifications data = new();
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {

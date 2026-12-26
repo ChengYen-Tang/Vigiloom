@@ -1,14 +1,19 @@
 name: vigiloom
 
+# Do not send the local sa defaults to a configured external SQL Server.
+x-external-sql:
+  user: ${VIGILOOM_SQL_SERVER:+${VIGILOOM_SQL_USER:?Set VIGILOOM_SQL_USER}}
+  password: ${VIGILOOM_SQL_SERVER:+${VIGILOOM_SQL_PASSWORD:?Set VIGILOOM_SQL_PASSWORD}}
+
 x-sql-connections:
-  platform: &sql-platform 'Server=sqlserver;Database=Vigiloom;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  identity: &sql-identity 'Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  resources: &sql-resources 'Server=sqlserver;Database=VigiloomResources;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  network: &sql-network 'Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  host: &sql-host 'Server=sqlserver;Database=VigiloomHost;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  observability: &sql-observability 'Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  operations: &sql-operations 'Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
-  security: &sql-security 'Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True'
+  platform: &sql-platform '${VIGILOOM_RUNTIME_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=Vigiloom;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  identity: &sql-identity '${VIGILOOM_IDENTITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomIdentity;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  resources: &sql-resources '${VIGILOOM_RESOURCES_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomResources;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  network: &sql-network '${VIGILOOM_NETWORK_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomNetwork;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  host: &sql-host '${VIGILOOM_HOST_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomHost;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  observability: &sql-observability '${VIGILOOM_OBSERVABILITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomObservability;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  operations: &sql-operations '${VIGILOOM_OPERATIONS_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomOperations;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
+  security: &sql-security '${VIGILOOM_SECURITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomSecurity;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}'
 
 x-platform-env: &platform-env
   VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -25,8 +30,10 @@ x-platform-env: &platform-env
   Services__Operations__Url: http://vigiloom-operations:8080
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
-  ConnectionStrings__Garnet: garnet:6379
+  ConnectionStrings__Garnet: ${VIGILOOM_GARNET_CONNECTION:-garnet:6379}
   RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
+  RabbitMQ__Port: "${VIGILOOM_RABBITMQ_PORT:-5672}"
+  RabbitMQ__VirtualHost: ${VIGILOOM_RABBITMQ_VHOST:-/}
   RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
   RabbitMQ__Password: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
   ConnectionStrings__Scheduling: *sql-platform
@@ -36,95 +43,33 @@ x-platform-env: &platform-env
 x-platform: &platform
   pull_policy: always
   restart: unless-stopped
-  user: "0:0"
+  user: "${VIGILOOM_CONTAINER_USER:-0:0}"
   volumes:
-    - keys:/data/keys
+    - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}keys:/data/keys
   depends_on:
     migrator: { condition: service_completed_successfully }
 
 services:
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2025-latest
-    user: "0:0"
-    restart: unless-stopped
-    environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_PID: Developer
-      MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
-    volumes:
-      - sql-data:/var/opt/mssql
-
-  sql-init:
-    image: mcr.microsoft.com/mssql/server:2025-latest
-    user: "0:0"
-    restart: on-failure
-    depends_on:
-      - sqlserver
-    environment:
-      SQLCMDPASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        set -o pipefail
-        until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
-        for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
-          printf '%s\n' "
-            IF DB_ID(N'$$db') IS NULL
-            BEGIN
-              CREATE DATABASE [$$db];
-              ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
-              ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
-              IF N'$$db' = N'VigiloomHost'
-                ALTER DATABASE [$$db] SET ALLOW_SNAPSHOT_ISOLATION ON;
-              IF N'$$db' IN (N'VigiloomHost', N'VigiloomNetwork')
-                ALTER DATABASE [$$db] SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
-            END
-            GO"
-        done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
-
-  garnet:
-    image: ghcr.io/microsoft/garnet:2.2.14
-    restart: unless-stopped
-    command: ["--memory", "128m", "--page", "4m", "--index", "8m"]
-    tmpfs:
-      - /data
-
-  rabbitmq:
-    image: rabbitmq:${VIGILOOM_RABBITMQ_TAG:-4.4.2-alpine}
-    hostname: rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
-      RABBITMQ_DEFAULT_PASS: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
-    volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-
   migrator:
     image: kenneth850511/vigiloom-migrator:${VIGILOOM_IMAGE_TAG:-latest}
     pull_policy: always
-    depends_on:
-      sql-init: { condition: service_completed_successfully }
     command: ["fresh-install"]
     environment:
-      VIGILOOM_IDENTITY_SQL_CONNECTION: *sql-identity
-      VIGILOOM_RESOURCES_SQL_CONNECTION: *sql-resources
-      VIGILOOM_NETWORK_SQL_CONNECTION: *sql-network
-      VIGILOOM_HOST_SQL_CONNECTION: *sql-host
-      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: *sql-observability
-      VIGILOOM_OPERATIONS_SQL_CONNECTION: *sql-operations
-      VIGILOOM_SECURITY_SQL_CONNECTION: *sql-security
-      VIGILOOM_SCHEDULING_SQL_CONNECTION: *sql-platform
+      VIGILOOM_IDENTITY_SQL_CONNECTION: '${VIGILOOM_IDENTITY_MIGRATION_SQL_CONNECTION:-${VIGILOOM_IDENTITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomIdentity;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_RESOURCES_SQL_CONNECTION: '${VIGILOOM_RESOURCES_MIGRATION_SQL_CONNECTION:-${VIGILOOM_RESOURCES_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomResources;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_NETWORK_SQL_CONNECTION: '${VIGILOOM_NETWORK_MIGRATION_SQL_CONNECTION:-${VIGILOOM_NETWORK_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomNetwork;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_HOST_SQL_CONNECTION: '${VIGILOOM_HOST_MIGRATION_SQL_CONNECTION:-${VIGILOOM_HOST_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomHost;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: '${VIGILOOM_OBSERVABILITY_MIGRATION_SQL_CONNECTION:-${VIGILOOM_OBSERVABILITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomObservability;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_OPERATIONS_SQL_CONNECTION: '${VIGILOOM_OPERATIONS_MIGRATION_SQL_CONNECTION:-${VIGILOOM_OPERATIONS_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomOperations;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_SECURITY_SQL_CONNECTION: '${VIGILOOM_SECURITY_MIGRATION_SQL_CONNECTION:-${VIGILOOM_SECURITY_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=VigiloomSecurity;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
+      VIGILOOM_SCHEDULING_SQL_CONNECTION: '${VIGILOOM_MIGRATION_SQL_CONNECTION:-${VIGILOOM_RUNTIME_SQL_CONNECTION:-Server=${VIGILOOM_SQL_SERVER:-sqlserver};Database=Vigiloom;User ID="${VIGILOOM_SQL_USER:-sa}";Password="${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}";TrustServerCertificate=True}}'
 
   gateway:
     <<: *platform
     image: kenneth850511/vigiloom-gateway:${VIGILOOM_IMAGE_TAG:-latest}
     environment:
       <<: *platform-env
+      ASPNETCORE_URLS: ${VIGILOOM_GATEWAY_URLS:-http://+:8080}
       Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-true}
       Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
@@ -139,8 +84,8 @@ services:
       Services__vigiloom-host-monitoring__http__0: vigiloom-host-monitoring:8080
       Services__vigiloom-observability__http__0: vigiloom-observability:8080
     ports:
-      - "${VIGILOOM_HTTP_PORT:-5044}:8080"
-      - "${VIGILOOM_HTTPS_PORT:-7043}:7043"
+      - "${VIGILOOM_HTTP_BIND:-${VIGILOOM_HTTP_PORT:-5044}}:8080"
+      - "${VIGILOOM_HTTPS_BIND:-${VIGILOOM_HTTPS_PORT:-7043}}:7043"
     networks:
       default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
 
@@ -168,11 +113,11 @@ services:
     environment:
       <<: *platform-env
       ConnectionStrings__Vigiloom: *sql-platform
-      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN-VigiloomPreviewSetupToken-ChangeMe-2026}
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-}
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
-      - keys:/data/keys
-      - packages:/data/packages
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}keys:/data/keys
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}packages:/data/packages
 
   vigiloom-identity:
     <<: *platform
@@ -180,7 +125,7 @@ services:
     environment:
       <<: *platform-env
       ConnectionStrings__VigiloomIdentity: *sql-identity
-      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN-VigiloomPreviewSetupToken-ChangeMe-2026}
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-}
 
   vigiloom-resources:
     <<: *platform
@@ -190,8 +135,8 @@ services:
       ConnectionStrings__Resources: *sql-resources
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
-      - keys:/data/keys
-      - packages:/data/packages
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}keys:/data/keys
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}packages:/data/packages
 
   vigiloom-network:
     <<: *platform
@@ -230,8 +175,6 @@ services:
       Hangfire__Enabled: "true"
 
 volumes:
-  sql-data:
-  rabbitmq-data:
   keys:
   packages:
 

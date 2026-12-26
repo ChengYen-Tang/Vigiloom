@@ -7,6 +7,9 @@ internal sealed class PublicDeviceHistoryReader(RemoteNetworkPublicClient networ
     public static bool Valid(DateTimeOffset from, DateTimeOffset to) => from.Offset == TimeSpan.Zero && to.Offset == TimeSpan.Zero &&
         from < to && to - from <= TimeSpan.FromDays(7);
 
+    public Task<PublicLatencyBucket[]?> LatencyAsync(Guid[] ids, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+        network.LatencyAsync(ids, from, to, token);
+
     public Task<PublicDeviceHistory?> ReadAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
         if (id.Version != 7) return Task.FromResult<PublicDeviceHistory?>(null);

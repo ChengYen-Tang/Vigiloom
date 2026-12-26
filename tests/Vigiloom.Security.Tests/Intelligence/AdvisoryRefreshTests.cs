@@ -11,7 +11,6 @@ using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 using Vigiloom.Security.Tests.Fixtures;
-using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Security.Tests.Intelligence;
 
@@ -64,15 +63,13 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     [DataRow(false)]
     [DataRow(true)]
     public Task RevokedProvenance_RebuildsFullWindowWithoutReusingRevokedEntries(bool revokeAncestor) =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationOptions)) await db.Database.MigrateAsync(token);
             TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
             ClientFactory clients = new(request => new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -127,15 +124,13 @@ public sealed class AdvisoryRefreshTests(TestContext context)
 
     [TestMethod]
     public Task RunDue_ConflictingBaseContentCanBeRecovered() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationOptions)) await db.Database.MigrateAsync(token);
             TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
             bool changed = false;
             ClientFactory clients = new(request =>

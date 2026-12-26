@@ -69,6 +69,51 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
         await ReusableSecurityDatabase.ExecuteAsync(AssertCleanAsync, context.CancellationToken);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FailedCase_ClearsBothSchemasAndPreservesMigrationHistory(bool audit)
+    {
+        Task ExecuteAsync(Func<SqlTestDatabase, CancellationToken, Task> action) => audit
+            ? ReusableSecurityDatabase.ExecuteWithOperationsAsync(action, context.CancellationToken)
+            : ReusableSecurityDatabase.ExecuteWithSchedulingAsync(action, context.CancellationToken);
+
+        string? firstDatabase = null;
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ExecuteAsync(async (database, token) =>
+        {
+            firstDatabase = database.DatabaseName;
+            await WriteAsync(database.ConnectionString, token);
+            await using SqlConnection connection = new(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = audit ? """
+                INSERT INTO [operations].[AuditEvents] ([ActorId], [ResourceId], [OccurredAt], [Kind], [Details])
+                VALUES (@id, @id, SYSUTCDATETIME(), 1, N'{}')
+                """ : """
+                INSERT INTO [scheduling].[WorkReceipts] ([MessageId], [PayloadHash], [CompletedAt])
+                VALUES (@id, CONVERT(binary(32), 0x01), SYSUTCDATETIME())
+                """;
+            command.Parameters.Add("@id", System.Data.SqlDbType.UniqueIdentifier).Value = Guid.CreateVersion7();
+            Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
+            throw new InvalidOperationException("Expected failure");
+        }));
+
+        await ExecuteAsync(async (database, token) =>
+        {
+            Assert.AreEqual(firstDatabase, database.DatabaseName);
+            await AssertCleanAsync(database, token);
+            await using SqlConnection connection = new(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = audit ? "SELECT COUNT(*) FROM [operations].[AuditEvents]" : "SELECT COUNT(*) FROM [scheduling].[WorkReceipts]";
+            Assert.AreEqual(0, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
+            command.CommandText = audit
+                ? "SELECT COUNT(*) FROM [operations].[__EFMigrationsHistory]"
+                : "SELECT COUNT(*) FROM [scheduling].[__EFMigrationsHistory]";
+            Assert.IsGreaterThan(0, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
+        });
+    }
+
     private static async Task WriteAsync(string connectionString, CancellationToken token)
     {
         await using SecurityAnalysisDbContext db = Open(connectionString);

@@ -1,4 +1,5 @@
 using Vigiloom.Infrastructure.Clients.Management;
+using Vigiloom.Infrastructure.Clients.Resources;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -8,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -20,9 +20,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class HealthTargetPageTests(TestContext context)
 {
     [TestMethod]
-    public Task AdministratorCanConfigureNetworkAndHealthTargetThroughApi() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task AdministratorCanConfigureNetworkAndHealthTargetThroughApi() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid serviceId = Guid.CreateVersion7();
         Observation state = new(serviceId);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -65,9 +64,8 @@ public sealed class HealthTargetPageTests(TestContext context)
     }, context.CancellationToken);
 
     [TestMethod]
-    public Task OnlyAdministratorsCanConfirmApplicationDeletion() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task OnlyAdministratorsCanConfirmApplicationDeletion() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid serviceId = Guid.CreateVersion7();
         Applications applications = new(serviceId);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -75,7 +73,12 @@ public sealed class HealthTargetPageTests(TestContext context)
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.ConfigureTestServices(services => services.AddSingleton<IApplicationManagement>(applications));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IApplicationManagement>(applications);
+                services.AddHttpClient(nameof(RemoteServiceMembership)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+                services.AddHttpClient(nameof(RemoteGroupManagement)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+            });
         });
         using HttpClient reader = PingTestSite.Client(web);
         using HttpClient admin = PingTestSite.Client(web);

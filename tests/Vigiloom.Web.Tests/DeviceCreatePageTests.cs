@@ -13,7 +13,6 @@ using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -26,9 +25,8 @@ public sealed class DeviceCreatePageTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorMustConfirmArchiveAndRestoreStaysDisabled() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Devices devices = new();
             using WebApplicationFactory<Program> site = Site(identity.Address, devices);
             using HttpClient administrator = PingTestSite.Client(site);
@@ -64,9 +62,8 @@ public sealed class DeviceCreatePageTests(TestContext context)
 
     [TestMethod]
     public Task AdministratorCanCreateWithGroupAndInvalidInputIsPreserved() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Devices devices = new();
             using WebApplicationFactory<Program> site = Site(identity.Address, devices);
             using HttpClient reader = PingTestSite.Client(site);
@@ -96,9 +93,8 @@ public sealed class DeviceCreatePageTests(TestContext context)
 
     [TestMethod]
     public Task AgentEditorSubmitsSelectedInterfacesAndKeepsManualAddress() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Devices devices = new() { HasAgent = true };
             using WebApplicationFactory<Program> site = Site(identity.Address, devices);
             using HttpClient admin = PingTestSite.Client(site);

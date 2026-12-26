@@ -40,12 +40,11 @@ public sealed class LinuxInventorySqlTests(TestContext context)
     }
     [TestMethod]
     public Task Fedora_CentralCatalogWorksWithoutDnfAndTracksUpdates() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             MutableClock clock = new(now);
@@ -128,12 +127,11 @@ public sealed class LinuxInventorySqlTests(TestContext context)
 
     [TestMethod]
     public Task Rpm_HidesMissingAndStaleEvidenceAndPagesPendingVendorUpdates() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             MutableClock clock = new(now);
@@ -194,16 +192,14 @@ public sealed class LinuxInventorySqlTests(TestContext context)
 
     [TestMethod]
     public Task Debian_TracksPackageFixAndReappearance() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             await using SecurityAnalysisDbContext db = new(options);
-            await db.Database.MigrateAsync(token);
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             await PublishAsync(db, owner, now, token, InventorySource.HostSystem, InventoryChunkCodec.SchemaVersion,
@@ -214,13 +210,17 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             IntelligenceRevision revision = new()
             { SourceId = source.Id, UpstreamVersion = "test", RetrievedAt = now,
                 Digest = SHA256.HashData([7]), Artifact = [7], SchemaVersion = DebianRevisionStage.SchemaVersion,
-                MappingVersion = DebianRevisionStage.MappingVersion, LicenseEvidence = DebianRefresh.LicenseEvidence, RecordCount = 1, Normalized = true };
+                MappingVersion = DebianRevisionStage.MappingVersion, LicenseEvidence = DebianRefresh.LicenseEvidence, RecordCount = 252, Normalized = true };
             source.LastObservedRevisionId = revision.Id;
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.Add(revision);
             db.IntelligenceActivations.Add(new IntelligenceActivation { SourceId = source.Id, RevisionId = revision.Id, ActivatedAt = now });
             db.DebianAdvisories.Add(new DebianAdvisory { RevisionId = revision.Id, Release = "bookworm", SourcePackage = "openssl",
                 AdvisoryId = "CVE-2025-1234", State = (int)DebianAdvisoryState.FixedVersion, FixedVersion = "2.0-1" });
+            // One source crosses the old page boundary and sorts into the second group of source packages.
+            for (int i = 0; i < 251; i++)
+                db.DebianAdvisories.Add(new DebianAdvisory { RevisionId = revision.Id, Release = "bookworm", SourcePackage = "lib99",
+                    AdvisoryId = $"CVE-2025-{2000 + i}", State = (int)DebianAdvisoryState.FixedVersion, FixedVersion = "2.0-1" });
             await db.SaveChangesAsync(token);
             db.ChangeTracker.Clear();
             DebianPackageEvaluation evaluator = new(new Factory(options), TimeProvider.System);
@@ -284,6 +284,19 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.HasCount(5, history.Items);
             Assert.AreSequenceEqual(new[] { (int)MatchState.Affected, (int)MatchState.Unknown, (int)MatchState.Affected, (int)MatchState.Fixed, (int)MatchState.Affected }, history.Items.Select(x => x.State).ToArray(), SequenceOrder.InAnyOrder);
 
+            InventoryEntry[] extra = Enumerable.Range(1, 99).Select(i => new InventoryEntry(
+                $"lib{i}:amd64", $"lib{i}", "1.0-1", "amd64", SourcePackageName: i == 98 ? "openssl" : $"lib{i}", SourcePackageVersion: i == 98 ? "2.0-1" : "1.0-1")).ToArray();
+            await PublishAsync(db, owner, now, token, InventorySource.LinuxDpkg, InventoryChunkCodec.DpkgSourceSchemaVersion,
+                new InventoryEntry("openssl:amd64", "openssl", "1.0-1", "amd64", SourcePackageName: "openssl", SourcePackageVersion: "1.0-1"), 4, extra);
+            LinuxPackageAssessment mixed = await evaluator.EvaluateAsync(owner, TimeSpan.FromHours(1), token);
+            Assert.AreEqual(LinuxEvaluationStatus.Ready, mixed.Status);
+            IReadOnlyList<LinuxPackageFinding> results = mixed.Findings!;
+            Assert.HasCount(350, results);
+            Assert.AreEqual(97, results.Count(x => x.Reason == LinuxFindingReason.NoAdvisoryEvidence));
+            Assert.AreEqual(MatchState.Affected, results.Single(x => x.PackageKey == "openssl:amd64").State);
+            Assert.AreEqual(MatchState.Fixed, results.Single(x => x.PackageKey == "lib98:amd64").State);
+            Assert.HasCount(251, results.Where(x => x.PackageKey == "lib99:amd64").Select(x => x.AdvisoryId).Distinct().ToArray());
+
             Task PublishPackage(string version, long generation) => PublishAsync(db, owner, now, token, InventorySource.LinuxDpkg, InventoryChunkCodec.DpkgSourceSchemaVersion,
                 new InventoryEntry("openssl:amd64", "openssl", version, "amd64", SourcePackageName: "openssl", SourcePackageVersion: version), generation);
         }, context.CancellationToken);
@@ -331,6 +344,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             await db.SaveChangesAsync(token);
             db.ChangeTracker.Clear();
             UbuntuPackageEvaluation evaluation = new(new Factory(options), TimeProvider.System);
+            HashSet<string> indexed = await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:24.04:LTS",
+                [.. Enumerable.Range(0, 256).Select(i => $"absent{i}"), "openssl ", null, "  "], token);
+            Assert.AreEqual("openssl", Assert.ContainsSingle(indexed));
+            Assert.IsEmpty(await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:24.04:LTS", ["OpenSSL"], token));
+            Assert.IsEmpty(await UbuntuCandidates.IndexedSourcesAsync(db, "Ubuntu:22.04:LTS", ["openssl"], token));
+
             LinuxPackageAssessment? finding = await evaluation.EvaluateAsync(owner, TimeSpan.FromHours(1), token);
             Assert.AreEqual(LinuxEvaluationStatus.Ready, finding.Status);
             Assert.AreEqual(MatchState.Affected, finding.Findings!.Single(x => x.PackageKey == "openssl:amd64").State);

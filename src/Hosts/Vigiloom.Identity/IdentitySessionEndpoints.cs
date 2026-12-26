@@ -18,21 +18,21 @@ internal static class IdentitySessionEndpoints
             UserManager<Account> users) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            Account? account = await CurrentAccount.ReadValidAsync(db, users, request.AccountId, request.SecurityStamp,
+            CurrentAccount.Session? session = await CurrentAccount.ReadSessionAsync(db, users, request.AccountId, request.SecurityStamp,
                 request.AllowLockedOut, context.RequestAborted);
-            if (account is null) return Results.Unauthorized();
-            IList<string> roles = await users.GetRolesAsync(account);
-            return Results.Ok(new ValidatedSessionResponse(account.Id, account.UserName ?? "", roles.ToArray()));
+            if (session is null) return Results.Unauthorized();
+            return Results.Ok(new ValidatedSessionResponse(session.Account.Id, session.Account.UserName ?? "",
+                Array.ConvertAll(session.Roles, role => role.Name)));
         });
         app.MapPost("/internal/identity/cookies/validate", async (
             ValidateSessionRequest request, HttpContext context, IdentityAccessDbContext db,
-            UserManager<Account> users, IUserClaimsPrincipalFactory<Account> factory) =>
+            UserManager<Account> users, IOptions<IdentityOptions> options, IUserClaimsPrincipalFactory<Account> factory) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            Account? account = await CurrentAccount.ReadValidAsync(db, users, request.AccountId, request.SecurityStamp,
+            CurrentAccount.Session? session = await CurrentAccount.ReadSessionAsync(db, users, request.AccountId, request.SecurityStamp,
                 allowLockedOut: true, context.RequestAborted);
-            if (account is null) return Results.Unauthorized();
-            ClaimsPrincipal principal = await factory.CreateAsync(account);
+            if (session is null) return Results.Unauthorized();
+            ClaimsPrincipal principal = await session.CreatePrincipalAsync(users, options, factory);
             return Results.Ok(new ValidatedCookieResponse(principal.Claims.Select(claim =>
                 new IdentityClaim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToArray()));
         });

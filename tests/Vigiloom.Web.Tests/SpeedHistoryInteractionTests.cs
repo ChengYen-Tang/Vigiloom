@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -17,9 +16,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class SpeedHistoryInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanPageHistoryAndSeeBothDirectionsInOneChart() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanPageHistoryAndSeeBothDirectionsInOneChart() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         History history = new();
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {

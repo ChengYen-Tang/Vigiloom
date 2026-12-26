@@ -23,6 +23,38 @@ public sealed class OperationsNotificationReader(RemoteNotificationReader remote
 
 public sealed class RemoteNotificationReader(HttpClient client)
 {
+    public async Task<AlertTrendPoint[]> GetTrendAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken token)
+    {
+        string path = QueryHelpers.AddQueryString("internal/v1/history/alert-trend", new Dictionary<string, string?>
+        {
+            ["start"] = start.ToString("O", CultureInfo.InvariantCulture),
+            ["end"] = end.ToString("O", CultureInfo.InvariantCulture)
+        });
+        try
+        {
+            return await client.GetFromJsonAsync<AlertTrendPoint[]>(path, token)
+                ?? throw new InvalidOperationException("Operations service returned an empty alert trend.");
+        }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // During a rolling deployment an older Operations instance only exposes episode pages.
+            DateOnly earliest = DateOnly.FromDateTime(start.UtcDateTime);
+            DateOnly latest = DateOnly.FromDateTime(end.AddTicks(-1).UtcDateTime);
+            HashSet<(string, Guid)> seen = [];
+            List<AlertTrendPoint> points = [];
+            for (int page = 1; page <= 1000; page++)
+            {
+                AlertEpisodePage result = await ReadAsync<AlertEpisodePage>("alerts", new(page, Start: earliest, End: latest), token);
+                foreach (AlertEpisode item in result.Items)
+                    if (item.Source is "ping" or "service-health" && item.OpenedAt >= start && item.OpenedAt < end &&
+                        seen.Add((item.Source, item.Id)))
+                        points.Add(new(item.ResourceId, item.Source == "ping", item.OpenedAt));
+                if (!result.HasMore || result.Items.Count == 0) break;
+            }
+            return points.ToArray();
+        }
+    }
+
     public async Task<T> ReadAsync<T>(string category, NotificationQuery query, CancellationToken token) where T : notnull
     {
         string path = QueryHelpers.AddQueryString($"internal/v1/history/{category}", new Dictionary<string, string?>

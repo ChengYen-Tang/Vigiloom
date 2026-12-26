@@ -12,5 +12,5 @@ RUN dotnet publish src/Hosts/Vigiloom.Web/Vigiloom.Web.csproj --no-restore -a "$
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /out .
-COPY docker/compose-instance.sh /app/compose-instance.sh
+COPY docker/scripts/compose-instance.sh /app/compose-instance.sh
 ENTRYPOINT ["/bin/bash", "/app/compose-instance.sh", "dotnet", "Vigiloom.Web.dll"]

@@ -426,6 +426,30 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.AreSequenceEqual(new[] { id, disabled }, page.Select(device => device.Id).ToArray());
             Assert.AreEqual(4, batchReads);
         }
+        // Both withdrawn and modified policies have samples but must be excluded on the second read.
+        await using (NetworkDbContext samples = new(networkOptions))
+        {
+            foreach (Guid sample in new[] { changed, withdrawn, disabled })
+            {
+                PingRollup point = new(sample, "example.org", "central", allowedBucket);
+                point.Add(new PingSample(sample, "example.org", null, "central", 1, allowedBucket, allowedBucket, PingOutcome.Success, 9));
+                point.Add(new PingSample(sample, "example.org", null, "central", 1, allowedBucket, allowedBucket, PingOutcome.Success, 5));
+                samples.PingRollups.Add(point);
+            }
+            await samples.SaveChangesAsync(token);
+        }
+        string latencyStart = Uri.EscapeDataString(allowedBucket.AddMinutes(-5).ToString("O"));
+        string latencyUrl = $"/internal/v1/public-ping/latency?from={latencyStart}&to={to}";
+        using (HttpResponseMessage response = await client.PostAsJsonAsync(latencyUrl, requested, token))
+        {
+            response.EnsureSuccessStatusCode();
+            PublicLatencyBucket[]? points = await response.Content.ReadFromJsonAsync<PublicLatencyBucket[]>(cancellationToken: token);
+            Assert.IsNotNull(points);
+            Assert.AreEqual(new PublicLatencyBucket(allowedBucket, 10, 2), Assert.ContainsSingle(points));
+            Assert.AreEqual(6, batchReads);
+        }
+        using (HttpResponseMessage response = await client.PostAsJsonAsync(latencyUrl, new[] { id, id }, token))
+            Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         legacyPolicies = true;
         policyReads = 0;
         using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))

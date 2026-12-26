@@ -28,7 +28,9 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
 
         List<LinuxPackageFinding> findings = new();
         long comparisonWork = 0;
-        foreach (IGrouping<string?, InventoryEntry>? group in inventory.Packages!.GroupBy(x => x.SourcePackageName, StringComparer.Ordinal))
+        ILookup<string?, InventoryEntry> groups = inventory.Packages!.ToLookup(x => x.SourcePackageName, StringComparer.Ordinal);
+        HashSet<string> indexed = await UbuntuCandidates.IndexedSourcesAsync(db, inventory.Ecosystem!, groups.Select(g => g.Key), token);
+        foreach (IGrouping<string?, InventoryEntry> group in groups)
         {
             List<InventoryEntry> valid = new();
             foreach (InventoryEntry? package in group)
@@ -43,9 +45,9 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
             if (valid.Count == 0) continue;
             IGrouping<string, InventoryEntry>[] versions = valid.GroupBy(x => x.SourcePackageVersion!, StringComparer.Ordinal).ToArray();
             string? cursor = null;
-            bool finished = false;
+            bool finished = !indexed.Contains(group.Key!.TrimEnd(' '));
             bool foundCandidates = false;
-            for (int pageNumber = 0; pageNumber < MaximumPagesPerSource; pageNumber++)
+            for (int pageNumber = 0; !finished && pageNumber < MaximumPagesPerSource; pageNumber++)
             {
                 UbuntuCandidatePage page = await UbuntuCandidates.LoadAsync(db, source.Id, active.RevisionId, inventory.Ecosystem!, group.Key!, PageSize, cursor, token);
                 foreach (UbuntuOsvRecord? record in page.Records)

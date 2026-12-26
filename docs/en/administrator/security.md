@@ -3,14 +3,16 @@
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/security.md)
 
 1. On the host's **Inventory** tab, check **Latest successful inventory**. Confirm that it includes the operating system, installed software, and updates.
-2. Open **Integrity & security → Vulnerabilities and fixes**. For a listed vulnerability, choose **Details** to compare the package, installed version, and fixed version. If you see **Pending security updates**, check the data source and timestamp.
-3. Once you update the host, wait for the next successful inventory and review the fix status and history.
+2. Open **Integrity & security → Vulnerabilities and fixes**. Search by advisory ID or package name and select **Details** to check the evidence. If you see **Pending security updates**, check the data source and timestamp.
+3. After patching the host, wait for the next successful inventory. Open **Details → Remediation history** for the finding to check how its status changed.
 
 ## Windows
 
 ![Three Windows-VM vulnerability findings marked Fixed](../images/vulnerability-list.jpg)
 
-All three visible findings are marked **Fixed**. The warning indicates incomplete Microsoft product mappings and update catalog checks.
+All three visible findings are marked **Fixed**. **Installed updates** lists the KBs on the host. **Superseded updates** lists the earlier KBs they cover. If the installed KB differs from the advisory, open **Details** to check which KB it replaces or compare build numbers in **Cumulative update chain**.
+
+The warning indicates incomplete Microsoft product mappings and update catalog checks. Review each finding’s status. A dash alone cannot establish that an update is missing.
 
 - **Manual review required** means Microsoft identifies the product as affected and requires additional action, but the platform cannot confirm remediation. Open the details and check the settings and updates specified in the advisory.
 - **Inconclusive** means the evidence is insufficient, for example when product applicability is unclear or a restart is pending. Open the details to see why.
@@ -20,7 +22,7 @@ All three visible findings are marked **Fixed**. The warning indicates incomplet
 
 ### Fedora security advisories
 
-The platform retrieves official advisories by Fedora release and architecture. Hosts only need to report RPM inventory. Search by package, advisory ID, or a CVE mentioned in the advisory. Open **Details** to compare installed and fixed versions and review the remediation history.
+The platform retrieves official advisories by Fedora release and architecture. Hosts only need to report RPM inventory. Search by package, advisory ID, or a CVE mentioned in the advisory. Choose **Details → Remediation history** to compare versions across inventories.
 
 - Each row represents one advisory for one package and architecture. Several packages can share an advisory. CVE references help you find an advisory but do not establish individual CVE applicability.
 - **No known security advisory** means the current catalog has no match for the package name and architecture. These packages count toward inventory only. This does not guarantee safety.

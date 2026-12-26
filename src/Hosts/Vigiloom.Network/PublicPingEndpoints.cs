@@ -9,6 +9,15 @@ internal static class PublicPingEndpoints
             if (ids.Length > PublicPingReads.MaximumBatchSize || ids.Distinct().Count() != ids.Length) return Results.BadRequest();
             return Results.Ok(await reader.ReadBatchAsync(ids, token));
         });
+        app.MapPost("/internal/v1/public-ping/latency", async (Guid[] ids, DateTimeOffset from, DateTimeOffset to,
+            PublicPing reader, CancellationToken token) =>
+        {
+            if (ids.Length is < 1 or > 50 || ids.Any(id => id.Version != 7) || ids.Distinct().Count() != ids.Length ||
+                from.Offset != TimeSpan.Zero || to.Offset != TimeSpan.Zero || from >= to || to - from > TimeSpan.FromDays(1) ||
+                from.UtcTicks % TimeSpan.FromMinutes(5).Ticks != 0 ||
+                to.UtcTicks % TimeSpan.FromMinutes(5).Ticks != 0) return Results.BadRequest();
+            return Results.Ok(await reader.LatencyAsync(ids, from, to, token));
+        }).RequireRateLimiting("api-client");
         RouteGroupBuilder group = app.MapGroup("/api/v1/public/devices/{id:guid}/ping");
         group.MapGet("/", async (Guid id, PublicPing reader, PublicPingReads reads, HttpContext context, CancellationToken token) =>
         {

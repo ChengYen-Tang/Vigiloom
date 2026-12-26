@@ -75,6 +75,9 @@ public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, bool HasMor
 /// <summary>Public Ping data without network addresses or host information.</summary>
 public sealed record PublicDevice(Guid Id, string Name, string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt, bool HasPublicHistory = false, string? UnknownReason = null);
 
+/// <summary>Sum and count of per-device average latencies in a five-minute UTC bucket.</summary>
+public sealed record PublicLatencyBucket(DateTimeOffset From, double Total, int Count);
+
 /// <summary>An elapsed five-minute UTC bucket without target or host information.</summary>
 public sealed record PublicDeviceHistoryPoint(DateTimeOffset From, double? AverageLatencyMilliseconds);
 

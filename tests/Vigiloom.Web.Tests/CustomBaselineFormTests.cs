@@ -10,7 +10,6 @@ using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Infrastructure.Clients.Resources;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -22,9 +21,8 @@ public sealed class CustomBaselineFormTests(TestContext context)
 {
     [TestMethod]
     public Task AdministratorCanRecordBaselineExceptionAndReaderCannot() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid source = Guid.CreateVersion7(); Guid revision = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7();
             Security security = new(source, revision, device);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

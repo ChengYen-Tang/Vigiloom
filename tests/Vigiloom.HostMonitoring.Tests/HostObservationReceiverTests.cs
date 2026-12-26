@@ -224,6 +224,19 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(other, AgentMetricBatchCodec.Serialize(large), token));
             Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(x => x.AgentId == other.AgentId && x.BatchId == large.BatchId, token));
 
+            DateTimeOffset original = await snapshot.HostLogMessageIds.Where(x => x.AgentId == identity.AgentId && x.MessageId == logId)
+                .Select(x => x.ReceivedAt).SingleAsync(token);
+            AgentLogRecord[] mixed = [record, .. Enumerable.Range(1, AgentLogBatchCodec.MaximumItems - 1)
+                .Select(_ => record with { MessageId = Guid.CreateVersion7() })];
+            byte[] mixedPayload = AgentLogBatchCodec.Serialize(log with { BatchId = Guid.CreateVersion7(), Items = mixed });
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await logReceiver.ReceiveAsync(identity, mixedPayload, token));
+            Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await logReceiver.ReceiveAsync(identity, mixedPayload, token));
+            Dictionary<Guid, DateTimeOffset> retained = await snapshot.HostLogMessageIds.Where(x => x.AgentId == identity.AgentId)
+                .ToDictionaryAsync(x => x.MessageId, x => x.ReceivedAt, token);
+            Assert.AreEqual(original, retained[logId]);
+            Assert.HasCount(mixed.Length, retained);
+            Assert.IsTrue(mixed.All(item => retained.ContainsKey(item.MessageId)));
+
             GateLogSink gate = new();
             HostObservationReceiver delayedReceiver = new(factory, TimeProvider.System, gate);
             AgentLogBatch delayed = log with { BatchId = Guid.CreateVersion7(), Items = [record with { MessageId = Guid.CreateVersion7() }] };
@@ -244,7 +257,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task MetricInsertsRollBackWhenTheReceiptCannotBeSaved() =>
+    public Task MetricAndLogInsertsRollBackWhenTheReceiptCannotBeSaved() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
@@ -266,6 +279,14 @@ public sealed class HostObservationReceiverTests(TestContext context)
                 """, token);
 
             await Assert.ThrowsExactlyAsync<DbUpdateException>(() => receiver.ReceiveAsync(identity, payload, token));
+            AgentLogRecord log = new(Guid.CreateVersion7(), now, "test", null, null, null, null, null);
+            byte[] logPayload = AgentLogBatchCodec.Serialize(new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
+                Guid.CreateVersion7(), AgentLogSourceKind.Journal, "System", 1, [log]));
+            TestLogSink sink = new();
+            HostObservationReceiver logReceiver = new(factory, TimeProvider.System, sink);
+            await Assert.ThrowsExactlyAsync<DbUpdateException>(() => logReceiver.ReceiveAsync(identity, logPayload, token));
+            Assert.AreEqual(0, sink.Calls);
+            Assert.IsFalse(await snapshot.HostLogMessageIds.AnyAsync(token));
             Assert.IsFalse(await snapshot.HostMetrics.AnyAsync(token));
             Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(token));
 

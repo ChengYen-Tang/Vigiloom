@@ -17,7 +17,8 @@
 
 - [新增 Ping 設備](ping.md)
 - [安裝 Agent 監控主機](agent.md)
-- [檢查主機效能與日誌](hosts.md)
+- [檢查主機效能、程序與日誌](hosts.md)
+- [查看個別網卡的流量與錯誤](hosts.md#traffic)
 - [調整採集設定與更新單台主機](agent-settings.md)
 - [管理套件與批量更新 Agent](agent-updates.md)
 - [查漏洞與修補](security.md)

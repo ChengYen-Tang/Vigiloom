@@ -20,7 +20,6 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Net.Http.Headers;
 using IdentityHost::Vigiloom.Identity.Domain;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -32,9 +31,8 @@ public sealed class BrowserSessionTests(TestContext context)
 {
     [TestMethod]
     public Task RememberedTicketSlidesForThirtyDaysAndRespectsRevocation() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {

@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.Events;
 using Vigiloom.Web.Tests.Fixtures;
@@ -24,9 +23,8 @@ namespace Vigiloom.Web.Tests;
 public sealed class YaraProgressTests(TestContext context)
 {
     [TestMethod]
-    public Task ShowsPendingRunningAndCompletedRemoteScans() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ShowsPendingRunningAndCompletedRemoteScans() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         YaraScanJob[] jobs = [];
         Guid device = Guid.CreateVersion7();
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

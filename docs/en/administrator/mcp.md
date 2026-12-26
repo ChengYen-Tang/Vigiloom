@@ -13,11 +13,27 @@ Read only permits monitoring queries and exports. Administrator also permits con
 
 Vigiloom supplies brief instructions and a guide index during MCP initialization. No separate Skill installation is required. In a client that supports MCP resources, list the guides with `resources/list` and read one with `resources/read`. For example, ask the agent to read `vigiloom://guides/host` and check why a computer stopped sending logs. The URI belongs to the MCP connection.
 
-The ten English guides cover monitoring, investigation, network, host, Agent, observability, security, reporting, management and operations. Both roles can read them. Administrator actions still require the corresponding PAT permission. Some clients do not automatically read resources or pass instructions to the model. Reconnect after a server upgrade to refresh the instructions and tools. The [guide files](../../../src/Hosts/Vigiloom.Mcp/Guides/) are also available in the repository.
+The English guides cover monitoring, operations, troubleshooting and issue reporting. Both roles can read them. Administrator actions still require the corresponding PAT permission. Some clients do not automatically read resources or pass instructions to the model. Reconnect after a server upgrade to refresh the instructions and tools. The [guide files](../../../src/Hosts/Vigiloom.Mcp/Guides/) are also available in the repository.
 
 ## Try a read-only check
 
 Ask the assistant to “Check the Self group only. Report healthy and affected service counts, the observation time and instances needing attention. Make no changes.” Compare the result with [Self](self.md) in **Overview**. Calling `get_workspace` without `groupId` excludes Self. Use `list_groups` to find the group with `isSelf=true` and pass its ID.
+
+## Diagnose Vigiloom and report a problem
+
+**Start with a read-only diagnosis.** Ask the assistant to use the [platform diagnostics guide](../../../src/Hosts/Vigiloom.Mcp/Guides/diagnostics.md).
+
+> Read `vigiloom://guides/diagnostics`. Today from 10:00 to 10:15 Taipei time, only one Network instance in Self was unhealthy. Compare its checks and logs with its peers over that interval. Give me confirmed facts, missing evidence and the next check. Make no changes.
+
+If MCP itself is unavailable, open **Outside MCP** in `src/Hosts/Vigiloom.Mcp/Guides/diagnostics.md` in the source for your Server version. With Read only access, the assistant should identify administrator checks it could not perform.
+
+**Prepare a draft.** Use the [issue reporting guide](../../../src/Hosts/Vigiloom.Mcp/Guides/issues.md).
+
+> Read `vigiloom://guides/issues` and draft a GitHub issue from the diagnosis. Include versions, deployment, impact, reproduction steps, expected and actual results, UTC times and redacted evidence. Mark unknowns and do not submit.
+
+[Vigiloom Issues](https://github.com/ChengYen-Tang/Vigiloom/issues) is public. Check the title, body and attachments for secrets, internal network details and personal information. Report suspected vulnerabilities or credential leaks privately.
+
+Vigiloom MCP does not manage GitHub credentials. After you review and explicitly approve the content, the assistant can use a separately authorized GitHub integration, `gh`, browser or API. You can also copy the draft and file it in a browser without installing `gh`.
 
 ## Use grouped tools
 

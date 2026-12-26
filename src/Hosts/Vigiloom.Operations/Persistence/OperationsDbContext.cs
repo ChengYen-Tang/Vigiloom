@@ -72,6 +72,13 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
             .IncludeProperties(x => new { x.ResourceKind, x.ResourceId })
             .UseDataCompression(DataCompressionType.Page);
         timeline.HasIndex(x => new { x.ResourceId, x.Time, x.RowId });
+        // Seek each group member's security events without scanning the much larger log history.
+        timeline.HasIndex(x => new { x.ResourceId, x.Time, x.Source, x.RowId })
+            .HasDatabaseName("IX_TimelineRecords_Security")
+            .IsDescending(false, true, false, true)
+            .IncludeProperties(x => x.ResourceKind)
+            .HasFilter("[Source] IN (N'integrity', N'sigma', N'vulnerability', N'baseline', N'ioc', N'yara')")
+            .UseDataCompression(DataCompressionType.Page);
         // Host log pages and filters check device ownership by local log row.
         timeline.HasIndex(x => new { x.ResourceId, x.LocalLogRowId })
             .HasFilter("[Source] = N'host-log' AND [LocalLogRowId] IS NOT NULL")

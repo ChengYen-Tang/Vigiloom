@@ -26,12 +26,14 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         return policy is null ? null : new(policy.Id, policy.Generation, policy.Version, HealthNetworkPolicy.ParseNetworks(policy.NetworksJson));
     }
 
-    internal async Task<bool> IsNetworkCurrentAsync(HealthNetworkSnapshot snapshot, CancellationToken token)
+    internal async Task<DateTimeOffset?> ProbeStartAsync(HealthNetworkSnapshot snapshot, CancellationToken token)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        byte[]? version = await db.HealthNetworkPolicies.AsNoTracking().Where(x => x.Id == snapshot.Id && x.Generation == snapshot.Generation)
-            .Select(x => x.Version).SingleOrDefaultAsync(token);
-        return version is not null && version.AsSpan().SequenceEqual(snapshot.Version);
+        return await db.Database.SqlQuery<DateTimeOffset?>($"""
+            SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]
+            FROM [service].[HealthNetworkPolicies]
+            WHERE [Id] = {snapshot.Id} AND [Generation] = {snapshot.Generation} AND [Version] = {snapshot.Version}
+            """).SingleOrDefaultAsync(token);
     }
 
     internal async Task<DateTimeOffset> NowAsync(CancellationToken token)
@@ -75,23 +77,22 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
     internal async Task<HealthWork?> LoadAsync(HealthLease lease, CancellationToken token)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        bool current = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')")
-            .AsNoTracking().AnyAsync(token);
-        if (!current) return null;
-        HealthTarget? target = await db.HealthTargets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == lease.TargetId && x.Enabled, token);
-        if (target is null) return null;
-        Domain.MonitoredService? service = await db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.Id == target.ServiceId && x.RevokedAt == null, token);
-        if (service is null) return null;
-        byte[]? instanceVersion = null;
-        if (target.InstanceId is { } id)
-        {
-            Domain.ServiceInstance? instance = await db.Instances.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.ServiceId == target.ServiceId && x.RetiredAt == null, token);
-            if (instance is null) return null;
-            instanceVersion = instance.Version;
-        }
-        return new(lease, target.ServiceId, target.InstanceId, target.Endpoint, target.IntervalSeconds,
-            target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold,
-            service.Version, instanceVersion, target.Version);
+        return await (
+            from schedule in db.HealthSchedules.FromSql($"""
+                SELECT * FROM [service].[HealthSchedules]
+                WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner}
+                  AND [Generation] = {lease.Generation} AND [Enabled] = 1
+                  AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                """)
+            join target in db.HealthTargets on schedule.TargetId equals target.Id
+            join service in db.Services on target.ServiceId equals service.Id
+            from instance in db.Instances.Where(x => x.Id == target.InstanceId &&
+                x.ServiceId == target.ServiceId && x.RetiredAt == null).DefaultIfEmpty()
+            where target.Enabled && service.RevokedAt == null && (target.InstanceId == null || instance != null)
+            select new HealthWork(lease, target.ServiceId, target.InstanceId, target.Endpoint,
+                target.IntervalSeconds, target.TimeoutSeconds, target.FailureThreshold, target.RecoveryThreshold,
+                service.Version, instance == null ? null : instance.Version, target.Version))
+            .SingleOrDefaultAsync(token);
     }
 
     internal async Task DeferAsync(HealthLease lease, int seconds, CancellationToken token)

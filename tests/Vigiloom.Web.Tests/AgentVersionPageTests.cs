@@ -1,5 +1,6 @@
 using Vigiloom.Infrastructure.Clients.Packages;
 using Vigiloom.Infrastructure.Clients.HostMonitoring;
+using Vigiloom.Infrastructure.Clients.Network;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -11,7 +12,6 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.AgentVersions;
 using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Web.HostMonitoring;
@@ -26,9 +26,8 @@ public sealed class AgentVersionPageTests(TestContext context)
 {
     [TestMethod]
     public Task ShowsUpdateStatusAndRestrictsAssignmentToAdministrator() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        IdentityCases.ExecuteAsync(async (identity, token) =>
         {
-            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Guid package = Guid.CreateVersion7();
             Versions? versions = new(agent, package);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -49,6 +48,9 @@ public sealed class AgentVersionPageTests(TestContext context)
                     services.RemoveAll<IDeviceInventoryAgent>(); services.AddSingleton<IDeviceInventoryAgent>(new InventoryOwner(agent));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new InventoryHandler(device, agent));
                     services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new UnavailableStatus());
+                    services.AddHttpClient(nameof(RemoteGroupManagement)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+                    services.AddHttpClient(nameof(RemoteAgentSettings)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Get));
+                    services.AddHttpClient(nameof(RemotePingStatusReader)).ConfigurePrimaryHttpMessageHandler(() => new OfflineDependency(HttpMethod.Post));
                 });
             });
             using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);

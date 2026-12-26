@@ -9,7 +9,7 @@ using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Application.Intelligence.Advisories;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
-using Vigiloom.Testing.SqlServer;
+using Vigiloom.Security.Tests.Fixtures;
 
 namespace Vigiloom.Security.Tests.Intelligence;
 
@@ -20,15 +20,13 @@ public sealed class AdvisoryRecoveryTests(TestContext context)
 {
     [TestMethod]
     public Task Recovery_AuditAndAbandonAreAtomic_AndRateLimitSurvives() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        ReusableSecurityDatabase.ExecuteWithOperationsAsync(async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
             DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             Factory contexts = new(options);
-            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
             IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
             IntelligenceRevision revision = new()
             { SourceId = source.Id, UpstreamVersion = "retained", RetrievedAt = DateTimeOffset.UtcNow,

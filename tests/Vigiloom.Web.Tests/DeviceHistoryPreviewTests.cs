@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -43,9 +42,8 @@ public sealed class DeviceHistoryPreviewTests(TestContext context)
     [TestMethod]
     [TestCategory("Integration")]
     [TestCategory("Database")]
-    public Task PreviewRequiresAdministrator() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task PreviewRequiresAdministrator() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         Guid id = Guid.CreateVersion7();
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {

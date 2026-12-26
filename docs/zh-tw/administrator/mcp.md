@@ -13,11 +13,27 @@
 
 Vigiloom 在 MCP 初始化時提供共通指引和指南索引，不需要另外安裝 Skill。支援 MCP Resources 的用戶端可以透過 `resources/list` 列出指南，再用 `resources/read` 讀取所需內容。例如，請 Agent「先讀取 `vigiloom://guides/host`，再查這台電腦為什麼停止回傳日誌」。這個 URI 由 MCP 用戶端讀取。
 
-十篇英文指南涵蓋監控總覽、異常調查、網路、主機、Agent、應用觀測、安全、報表、資源管理及平台維運。兩種角色都能閱讀，管理操作仍需對應的 PAT 權限。部分用戶端不會自動讀取資源或把指引提供給模型。升級 Server 後請重新連線，讓用戶端取得新版指引和工具清單。也可直接查看儲存庫中的[指南原文](../../../src/Hosts/Vigiloom.Mcp/Guides/)。
+英文指南涵蓋監控、平台維運、故障診斷和問題回報等主題。兩種角色都能閱讀，管理操作仍需對應的 PAT 權限。部分用戶端不會自動讀取資源或把指引提供給模型。升級 Server 後請重新連線，讓用戶端取得新版指引和工具清單。也可直接查看儲存庫中的[指南原文](../../../src/Hosts/Vigiloom.Mcp/Guides/)。
 
 ## 試查平台本身
 
 可以請 AI 助理「只查詢 Self 群組，列出健康與異常的服務數、資料時間和需要注意的實例，不修改任何設定」。核對結果時，先在 **監控總覽** 選擇 [Self](self.md)。`get_workspace` 省略 `groupId` 時會排除 Self。要查 Self，先以 `list_groups` 找到 `isSelf=true` 的群組，再傳入它的 ID。
+
+## 診斷 Vigiloom 並回報問題
+
+**先診斷。** 請 AI 助理讀取 [平台診斷指南](../../../src/Hosts/Vigiloom.Mcp/Guides/diagnostics.md)。例如：
+
+> 讀取 `vigiloom://guides/diagnostics`。今天台北時間 10:00 到 10:15，Self 群組中只有一個 Network 實例異常。請比對同時段其他實例、健康檢查與日誌，列出能確認的事實、仍缺的證據和下一步。不要修改設定。
+
+如果 MCP 本身無法連線，請在對應 Server 版本的原始碼中開啟 `src/Hosts/Vigiloom.Mcp/Guides/diagnostics.md` 的 **Outside MCP** 段落。只有唯讀權限時，助理會標示無法取得的管理資料。
+
+**再整理草稿。** 請助理參考 [Issue 回報指南](../../../src/Hosts/Vigiloom.Mcp/Guides/issues.md)，例如：
+
+> 讀取 `vigiloom://guides/issues`，把剛才的結果整理成 GitHub Issue 草稿。包含版本、部署方式、影響範圍、重現步驟、預期與實際結果、UTC 時間和去識別化證據。未知資訊請標明，不要直接送出。
+
+[Vigiloom Issues](https://github.com/ChengYen-Tang/Vigiloom/issues) 是公開的。送出前確認標題、內文與附件都已移除密鑰、內網資訊和個人資料。涉及資安漏洞或憑證外洩時，請改走私下通報。
+
+Vigiloom MCP 不會代管 GitHub 憑證。確認內容並明確同意送出後，助理可使用已授權的 GitHub 整合、`gh`、瀏覽器或 API。沒有這些權限也可以複製草稿，自行在瀏覽器回報，無須安裝 `gh`。
 
 ## 使用整合工具
 
