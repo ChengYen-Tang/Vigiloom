@@ -14,7 +14,7 @@ docker compose config --services
 docker compose config --images
 ```
 
-應有 10 個平台服務及 `migrator`。內建 SQL 加上 `sqlserver`、`sql-init`，內建 RabbitMQ 和 Garnet 各多一個容器。全部內建共 15 個，全部外部共 11 個。若多出不需要的服務，先檢查 `.env` 和 shell 的 `COMPOSE_FILE`。使用外部 SQL 時，先[準備八個資料庫](docker.md#external-sql)。
+應有 10 個平台服務及 `migrator`。內建 SQL 加上 `sqlserver`、`sql-init`，內建 RabbitMQ 和 Garnet 各多一個容器。各服務執行一個實例時，全部內建共 15 個容器，全部外部共 11 個。若多出不需要的服務，先檢查 `.env` 和 shell 的 `COMPOSE_FILE`。使用外部 SQL 時，先[準備八個資料庫](docker.md#external-sql)。
 
 ## Docker Hub 映像
 

@@ -14,7 +14,7 @@ docker compose config --services
 docker compose config --images
 ```
 
-Expect ten application services plus `migrator`. Local SQL adds `sqlserver` and `sql-init`. Local RabbitMQ and Garnet add one container each. The total ranges from 11 with all dependencies external to 15 with all bundled. If unexpected services appear, check `COMPOSE_FILE` in `.env` and your shell. For external SQL, [prepare eight databases](docker.md#external-sql) first.
+Expect ten application services plus `migrator`. Local SQL adds `sqlserver` and `sql-init`. Local RabbitMQ and Garnet add one container each. With one replica per service, expect 11 containers with all dependencies external or 15 with all bundled. If unexpected services appear, check `COMPOSE_FILE` in `.env` and your shell. For external SQL, [prepare eight databases](docker.md#external-sql) first.
 
 ## Docker Hub images
 

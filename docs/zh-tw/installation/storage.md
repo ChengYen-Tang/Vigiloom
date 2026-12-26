@@ -30,6 +30,8 @@
 
 先核對 `docker compose config --services`，確認相依服務與預期相符。安排停機並停止其他寫入相同資料庫的程序。使用 Docker Hub 時，在 `.env` 更新 `VIGILOOM_IMAGE_TAG`。開發環境則先取得目標版本的完整原始碼。
 
+若曾用 `--scale` 擴充服務，先用 `docker compose ps` 核對實例數，並在下方的 `up` 指令保留原本的 `--scale` 參數。例如要保留兩個 Network 實例，使用 Docker Hub 映像時執行 `docker compose up -d --no-build --scale vigiloom-network=2`，從原始碼建置時則將 `--no-build` 改成 `--build`。
+
 ### Docker Hub 映像
 
 ```bash

@@ -16,18 +16,18 @@ Vigiloom is an open-source, self-hosted platform for **network monitoring, host 
 | Resource | How to connect it | What you can see |
 | --- | --- | --- |
 | Switches, routers, printers, and other network devices | [Add a Ping target](docs/en/administrator/ping.md). No Agent required. | Reachability, round-trip latency, and offline periods |
-| Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, processes, system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
+| Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, [traffic by adapter](docs/en/administrator/hosts.md#traffic), processes, system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
 | Websites, APIs, and background services | [Configure health checks and OpenTelemetry](docs/en/administrator/application.md) | Availability, request volume, error rate, P95 latency, logs, and traces |
 
 Devices and applications can belong to multiple groups. Each application has its own identity and can span multiple hosts. Select the **Self** group to [check Vigiloom instances and their dependencies](docs/en/administrator/self.md).
 
 ## Which hosts should you patch first?
 
-When a security advisory arrives, open **Security** to review outstanding findings by host and severity. Open [Vulnerabilities and fixes](docs/en/administrator/security.md) on an affected host to compare the installed package version with the fixed version listed in the advisory. After patching the host, check the remediation status and history once the Agent completes its next inventory.
+Open **Security** to prioritize outstanding findings by host and severity. In [Vulnerabilities and fixes](docs/en/administrator/security.md), check which Windows updates supersede earlier KBs or compare Fedora RPM versions with security advisories. After patching, wait for the next Agent inventory and select **Details → Remediation history** to verify the outcome.
 
 ![Windows-VM findings list showing two Important vulnerabilities and one Critical vulnerability, all marked Fixed](docs/en/images/vulnerability-list.jpg)
 
-All three findings shown for Windows-VM are marked **Fixed**. Select **Details** to review the remediation history for each finding. The warning above the table indicates that Microsoft product mappings and update catalog checks are incomplete, so other findings may still show **Unknown**.
+All three findings shown for Windows-VM are marked **Fixed**. The warning indicates incomplete Microsoft product mappings and update catalog checks. Other findings may be **Inconclusive** if evidence is missing.
 
 Coverage depends on the operating system and advisory source. For example, Linux hosts using DNF list pending security updates from the local cache so you can check advisories against package versions.
 
@@ -37,7 +37,7 @@ Select the affected group and time range in **Overview**. Use the [event timelin
 
 | [Host performance](docs/en/administrator/hosts.md) | [Network speed](docs/en/administrator/speed.md) |
 | --- | --- |
-| ![Host CPU usage spikes shortly after 16:50 UTC](docs/en/images/host-performance.jpg) | ![Upload speed drops sharply twice while download speed stays relatively steady](docs/en/images/speed-trend.jpg) |
+| ![Host CPU and memory usage and available space by volume](docs/en/images/host-performance.jpg) | ![Download and upload rates on a shared time axis](docs/en/images/speed-trend.jpg) |
 | Find a CPU spike and check the host logs a few minutes before and after it. | Compare upload and download speeds. The test measures the internet connection used by the platform's speed test worker. |
 
 You can also use the console for routine operations.
@@ -64,7 +64,7 @@ Already run SQL Server, RabbitMQ or Garnet? [Select each dependency independentl
    docker compose ps -a
    ```
 
-3. Wait for both `sql-init` and `migrator` to show `Exited (0)`. Open [initial setup](https://localhost:7043/account/setup) on the deployment host, then [create the first administrator and remove the setup key](docs/en/installation/setup.md).
+3. Wait for `migrator` to show `Exited (0)`. If you use the bundled SQL Server, check that `sql-init` also shows `Exited (0)`. Open [initial setup](https://localhost:7043/account/setup) on the deployment host, then [create the first administrator and remove the setup key](docs/en/installation/setup.md).
 4. Sign in and select **Self** in **Overview**. Check that the platform services are reporting, then [add your first Ping device](docs/en/administrator/ping.md).
 
 To manage services individually on Windows or Linux, [install the packages from GitHub Releases](docs/en/installation/packages.md). Each package includes the .NET runtime. Before upgrading an existing deployment, review [persistent storage and backups](docs/en/installation/storage.md).

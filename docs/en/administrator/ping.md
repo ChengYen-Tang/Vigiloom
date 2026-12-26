@@ -14,6 +14,12 @@
 
 **Still no data?** Check that Ping is enabled and review the interval under **Platform settings → Ping scheduling and retention**. If the device has a measurement time but appears offline, verify the address, route, and ICMP rules from the network where the Network service runs.
 
+<a id="adapters"></a>
+
+## Track a host with changing IP addresses
+
+Once the Agent reports its adapters, open **Edit device → Ping targets → Follow network adapters**. Select the adapters to track for IPv4. Choose **Also monitor IPv6** if needed. Save and verify the Ping targets after the next report. To inspect traffic without changing monitoring settings, use [Network traffic](hosts.md#traffic).
+
 ---
 
 [Create a group and manage members](groups.md) · [Investigate incidents on the event timeline](events.md)

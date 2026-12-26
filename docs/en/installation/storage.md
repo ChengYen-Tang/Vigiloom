@@ -30,6 +30,8 @@ Keep the original `.env` and replace the complete `docker/` directory, including
 
 Check `docker compose config --services` against the intended dependencies. Schedule downtime and stop any other writers to the same databases. For Docker Hub, update `VIGILOOM_IMAGE_TAG` in `.env`. For development, check out the target source revision first.
 
+If you used `--scale`, check replica counts with `docker compose ps` before stopping the services. Keep the same `--scale` options on the `up` command below. For example, to keep two Network replicas with Docker Hub images, run `docker compose up -d --no-build --scale vigiloom-network=2`. For source builds, replace `--no-build` with `--build`.
+
 ### Docker Hub images
 
 ```bash
