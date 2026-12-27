@@ -10,7 +10,7 @@ internal static class CommandReader
 {
     private const int MaximumCharacters = 4 * 1024 * 1024;
 
-    internal static async Task<(InventoryReadStatus Status, string Output)> ReadAsync(string path, string[] arguments, CancellationToken token)
+    internal static async Task<(InventoryReadStatus Status, string Output)> ReadAsync(string path, string[] arguments, CancellationToken token, bool classifyAccess = false)
     {
         if (!File.Exists(path)) return (InventoryReadStatus.Unsupported, "");
         ProcessStartInfo? start = new(path)
@@ -24,14 +24,14 @@ internal static class CommandReader
         start.Environment["SYSTEMD_PAGER"] = "cat";
         using Process process = new() { StartInfo = start };
         bool started = false;
-        Task? errors = null;
+        Task<bool>? errors = null;
         try
         {
             if (!process.Start()) return (InventoryReadStatus.Error, "");
             started = true;
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
-            errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
+            errors = DrainErrorsAsync(process.StandardError, classifyAccess, deadline.Token);
             StringBuilder output = new();
             char[] buffer = new char[4096];
             bool truncated = false;
@@ -44,7 +44,8 @@ internal static class CommandReader
             }
             if (truncated) Stop(process);
             await process.WaitForExitAsync(deadline.Token);
-            await errors;
+            bool denied = await errors;
+            if (denied && process.ExitCode != 0) return (InventoryReadStatus.PermissionDenied, "");
             if (!truncated && process.ExitCode != 0) return (InventoryReadStatus.Error, "");
             return (truncated ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, output.ToString());
         }
@@ -67,6 +68,23 @@ internal static class CommandReader
                 }
             }
         }
+    }
+
+    private static async Task<bool> DrainErrorsAsync(StreamReader reader, bool classify, CancellationToken token)
+    {
+        if (!classify)
+        {
+            await reader.BaseStream.CopyToAsync(Stream.Null, token);
+            return false;
+        }
+        char[] buffer = new char[4096];
+        int length = await reader.ReadBlockAsync(buffer, token);
+        await reader.BaseStream.CopyToAsync(Stream.Null, token);
+        string text = new(buffer, 0, length);
+        return text.Contains("permission denied", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("not authorized", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("authentication failed", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void Stop(Process process)
