@@ -35,6 +35,8 @@ public static class HostDeviceDeletion
             JOIN agent.HostMetricThresholds AS policy ON policy.Id = audit.ThresholdId
             WHERE policy.DeviceId = {device} AND audit.AgentId IS NULL;
 
+            DELETE FROM agent.VmSamples WHERE AgentId IN (SELECT Id FROM @agents);
+            DELETE FROM agent.VmInventories WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM agent.HostMetrics WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM agent.HostMetricRollups WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM agent.RuntimeObservations WHERE AgentId IN (SELECT Id FROM @agents);

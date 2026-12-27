@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261225161428_CoverDeviceMetricRegistrations";
+        public override string LastMigrationId => "20261227170350_VirtualMachines";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1430,6 +1430,61 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.HasIndex("AgentId", "OccurredAt", "RowId");
 
                     b.ToTable("RuntimeObservations", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.VmInventory", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Snapshot")
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("AgentId");
+
+                    b.ToTable("VmInventories", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.VmSample", b =>
+                {
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<double?>("CpuPercent")
+                        .HasColumnType("float");
+
+                    b.Property<long?>("MemoryBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("ReceiveBytesPerSecond")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("SendBytesPerSecond")
+                        .HasColumnType("float");
+
+                    b.Property<Guid>("VmId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("RowId");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("AgentId", "VmId", "At")
+                        .IsUnique();
+
+                    b.ToTable("VmSamples", "agent");
                 });
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentReplayGeneration", b =>

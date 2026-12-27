@@ -11,6 +11,29 @@ namespace Vigiloom.HostMonitoring.Application;
 /// <summary>Reads host-owned Agent observations for a current Resources registration.</summary>
 public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock)
 {
+    public async Task<VmOverview?> ReadMachinesAsync(DeviceAgentState device, AgentRegistrationSummary? registration,
+        Guid? vmId, int hours, CancellationToken token)
+    {
+        if (!device.Eligible || registration is not { RevokedAt: null } || registration.DeviceGeneration != device.Generation ||
+            hours is not (1 or 6 or 12 or 24)) return null;
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        byte[]? payload = await (from inventory in db.VmInventories
+            join state in db.InboxStates on inventory.AgentId equals state.Id
+            where inventory.AgentId == registration.Id && state.DeviceId == device.DeviceId && state.DeviceGeneration == device.Generation
+            select inventory.Snapshot).SingleOrDefaultAsync(token);
+        if (payload is null || !VmBatch.TryRead(payload, out VmBatch? batch)) return null;
+        DateTimeOffset now = clock.GetUtcNow();
+        List<VmPerformance> history = [];
+        if (vmId is Guid id && batch.Items.Any(vm => vm.Id == id))
+        {
+            DateTimeOffset start = now.AddHours(-hours);
+            history = await db.VmSamples.Where(s => s.AgentId == registration.Id && s.VmId == id && s.At >= start && s.At <= batch.EnqueuedAt)
+                .OrderBy(s => s.At).Select(s => new VmPerformance(s.At, s.CpuPercent, s.MemoryBytes, s.ReceiveBytesPerSecond,
+                    s.SendBytesPerSecond)).ToListAsync(token);
+        }
+        return new(batch, now - batch.EnqueuedAt > TimeSpan.FromSeconds(3 * VmBatch.IntervalSeconds), history);
+    }
+
     private sealed record Bound<T>(Guid DeviceId, long Generation, T Value)
     {
         public T For(DeviceAgentState device) => DeviceId == device.DeviceId && Generation == device.Generation
@@ -238,6 +261,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, issue, metricLoss, process)
         {
             RuntimeVersion = agent.RuntimeVersion,
+            HasVirtualization = await db.VmInventories.AnyAsync(x => x.AgentId == registration.Id && x.Snapshot != null, token),
             FailedModuleCount = modules?.Failures?.Count
         };
     }

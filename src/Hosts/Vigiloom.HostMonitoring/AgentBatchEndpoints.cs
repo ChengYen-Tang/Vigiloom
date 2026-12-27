@@ -17,7 +17,7 @@ internal static class AgentBatchEndpoints
     private static async Task<IResult> ReceiveAsync(HttpContext context, HostObservationReceiver receiver, CancellationToken token)
     {
         context.Response.Headers[AgentMetricBatchCodec.SupportedSchemaHeader] =
-            context.RequestServices.GetService<IHostSecurityWorkWriter>() is null ? "1, 2, 3" : "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14";
+            context.RequestServices.GetService<IHostSecurityWorkWriter>() is null ? "1, 2, 3, 15" : "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15";
         string[] encodings = context.Request.Headers.GetCommaSeparatedValues("Content-Encoding");
         bool packed = encodings.Length > 0 && string.Equals(encodings[0], WindowsEventBatch.Coding, StringComparison.OrdinalIgnoreCase);
         bool gzip = encodings.Length > 0 && string.Equals(encodings[^1], "gzip", StringComparison.OrdinalIgnoreCase);

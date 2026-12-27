@@ -24,6 +24,7 @@ public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState S
 
     public string? RuntimeVersion { get; init; }
     public int? FailedModuleCount { get; init; }
+    public bool HasVirtualization { get; init; }
 }
 
 /// <summary>Agent process resource usage from the last accepted heartbeat.</summary>

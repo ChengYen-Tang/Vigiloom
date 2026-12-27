@@ -5,8 +5,17 @@ using Vigiloom.Contracts.Devices;
 
 namespace Vigiloom.Infrastructure.Clients.HostMonitoring;
 
-public sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring
+public sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring, IVirtualMachineReader
 {
+    public async Task<VmOverview?> ReadAsync(Guid deviceId, Guid? vmId, int hours, CancellationToken token)
+    {
+        string filter = vmId is Guid id ? $"&vmId={id:D}" : "";
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/virtual-machines?hours={hours}{filter}", token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<VmOverview>(cancellationToken: token);
+    }
+
     public async Task<AgentConnectionStatus[]> RecentAsync(CancellationToken token) =>
         await client.GetFromJsonAsync<AgentConnectionStatus[]>("internal/v1/agent-connections/recent", token)
             ?? throw new InvalidOperationException("Host monitoring returned an empty recent Agent response.");

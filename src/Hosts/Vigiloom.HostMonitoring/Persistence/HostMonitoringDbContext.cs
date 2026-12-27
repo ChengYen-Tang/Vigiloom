@@ -18,6 +18,8 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     public DbSet<HostSecurityBatch> HostSecurityBatches => Set<HostSecurityBatch>();
     public DbSet<AgentUpdateReceipt> UpdateReceipts => Set<AgentUpdateReceipt>();
     public DbSet<RuntimeObservation> RuntimeObservations => Set<RuntimeObservation>();
+    public DbSet<VmInventory> VmInventories => Set<VmInventory>();
+    public DbSet<VmSample> VmSamples => Set<VmSample>();
     public DbSet<HostMetric> HostMetrics => Set<HostMetric>();
     public DbSet<HostMetricRollup> HostMetricRollups => Set<HostMetricRollup>();
 
@@ -128,6 +130,20 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetric> metric = modelBuilder.Entity<HostMetric>();
         metric.ToTable("HostMetrics");
+        modelBuilder.Entity<VmInventory>(inventory =>
+        {
+            inventory.ToTable("VmInventories");
+            inventory.HasKey(x => x.AgentId);
+            inventory.Property(x => x.AgentId).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<VmSample>(sample =>
+        {
+            sample.ToTable("VmSamples");
+            sample.HasKey(x => x.RowId);
+            sample.Property(x => x.RowId).UseIdentityColumn();
+            sample.HasIndex(x => new { x.AgentId, x.VmId, x.At }).IsUnique();
+            sample.HasIndex(x => x.At);
+        });
         metric.HasKey(x => x.RowId).IsClustered();
         metric.Property(x => x.RowId).UseIdentityColumn();
         metric.Property(x => x.Source).HasMaxLength(128).IsRequired();

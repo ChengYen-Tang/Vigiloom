@@ -20,6 +20,7 @@ public static class HostMonitoringClients
         services.AddScoped<IAgentQueueCapacitySettings>(provider => provider.GetRequiredService<RemoteAgentSettings>());
         services.AddScoped<IAgentMetricSettings>(provider => provider.GetRequiredService<RemoteAgentSettings>());
         services.AddScoped<IAgentStatusReader>(provider => provider.GetRequiredService<RemoteAgentStatus>());
+        services.AddScoped<IVirtualMachineReader>(provider => provider.GetRequiredService<RemoteAgentStatus>());
         services.AddScoped<IAgentOverviewReader>(provider => provider.GetRequiredService<RemoteAgentStatus>());
         services.AddScoped<IHostLogMonitoring>(provider => provider.GetRequiredService<RemoteAgentStatus>());
         services.AddScoped<IAgentQueueCapacityStatusReader>(provider => provider.GetRequiredService<RemoteAgentStatus>());
