@@ -445,6 +445,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.AreEqual(deviceId, machines.LastDevice);
         await Assertions.Expect(panel.Locator("button, a, canvas")).ToHaveCountAsync(0);
         await Assertions.Expect(panel.GetByText("已關機")).ToBeVisibleAsync();
+        await panel.Locator("summary").First.ClickAsync();
+        await Assertions.Expect(panel.Locator("code").First).ToBeVisibleAsync();
+        await panel.Locator("summary").First.ClickAsync();
         if (visual) await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "vm-desktop.png"), FullPage = true });
         await page.SetViewportSizeAsync(390, 844);
         await Assertions.Expect(panel.GetByText("build-01", new() { Exact = true })).ToBeVisibleAsync();

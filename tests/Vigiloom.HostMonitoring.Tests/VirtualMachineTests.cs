@@ -57,10 +57,21 @@ public sealed class VirtualMachineTests(TestContext context)
             Assert.AreEqual(1, await db.VmInventories.CountAsync(token));
             Assert.IsNull(await monitoring.ReadMachinesAsync(device with { Generation = 2 }, registration, token));
             Assert.IsNull(await monitoring.ReadMachinesAsync(device, registration with { RevokedAt = now }, token));
+            // A live migration can briefly report the same guest from both hosts.
+            RegisteredAgentIdentity other = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DeviceAgentState destination = new(other.DeviceId, 1, true);
+            AgentRegistrationSummary second = new(other.AgentId, 1, now, null);
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(other,
+                (current with { BatchId = Guid.CreateVersion7() }).Encode(), token));
             Assert.AreEqual(BatchReceiptStatus.Accepted, await Send(current with
-                { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddSeconds(1), Items = [], Provider = Hypervisor.None }));
+                { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddSeconds(1), Items = [] }));
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await Send(current with { BatchId = Guid.CreateVersion7() }));
+            Assert.IsEmpty((await monitoring.ReadMachinesAsync(device, registration, token))!.Snapshot.Items);
+            Assert.AreEqual(vm.Id, (await monitoring.ReadMachinesAsync(destination, second, token))!.Snapshot.Items.Single().Id);
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await Send(current with
+                { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddSeconds(2), Items = [], Provider = Hypervisor.None }));
             Assert.IsFalse((await monitoring.GetAsync(device, registration, token)).HasVirtualization);
             await HostDeviceDeletion.ExecuteAsync(db, new(identity.DeviceId, [identity.AgentId]), token);
-            Assert.IsFalse(await db.VmInventories.AnyAsync(token));
+            Assert.AreEqual(other.AgentId, await db.VmInventories.Select(x => x.AgentId).SingleAsync(token));
         }, context.CancellationToken);
 }

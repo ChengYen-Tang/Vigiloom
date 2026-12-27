@@ -4,6 +4,8 @@
 .vm-fleet th, .vm-fleet td { white-space: normal; overflow-wrap: anywhere; }
 .vm-fleet small { display: block; font-weight: 400; }
 .vm-fleet h2 small { display: inline; margin-inline-start: .8rem; font-size: .85rem; }
+.vm-fleet summary { font-size: .75rem; cursor: pointer; font-weight: 400; }
+.vm-fleet code { font-size: .75rem; white-space: normal; user-select: all; }
 .vm-fleet td span { display: inline-block; }
 @media (max-width: 980px) {
     .vm-fleet table, .vm-fleet tbody, .vm-fleet tr, .vm-fleet th:first-child { display: block; width: 100%; min-width: 0; }

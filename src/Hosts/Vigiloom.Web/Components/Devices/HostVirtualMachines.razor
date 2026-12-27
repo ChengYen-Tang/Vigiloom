@@ -16,7 +16,7 @@
         VmBatch snapshot = data.Snapshot;
         <div class="heading">
             <h2>@(snapshot.Provider == Hypervisor.HyperV ? "Hyper-V" : "KVM")
-                @if (snapshot.Status == VmCollection.Complete)
+                @if (!data.Stale && snapshot.Status == VmCollection.Complete)
                 {
                     <small>@snapshot.Items.Count(vm => vm.Power == VmPower.Running) / @snapshot.Items.Count @T("執行中", "运行中", "running")</small>
                 }
@@ -51,8 +51,10 @@
                 {
                     <tr>
                         <th scope="row"><strong>@vm.Name</strong>
-                            <small>@(vm.OperatingSystem ?? Unknown)</small></th>
-                        <td data-label="@State"><span class="@Tone(vm.Power)">@Power(vm.Power)</span></td>
+                            <small>@(vm.OperatingSystem ?? Unknown)</small>
+                            <details data-live-detail="vm-@vm.Id"><summary>UUID</summary><code>@vm.Id</code></details>
+                        </th>
+                        <td data-label="@State"><span class="@(data.Stale ? "muted" : Tone(vm.Power))">@Power(vm.Power)</span></td>
                         <td data-label="@Uptime">@Duration(vm.UptimeSeconds)</td>
                         <td data-label="CPU">@Value(vm.CpuPercent, "%") @if (vm.Processors is int count) { <small>@count vCPU</small> }</td>
                         <td data-label="@Memory">@Bytes(vm.MemoryBytes)</td>
