@@ -52,6 +52,28 @@ Open **Hosts & updates** and search by host name or IP. Check the connection sta
 - If the host is missing, verify that it can reach the Gateway, installation finished, and the Agent service is running.
 - If heartbeats arrive but a data category is empty, check the host's collection settings, log sources, and selected time range. Platform defaults are under **Platform settings → Agent settings**.
 
+## Change the server URL of an installed Agent
+
+When the same Vigiloom deployment changes IP address, host name or port, extract a new bundle for the host's OS and CPU. Run the command from the extracted directory. You don't need the installation path or a new registration. This also works with an installed 1.0.3 Agent and an offline old URL. Use the complete new bundle containing the script.
+
+**Windows** (PowerShell as Administrator)
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\change-server.ps1
+```
+
+**Linux**
+
+```bash
+sudo bash ./change-server.sh
+```
+
+The script displays the current URL and prompts for the new one. For unattended changes, append `-Server https://monitor.example.com:7043/` on Windows or `--server https://monitor.example.com:7043/` on Linux.
+
+Check that you trust the new URL first. The script uses the existing certificate policy and sends the Agent credential to the new Gateway to check the Agent and device IDs. It briefly stops the Agent and Updater, updates both service settings and restarts them. If verification fails, the settings stay unchanged. If startup fails, the script attempts to restore the previous configuration. Device history and queued data are preserved.
+
+Under **Hosts & updates**, verify that the original host's heartbeat continues to advance. Moving to an unrelated platform requires a separate registration.
+
 <a id="uninstall"></a>
 
 ## Uninstall the Agent

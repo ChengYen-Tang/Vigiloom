@@ -24,7 +24,7 @@ $updaterState = Join-Path $stateRoot 'Updater'
 $agentName = 'Vigiloom Agent'
 $updaterName = 'Vigiloom Updater'
 foreach ($file in @((Join-Path $agentSource 'Vigiloom.Agent.exe'), (Join-Path $updaterSource 'Vigiloom.Updater.exe'),
-    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'),
+    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'), (Join-Path $bundle 'change-server.ps1'),
     (Join-Path $bundle 'install-dependencies.ps1'), (Join-Path $bundle 'grant-sysmon-read.ps1'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'The installer bundle is incomplete.' }
 }
@@ -118,7 +118,7 @@ try {
     $programCreated = $true
     $toolsRoot = Join-Path $programRoot 'Tools'
     [void](New-Item -ItemType Directory -Path $agentRoot, $updaterRoot, $toolsRoot -Force)
-    Copy-Item -LiteralPath (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1') -Destination $toolsRoot
+    Copy-Item -LiteralPath (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'), (Join-Path $bundle 'change-server.ps1') -Destination $toolsRoot
     try {
         $env:VIGILOOM_AGENT_VERIFY_CERTIFICATE = $VerifyCertificate.IsPresent.ToString()
         & (Join-Path $bundle 'install-dependencies.ps1') -ToolsDirectory $toolsRoot -Architecture $architecture `

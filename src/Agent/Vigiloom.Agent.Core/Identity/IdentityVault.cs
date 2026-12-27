@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -214,6 +215,54 @@ public sealed class IdentityVault(string directory)
         }
 
         public Task WriteAsync(IdentityState state, CancellationToken token) => WriteFileAsync("identity.dat", state, token);
+
+        // Keep unknown fields from other Agent versions. Only the owner URL changes, never
+        // embedded URLs in a snapshot, generation IDs, save tokens or the queued payloads.
+        internal async Task ChangeServerAsync(IdentityState identity, string destination, CancellationToken token)
+        {
+            Guid agentId = identity.AgentId!.Value;
+            string previous = identity.Server;
+            (string Name, int Limit)[] files =
+            [
+                ("settings.dat", MaximumBytes), ("queue-capacity.dat", MaximumBytes),
+                ("metric-settings.dat", MaximumBytes), ("inventory-settings.dat", MaximumBytes),
+                ("inventory-settings-v2.dat", MaximumBytes), ("log-settings.dat", MaximumLogSettingsBytes),
+                ("integrity-settings.dat", MaximumIntegritySettingsBytes), ("baseline-settings.dat", MaximumIntegritySettingsBytes)
+            ];
+            List<(string Name, int Limit, JsonObject Value)> changes = [];
+            foreach ((string name, int limit) in files)
+            {
+                JsonObject? value = await ReadFileAsync<JsonObject>(name, token, limit);
+                if (value is null) continue;
+                if (value["AgentId"]?.GetValue<Guid>() != agentId || value["Server"]?.GetValue<string>() != previous)
+                    throw new InvalidDataException("Saved settings belong to a different Agent or server.");
+                changes.Add((name, limit, value));
+            }
+
+            int written = 0;
+            try
+            {
+                foreach ((string name, int limit, JsonObject value) in changes)
+                {
+                    value["Server"] = destination;
+                    await WriteFileAsync(name, value, token, limit);
+                    written++;
+                }
+                identity.Server = destination;
+                await WriteAsync(identity, token);
+            }
+            catch
+            {
+                identity.Server = previous;
+                while (written > 0)
+                {
+                    (string name, int limit, JsonObject value) = changes[--written];
+                    value["Server"] = previous;
+                    await WriteFileAsync(name, value, CancellationToken.None, limit);
+                }
+                throw;
+            }
+        }
 
         internal async Task<string?> ReadBootstrapEnrollmentAsync(CancellationToken token)
         {

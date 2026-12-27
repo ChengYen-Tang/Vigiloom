@@ -33,7 +33,7 @@ check_parent() {
 for parent in /opt /opt/vigiloom /var /var/lib /var/lib/vigiloom; do check_parent "$parent" yes; done
 for parent in /etc /etc/vigiloom /etc/systemd /etc/systemd/system; do check_parent "$parent" no; done
 for source in "$agent_source/Vigiloom.Agent" "$updater_source/Vigiloom.Updater" \
-    "$bundle/vigiloom-agent.service" "$bundle/vigiloom-updater.service" "$bundle/remove.sh" "$bundle/restore.sh"; do
+    "$bundle/vigiloom-agent.service" "$bundle/vigiloom-updater.service" "$bundle/remove.sh" "$bundle/restore.sh" "$bundle/change-server.sh"; do
     [[ -f $source ]] || fail 'The installer bundle is incomplete.'
 done
 for destination in "$agent_root" "$updater_root" "$tools_root" "$agent_state" "$updater_state" \
@@ -106,7 +106,7 @@ agent_gid=$(id -g vigiloom-agent)
 [[ -d /var/lib/vigiloom ]] || install -d -m 0755 /var/lib/vigiloom
 [[ -d /etc/vigiloom ]] || install -d -m 0755 /etc/vigiloom
 install -d -m 0755 "$agent_root/initial" "$updater_root" "$tools_root"
-install -m 0755 "$bundle/remove.sh" "$bundle/restore.sh" "$tools_root/"
+install -m 0755 "$bundle/remove.sh" "$bundle/restore.sh" "$bundle/change-server.sh" "$tools_root/"
 install -d -o vigiloom-agent -g vigiloom-agent -m 0700 "$agent_state"
 install -d -m 0700 "$updater_state"
 cp -a -- "$agent_source/." "$agent_root/initial/"

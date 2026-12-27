@@ -155,10 +155,15 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     new(AgentLogSourceKind.TextFile, "update-cursor-test", logPath, true, AgentTextLogMode.SingleLine), actor, token);
                 Assert.AreEqual(HostLogConfigurationStatus.Success, logSource.Status);
                 Assert.IsNotNull(logSource.Source);
-                // Enrollment can finish after the settings worker enters its normal five-minute polling delay.
-                // Restarting the installed service starts the next synchronization without extending the test by minutes.
-                await SetServiceRunningAsync(windows, running: false, token);
-                await SetServiceRunningAsync(windows, running: true, token);
+                // Exercise the packaged maintenance script under the actual service account.
+                // The restart also picks up settings created while enrollment was finishing.
+                string alternate = new UriBuilder(server) { Host = "localhost" }.Uri.AbsoluteUri;
+                Assert.AreNotEqual(server.AbsoluteUri, alternate);
+                if (windows)
+                    await RunAsync("powershell.exe", token, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        Path.Combine(bundle, "change-server.ps1"), "-Server", alternate);
+                else
+                    await RunAsync("sudo", token, "-n", "bash", Path.Combine(bundle, "change-server.sh"), "--server", alternate);
                 DateTimeOffset? appliedAt = null;
                 await WaitUntilAsync(async () =>
                 {

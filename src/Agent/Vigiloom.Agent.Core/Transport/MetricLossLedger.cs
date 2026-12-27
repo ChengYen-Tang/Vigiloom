@@ -83,7 +83,7 @@ public sealed class MetricLossLedger : IAsyncDisposable
     internal static MetricLossSnapshot? ReadLocked(IdentityVault.Session session, AgentSettingsOwner owner, Guid? expectedWriter = null)
     {
         if (!File.Exists(Path.Combine(session.DirectoryPath, "metric-loss.db"))) return null;
-        using SqliteConnection connection = Open(session.DirectoryPath, owner, readOnly: true);
+        using SqliteConnection connection = Open(session.DirectoryPath, owner, SqliteOpenMode.ReadOnly);
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT ledger_id, started_ticks, batches, records, unknown, writer FROM loss_state WHERE singleton = 1";
         using SqliteDataReader reader = command.ExecuteReader();
@@ -178,12 +178,27 @@ public sealed class MetricLossLedger : IAsyncDisposable
             throw new InvalidOperationException("The metric loss ledger owner has changed.");
     }
 
-    private static SqliteConnection Open(string directory, AgentSettingsOwner owner, bool readOnly = false)
+    internal static void ChangeServer(AgentSettingsOwner owner, string destination)
+    {
+        string path = Path.Combine(owner.StateDirectory, "metric-loss.db");
+        if (!File.Exists(path)) return;
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Unexpected metric loss ledger link.");
+        using SqliteConnection connection = Open(owner.StateDirectory, owner, SqliteOpenMode.ReadWrite);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "UPDATE loss_state SET server = $destination WHERE singleton = 1 AND agent_id = $agent AND server = $previous";
+        command.Parameters.AddWithValue("$destination", destination);
+        command.Parameters.AddWithValue("$agent", owner.AgentId.ToString("D"));
+        command.Parameters.AddWithValue("$previous", owner.Server);
+        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("Metric loss ledger owner changed.");
+    }
+
+    private static SqliteConnection Open(string directory, AgentSettingsOwner owner, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
     {
         SqliteConnection connection = new(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, "metric-loss.db"), Pooling = false, DefaultTimeout = 5,
-            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate
+            Mode = mode
         }.ToString());
         try
         {
@@ -191,8 +206,8 @@ public sealed class MetricLossLedger : IAsyncDisposable
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
             long version = (long)command.ExecuteScalar()!;
-            if (version is not (0 or 1) || readOnly && version != 1) throw new InvalidDataException("Unsupported metric loss ledger format.");
-            if (!readOnly)
+            if (version != 1 && !(version == 0 && mode == SqliteOpenMode.ReadWriteCreate)) throw new InvalidDataException("Unsupported metric loss ledger format.");
+            if (mode != SqliteOpenMode.ReadOnly)
             {
                 command.CommandText = "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL";
                 command.ExecuteNonQuery();

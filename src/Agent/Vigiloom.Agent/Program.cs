@@ -10,6 +10,12 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 
+if (args is ["change-server", ..])
+{
+    Environment.ExitCode = await ChangeServerCommand.RunAsync(args[1..]);
+    return;
+}
+
 if (args is ["check-runtime"])
 {
     _ = System.Globalization.CultureInfo.GetCultureInfo("en-US");

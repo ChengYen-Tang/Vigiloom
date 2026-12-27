@@ -73,7 +73,7 @@ public static class AgentHost
         client.MaxResponseContentBufferSize = 64 * 1024;
     }
 
-    private static SocketsHttpHandler CreateHandler() => new()
+    internal static SocketsHttpHandler CreateHandler() => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
