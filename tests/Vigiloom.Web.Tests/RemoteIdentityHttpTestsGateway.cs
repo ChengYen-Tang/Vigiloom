@@ -333,6 +333,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         Assert.AreEqual("powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1", copied);
                         if (Environment.GetEnvironmentVariable("VIGILOOM_AGENT_UI_SCREENSHOT") is { Length: > 0 } screenshot)
                             await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
+                        await VerifyInstallCopyFallbackAsync(page, Address(browserGateway.Services));
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices");
                         await page.GetByRole(AriaRole.Link, new() { Name = "新增 Ping 設備", Exact = true }).ClickAsync();
                         ILocator editor = page.GetByRole(AriaRole.Dialog, new() { Name = "新增 Ping 設備", Exact = true });
@@ -411,6 +412,30 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
         Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
         return string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0]));
     }
+    private static async Task VerifyInstallCopyFallbackAsync(IPage page, string gateway)
+    {
+        await page.GotoAsync(gateway + "/devices/agent-install?platform=Linux");
+        ILocator copy = page.GetByRole(AriaRole.Button, new() { Name = "複製安裝指令", Exact = true });
+        ILocator feedback = page.Locator("[data-copy-feedback]");
+        const string command = "sudo bash ./install.sh";
+        // Loopback exposes the Clipboard API even over HTTP. Simulate a plain HTTP LAN origin.
+        await page.EvaluateAsync("() => { Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); }");
+        await copy.ClickAsync();
+        await Assertions.Expect(feedback).ToHaveTextAsync("已複製");
+        await page.EvaluateAsync("delete navigator.clipboard");
+        Assert.AreEqual(command, await page.EvaluateAsync<string>("navigator.clipboard.readText()"));
+
+        await page.EvaluateAsync("""
+            () => {
+                Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } } });
+                document.execCommand = () => false;
+            }
+            """);
+        await copy.ClickAsync();
+        await Assertions.Expect(feedback).ToHaveTextAsync("請手動複製指令");
+        Assert.AreEqual(command, await page.EvaluateAsync<string>("window.getSelection().toString()"));
+    }
+
     private sealed class MonitoringTestHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)

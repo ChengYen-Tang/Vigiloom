@@ -113,18 +113,39 @@ retry.addEventListener("click", async () => {
     }
 });
 
+async function copyInstallCommand(command) {
+    if (navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(command.textContent);
+            return true;
+        } catch {
+            // The browser may only support copying the user's current selection.
+        }
+    }
+
+    // HTTP on a LAN has no Clipboard API. Keep the selection for manual copy on failure.
+    const selection = window.getSelection();
+    if (!selection) return false;
+    selection.selectAllChildren(command);
+    try {
+        if (!document.execCommand?.("copy")) return false;
+    } catch {
+        return false;
+    }
+    selection.removeAllRanges();
+    return true;
+}
+
 document.addEventListener("click", async ({ target }) => {
     const button = target instanceof Element ? target.closest("[data-copy-install]") : null;
     if (!button) return;
-    const command = document.getElementById("install-command");
-    const feedback = button.closest(".install-command")?.querySelector("[data-copy-feedback]");
+    const block = button.closest(".install-command");
+    const command = block?.querySelector("code");
+    const feedback = block?.querySelector("[data-copy-feedback]");
     if (!command || !feedback) return;
-    try {
-        await navigator.clipboard.writeText(command.textContent);
-        feedback.textContent = feedback.dataset.success;
-    } catch {
-        feedback.textContent = feedback.dataset.manual;
-    }
+    feedback.textContent = "";
+    const copied = await copyInstallCommand(command);
+    feedback.textContent = copied ? feedback.dataset.success : feedback.dataset.manual;
 });
 
 window.vigiloomSession = async () => {
