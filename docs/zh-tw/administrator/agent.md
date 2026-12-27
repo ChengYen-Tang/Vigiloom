@@ -50,6 +50,28 @@ Agent 和 Updater 預設略過 Gateway 的 HTTPS 憑證檢查，首次註冊、�
 - 找不到主機時，在目標電腦確認 Gateway 網址可達、安裝已完成且 Agent 服務正在執行。
 - 心跳正常但某類資料為空時，先核對主機採集設定、日誌來源和時間範圍。全平台預設值在 **平台管理 → Agent 全域設定**。
 
+## 變更已安裝 Agent 的伺服器網址
+
+同一套 Vigiloom 更換 IP、網域或連接埠時，在目標主機解壓對應平台及 CPU 的新版安裝包。從解壓目錄執行下列指令，不必尋找安裝位置或重新註冊。即使舊網址已離線、主機仍安裝 1.0.3，也可以使用含換址腳本的完整新版安裝包。
+
+**Windows**（以系統管理員身分開啟 PowerShell）
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\change-server.ps1
+```
+
+**Linux**
+
+```bash
+sudo bash ./change-server.sh
+```
+
+腳本會顯示目前網址並詢問新網址。批次部署時，可在 Windows 指令後加上 `-Server https://monitor.example.com:7043/`，Linux 則加上 `--server https://monitor.example.com:7043/`。
+
+請先確認新網址可信。腳本沿用原本的憑證驗證設定，會使用現有 Agent 憑證向新網址核對 Agent ID 和設備 ID。執行時會短暫停止 Agent 和 Updater，更新兩者的連線設定後重新啟動。核對失敗時保留原設定，啟動失敗時嘗試還原。設備歷史與待送資料都會保留。
+
+完成後在 **主機與更新** 確認原主機的心跳時間持續更新。若要改連另一套獨立平台，需另外註冊。
+
 <a id="uninstall"></a>
 
 ## 移除本機 Agent
