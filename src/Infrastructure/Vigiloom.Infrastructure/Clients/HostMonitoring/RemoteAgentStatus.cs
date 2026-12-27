@@ -7,10 +7,9 @@ namespace Vigiloom.Infrastructure.Clients.HostMonitoring;
 
 public sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring, IVirtualMachineReader
 {
-    public async Task<VmOverview?> ReadAsync(Guid deviceId, Guid? vmId, int hours, CancellationToken token)
+    public async Task<VmOverview?> ReadAsync(Guid deviceId, CancellationToken token)
     {
-        string filter = vmId is Guid id ? $"&vmId={id:D}" : "";
-        using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/virtual-machines?hours={hours}{filter}", token);
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/virtual-machines", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<VmOverview>(cancellationToken: token);

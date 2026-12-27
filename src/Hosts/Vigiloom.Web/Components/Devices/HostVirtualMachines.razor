@@ -1,6 +1,4 @@
 @using Vigiloom.Contracts.Agent
-@using Vigiloom.Web.Client.Components
-@using Microsoft.AspNetCore.WebUtilities
 @inject IVirtualMachineReader Reader
 @inject ILogger<HostVirtualMachines> Logger
 
@@ -51,9 +49,8 @@
                 <tbody>
                 @foreach (VirtualMachine vm in snapshot.Items.OrderBy(vm => vm.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    bool open = selected == vm.Id;
-                    <tr class="@(open ? "selected-vm" : null)">
-                        <th scope="row"><a href="@(open ? BaseUrl : Link(vm.Id, hours))" aria-expanded="@open.ToString().ToLowerInvariant()">@vm.Name</a>
+                    <tr>
+                        <th scope="row"><strong>@vm.Name</strong>
                             <small>@(vm.OperatingSystem ?? Unknown)</small></th>
                         <td data-label="@State"><span class="@Tone(vm.Power)">@Power(vm.Power)</span></td>
                         <td data-label="@Uptime">@Duration(vm.UptimeSeconds)</td>
@@ -62,45 +59,6 @@
                         <td data-label="@Disk">@Bytes(vm.DiskCapacityBytes)</td>
                         <td data-label="@Network"><span>↓ @Rate(vm.ReceiveBytesPerSecond)</span> <span>↑ @Rate(vm.SendBytesPerSecond)</span></td>
                     </tr>
-                    @if (open)
-                    {
-                        <tr><td colspan="7" class="vm-history">
-                            <div class="heading">
-                                <strong>@vm.Name · @T("效能歷史", "性能历史", "Performance history")</strong>
-                                <nav class="tabs" aria-label="@T("時間範圍", "时间范围", "Time range")">
-                                    @foreach (int range in Ranges)
-                                    {
-                                        <a href="@Link(vm.Id, range)" aria-current="@(range == hours ? "page" : null)">@range h</a>
-                                    }
-                                </nav>
-                            </div>
-                            @if (!data.History.Any(s => s.CpuPercent.HasValue || s.MemoryBytes.HasValue || s.ReceiveBytesPerSecond.HasValue || s.SendBytesPerSecond.HasValue))
-                            {
-                                <p>@T("此時段沒有樣本", "此时段没有样本", "No samples in this interval")</p>
-                            }
-                            else
-                            {
-                                <div class="vm-charts">
-                                    @if (data.History.Any(s => s.CpuPercent.HasValue))
-                                    {
-                                        <div><strong>CPU · %</strong>
-                                        <TimeSeriesChart @rendermode="InteractiveAuto" Title="CPU" Points="@(Series(s => s.CpuPercent))" Unit="%" ValueColor="#71ecd4" ShowDataTable="false" Height="185px" /></div>
-                                    }
-                                    @if (data.History.Any(s => s.MemoryBytes.HasValue))
-                                    {
-                                        <div><strong>@Memory · MiB</strong>
-                                        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Memory" Points="@(Series(s => s.MemoryBytes / MiB))" Unit="MiB" ValueColor="#96caff" ShowDataTable="false" Height="185px" /></div>
-                                    }
-                                    @if (data.History.Any(s => s.ReceiveBytesPerSecond.HasValue || s.SendBytesPerSecond.HasValue))
-                                    {
-                                        <div><strong>@Network · KiB/s</strong>
-                                        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Network" Points="@(Series(s => s.ReceiveBytesPerSecond / 1024, s => s.SendBytesPerSecond / 1024))" Unit="KiB/s"
-                                            ValueLabel="@Receive" ComparisonLabel="@Send" ValueColor="#71ecd4" ComparisonColor="#ffbd78" ShowDataTable="false" Height="185px" /></div>
-                                    }
-                                </div>
-                            }
-                        </td></tr>
-                    }
                 }
                 </tbody>
             </table></div>
@@ -110,15 +68,9 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
-    [Parameter, EditorRequired] public string BaseUrl { get; set; } = "";
-    [SupplyParameterFromQuery(Name = "vm")] private string? Vm { get; set; }
-    [SupplyParameterFromQuery(Name = "hours")] private string? Range { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private const double MiB = 1048576d;
-    private static readonly int[] Ranges = [1, 6, 12, 24];
     private VmOverview? data;
-    private Guid? selected;
-    private int hours;
     private bool failed;
     private static string Unknown => T("未知", "未知", "Unknown");
     private static string Title => T("虛擬機器", "虚拟机", "Virtual machine");
@@ -132,30 +84,13 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        selected = Guid.TryParse(Vm, out Guid id) ? id : null;
-        hours = int.TryParse(Range, out int value) && Ranges.Contains(value) ? value : 1;
         failed = false;
-        try { data = await Reader.ReadAsync(Id, selected, hours, HttpContext.RequestAborted); }
+        try { data = await Reader.ReadAsync(Id, HttpContext.RequestAborted); }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
             failed = true;
             Logger.LogWarning(ex, "Cannot load virtual machines for device {Id}", Id);
         }
-    }
-
-    private string Link(Guid vm, int range) => QueryHelpers.AddQueryString(BaseUrl,
-        new Dictionary<string, string?> { ["vm"] = vm.ToString("D"), ["hours"] = range.ToString() });
-
-    private TimeSeriesPoint[] Series(Func<VmPerformance, double?> first, Func<VmPerformance, double?>? second = null)
-    {
-        List<TimeSeriesPoint> points = [];
-        foreach (VmPerformance sample in data!.History)
-        {
-            if (points.Count > 0 && sample.At - points[^1].Time > TimeSpan.FromSeconds(VmBatch.IntervalSeconds * 2))
-                points.Add(new(points[^1].Time.AddSeconds(VmBatch.IntervalSeconds), null));
-            points.Add(new(sample.At, first(sample), second?.Invoke(sample)));
-        }
-        return [.. points];
     }
 
     private static string Tone(VmPower state) => state switch { VmPower.Running => "good", VmPower.Error => "bad", _ => "muted" };

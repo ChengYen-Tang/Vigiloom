@@ -1448,45 +1448,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.ToTable("VmInventories", "agent");
                 });
 
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.VmSample", b =>
-                {
-                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
-
-                    b.Property<Guid>("AgentId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("At")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<double?>("CpuPercent")
-                        .HasColumnType("float");
-
-                    b.Property<long?>("MemoryBytes")
-                        .HasColumnType("bigint");
-
-                    b.Property<double?>("ReceiveBytesPerSecond")
-                        .HasColumnType("float");
-
-                    b.Property<double?>("SendBytesPerSecond")
-                        .HasColumnType("float");
-
-                    b.Property<Guid>("VmId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("RowId");
-
-                    b.HasIndex("At");
-
-                    b.HasIndex("AgentId", "VmId", "At")
-                        .IsUnique();
-
-                    b.ToTable("VmSamples", "agent");
-                });
-
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentReplayGeneration", b =>
                 {
                     b.HasOne("Vigiloom.HostMonitoring.Domain.AgentReplayPolicy", null)

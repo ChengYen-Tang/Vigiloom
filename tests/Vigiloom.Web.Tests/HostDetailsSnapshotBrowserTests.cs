@@ -441,11 +441,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         ILocator panel = page.Locator(".vm-fleet");
-        await panel.GetByRole(AriaRole.Link, new() { Name = "build-01" }).ClickAsync();
-        await panel.GetByText("24 h", new() { Exact = true }).ClickAsync();
-        await Assertions.Expect(panel.Locator("a[aria-current=page]")).ToHaveTextAsync("24 h");
+        await Assertions.Expect(panel).ToContainTextAsync("build-01");
         Assert.AreEqual(deviceId, machines.LastDevice);
-        Assert.AreEqual(24, machines.LastRange);
+        await Assertions.Expect(panel.Locator("button, a, canvas")).ToHaveCountAsync(0);
         await Assertions.Expect(panel.GetByText("已關機")).ToBeVisibleAsync();
         if (visual) await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "vm-desktop.png"), FullPage = true });
         await page.SetViewportSizeAsync(390, 844);
@@ -469,20 +467,17 @@ public sealed class HostDetailsSnapshotBrowserTests
     {
         private readonly Guid guest = Guid.CreateVersion7();
         public Guid LastDevice { get; private set; }
-        public int LastRange { get; private set; }
         public VmCollection Status { get; set; }
         public bool Empty { get; set; }
-        public Task<VmOverview?> ReadAsync(Guid deviceId, Guid? vmId, int hours, CancellationToken token)
+        public Task<VmOverview?> ReadAsync(Guid deviceId, CancellationToken token)
         {
             LastDevice = deviceId;
-            LastRange = hours;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             VmBatch batch = new(VmBatch.Version, Guid.CreateVersion7(), now, Hypervisor.HyperV, Status,
                 Status == VmCollection.Complete && !Empty
                     ? [new(guest, "build-01", VmPower.Running, "Ubuntu", 64030, 4, 24, 4294967296, 68719476736, 4200, 9000),
                        new(Guid.CreateVersion7(), "archive", VmPower.Off)] : []);
-            return Task.FromResult<VmOverview?>(new(batch, false, vmId == guest
-                ? [new(now.AddMinutes(-1), 14, 2000000000, 920, 720), new(now, 24, 4294967296, 4200, 9000)] : []));
+            return Task.FromResult<VmOverview?>(new(batch, false));
         }
     }
 

@@ -35,12 +35,6 @@ internal static class HostMetricRetentionCore
             )
             DELETE FROM expired;
             DECLARE @samples int = @@ROWCOUNT;
-            WITH expired AS (
-                SELECT TOP (@batchSize) * FROM [agent].[VmSamples]
-                WHERE [At] < @cutoff ORDER BY [At], [RowId]
-            )
-            DELETE FROM expired;
-            SET @samples += @@ROWCOUNT;
 
             -- The history query uses retained raw samples for a bucket crossing the cutoff.
             WITH expired AS (

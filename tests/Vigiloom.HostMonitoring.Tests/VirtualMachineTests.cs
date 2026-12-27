@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.HostMonitoring.Application;
-using Vigiloom.HostMonitoring.Application.HostMetrics;
 using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Testing.SqlServer;
 
@@ -26,7 +25,7 @@ public sealed class VirtualMachineTests(TestContext context)
     }
 
     [TestMethod, TestCategory("Integration"), TestCategory("Database")]
-    public Task StoresAtomicSnapshotsAndScopesHistoryToCurrentRegistration() =>
+    public Task StoresAtomicSnapshotsAndScopesReadsToCurrentRegistration() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
@@ -52,21 +51,16 @@ public sealed class VirtualMachineTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.Accepted, await Send(current with
                 { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddMinutes(-1), Items = [vm with { Name = "prior" }] }));
             Assert.IsTrue((await monitoring.GetAsync(device, registration, token)).HasVirtualization);
-            VmOverview? view = await monitoring.ReadMachinesAsync(device, registration, vm.Id, 1, token);
+            VmOverview? view = await monitoring.ReadMachinesAsync(device, registration, token);
             Assert.IsNotNull(view);
             Assert.AreEqual(vm, view.Snapshot.Items.Single());
-            Assert.HasCount(2, view.History);
-            Assert.AreEqual(20d, view.History[0].CpuPercent);
-            Assert.IsNull(await monitoring.ReadMachinesAsync(device with { Generation = 2 }, registration, vm.Id, 1, token));
-            Assert.IsNull(await monitoring.ReadMachinesAsync(device, registration with { RevokedAt = now }, vm.Id, 1, token));
-            await db.VmSamples.Where(x => x.At < now).ExecuteUpdateAsync(s => s.SetProperty(x => x.At, now.AddDays(-2)), token);
-            await HostMetricRetentionCore.RunBatchAsync(db, token);
-            Assert.AreEqual(1, await db.VmSamples.CountAsync(token));
+            Assert.AreEqual(1, await db.VmInventories.CountAsync(token));
+            Assert.IsNull(await monitoring.ReadMachinesAsync(device with { Generation = 2 }, registration, token));
+            Assert.IsNull(await monitoring.ReadMachinesAsync(device, registration with { RevokedAt = now }, token));
             Assert.AreEqual(BatchReceiptStatus.Accepted, await Send(current with
                 { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddSeconds(1), Items = [], Provider = Hypervisor.None }));
             Assert.IsFalse((await monitoring.GetAsync(device, registration, token)).HasVirtualization);
             await HostDeviceDeletion.ExecuteAsync(db, new(identity.DeviceId, [identity.AgentId]), token);
-            Assert.IsFalse(await db.VmSamples.AnyAsync(token));
             Assert.IsFalse(await db.VmInventories.AnyAsync(token));
         }, context.CancellationToken);
 }

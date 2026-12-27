@@ -240,7 +240,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         else if (machines is not null)
         {
             if (enqueuedAt > policyTime.AddSeconds(AgentInboxPolicyLimits.FutureSkewSeconds)) return BatchReceiptStatus.TimestampAhead;
-            await VirtualMachineStore.WriteAsync(db, agentId, machines, payload, policyTime, token);
+            await VirtualMachineStore.WriteAsync(db, agentId, machines, payload, token);
         }
         HostSecurityBatch? securityBatch = null;
         if (securityKind is not null)

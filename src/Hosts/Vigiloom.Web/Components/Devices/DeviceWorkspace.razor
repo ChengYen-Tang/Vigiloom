@@ -100,7 +100,7 @@
                     @if (StreamingPanel.CanStream(HttpContext)) { <StreamingPanel>@panel</StreamingPanel> }
                     else { @panel }
                     break;
-                case "vms": <HostVirtualMachines Id="Id" BaseUrl="@Link("vms")" /> break;
+                case "vms": <HostVirtualMachines Id="Id" /> break;
                 case "inventory": <HostInventory Id="Id" Group="Group" /> break;
                 case "processes": <HostRuntime Id="Id" Group="Group" /> break;
                 case "logs" when IsDialogBackground: break;

@@ -30,12 +30,12 @@ internal static class HostAgentStatusEndpoints
             DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
             return overview is null ? Results.NotFound() : Results.Ok(await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token));
         });
-        app.MapGet("/internal/v1/devices/{id:guid}/virtual-machines", async (Guid id, Guid? vmId, int? hours,
+        app.MapGet("/internal/v1/devices/{id:guid}/virtual-machines", async (Guid id,
             IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
         {
             DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
             if (overview is null) return Results.NotFound();
-            VmOverview? result = await monitoring.ReadMachinesAsync(overview.Device, overview.Registration, vmId, hours ?? 1, token);
+            VmOverview? result = await monitoring.ReadMachinesAsync(overview.Device, overview.Registration, token);
             return result is null ? Results.NotFound() : Results.Ok(result);
         });
         app.MapGet("/internal/v1/devices/{id:guid}/agent-log-status", async (Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>

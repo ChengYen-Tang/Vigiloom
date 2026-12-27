@@ -13,14 +13,11 @@ public sealed record VirtualMachine(Guid Id, string Name, VmPower Power, string?
     long? MemoryBytes = null, long? DiskCapacityBytes = null, double? ReceiveBytesPerSecond = null,
     double? SendBytesPerSecond = null);
 
-public sealed record VmPerformance(DateTimeOffset At, double? CpuPercent, long? MemoryBytes,
-    double? ReceiveBytesPerSecond, double? SendBytesPerSecond);
-
-public sealed record VmOverview(VmBatch Snapshot, bool Stale, IReadOnlyList<VmPerformance> History);
+public sealed record VmOverview(VmBatch Snapshot, bool Stale);
 
 public interface IVirtualMachineReader
 {
-    Task<VmOverview?> ReadAsync(Guid deviceId, Guid? vmId, int hours, CancellationToken token);
+    Task<VmOverview?> ReadAsync(Guid deviceId, CancellationToken token);
 }
 
 // One atomic host snapshot. Hypervisor UUIDs are opaque and scoped to the reporting Agent.
