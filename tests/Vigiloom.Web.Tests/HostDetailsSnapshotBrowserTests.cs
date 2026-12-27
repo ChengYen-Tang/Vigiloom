@@ -349,7 +349,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             throw new NotSupportedException();
     }
 
-    private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
+    private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId, SnapshotMachines? machines = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
@@ -366,7 +366,8 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
                 services.RemoveAll<IHostPerformanceReader>(); services.AddSingleton<IHostPerformanceReader>(client);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
-                services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
+                services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus(machines is not null));
+                if (machines is not null) services.AddSingleton<IVirtualMachineReader>(machines);
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
                 services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
@@ -422,9 +423,72 @@ public sealed class HostDetailsSnapshotBrowserTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
         }
     }
-    private sealed class SnapshotStatus : IPingStatusReader, IAgentStatusReader
+    [TestMethod]
+    public Task VirtualMachinesStayOnTheHost() => IdentityCases.ExecuteAsync(async (identity, token) =>
     {
-        public Task<AgentConnectionStatus?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentConnectionStatus?>(new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90));
+        Guid deviceId = Guid.CreateVersion7(); SnapshotClient data = new();
+        SnapshotMachines machines = new();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, data, deviceId, machines);
+        bool visual = Environment.GetEnvironmentVariable("VIGILOOM_VISUAL_QA") == "1";
+        factory.UseKestrel(visual ? 5043 : 0); factory.StartServer();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
+        string destination = $"/devices/{deviceId:D}?tab=vms";
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        ILocator panel = page.Locator(".vm-fleet");
+        await panel.GetByRole(AriaRole.Link, new() { Name = "build-01" }).ClickAsync();
+        await panel.GetByText("24 h", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(panel.Locator("a[aria-current=page]")).ToHaveTextAsync("24 h");
+        Assert.AreEqual(deviceId, machines.LastDevice);
+        Assert.AreEqual(24, machines.LastRange);
+        await Assertions.Expect(panel.GetByText("已關機")).ToBeVisibleAsync();
+        if (visual) await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "vm-desktop.png"), FullPage = true });
+        await page.SetViewportSizeAsync(390, 844);
+        await Assertions.Expect(panel.GetByText("build-01", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(panel.Locator("thead")).ToBeHiddenAsync();
+        Assert.IsTrue(await panel.Locator(".table").EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth + 1"));
+        if (visual) await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "vm-mobile.png"), FullPage = true });
+        machines.Status = VmCollection.PermissionDenied;
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("沒有讀取");
+        machines.Status = VmCollection.Failed;
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("採集失敗");
+        machines.Status = VmCollection.Complete;
+        machines.Empty = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("沒有虛擬機器");
+    }, TestContext.CancellationToken);
+
+    private sealed class SnapshotMachines : IVirtualMachineReader
+    {
+        private readonly Guid guest = Guid.CreateVersion7();
+        public Guid LastDevice { get; private set; }
+        public int LastRange { get; private set; }
+        public VmCollection Status { get; set; }
+        public bool Empty { get; set; }
+        public Task<VmOverview?> ReadAsync(Guid deviceId, Guid? vmId, int hours, CancellationToken token)
+        {
+            LastDevice = deviceId;
+            LastRange = hours;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            VmBatch batch = new(VmBatch.Version, Guid.CreateVersion7(), now, Hypervisor.HyperV, Status,
+                Status == VmCollection.Complete && !Empty
+                    ? [new(guest, "build-01", VmPower.Running, "Ubuntu", 64030, 4, 24, 4294967296, 68719476736, 4200, 9000),
+                       new(Guid.CreateVersion7(), "archive", VmPower.Off)] : []);
+            return Task.FromResult<VmOverview?>(new(batch, false, vmId == guest
+                ? [new(now.AddMinutes(-1), 14, 2000000000, 920, 720), new(now, 24, 4294967296, 4200, 9000)] : []));
+        }
+    }
+
+    private sealed class SnapshotStatus(bool virtualization = false) : IPingStatusReader, IAgentStatusReader
+    {
+        public Task<AgentConnectionStatus?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentConnectionStatus?>(new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90) { HasVirtualization = virtualization });
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(new DevicePingStatus(id, []));
         public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<Vigiloom.Contracts.Resources.PingDeviceSnapshot> devices, CancellationToken token) =>
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
