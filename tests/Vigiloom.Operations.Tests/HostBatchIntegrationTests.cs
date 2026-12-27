@@ -316,6 +316,16 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, server, token)).Status);
                 if (rabbitPort is null)
                 {
+                    VirtualMachine guest = new(Guid.CreateVersion7(), "worker", VmPower.Running, CpuPercent: 42);
+                    VmBatch vmReport = new(VmBatch.Version, Guid.CreateVersion7(), DateTimeOffset.UtcNow, Hypervisor.Kvm, VmCollection.Complete, [guest]);
+                    AgentBatchClient sender = new(client, TimeProvider.System);
+                    Vigiloom.Agent.Core.Configuration.AgentSettingsOwner owner = new(identity.AgentId, server.AbsoluteUri, vault.StateDirectory);
+                    Assert.AreEqual(BatchSendResult.Delivered, await sender.SendMachinesAsync(vault, owner, vmReport, token));
+                    VmOverview? view = await hostClient.GetFromJsonAsync<VmOverview>($"internal/v1/devices/{identity.DeviceId:D}/virtual-machines", token);
+                    Assert.IsNotNull(view);
+                    Assert.AreEqual(guest, view.Snapshot.Items.Single());
+                    Assert.IsFalse(view.Stale);
+                    Assert.AreEqual(BatchSendResult.NotRegistered, await sender.SendMachinesAsync(vault, owner with { AgentId = Guid.CreateVersion7() }, vmReport, token));
                     IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
                     SecurityHost::Vigiloom.Security.SecurityWorkHandler worker = new(config, new SingleHttpClientFactory(hostClient));
                     await worker.ExecuteAsync(new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(writer.Batches[^1]), Guid.CreateVersion7().ToString()), token);

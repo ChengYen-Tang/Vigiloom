@@ -60,6 +60,7 @@ public static class AgentHost
         builder.Services.AddHostedService<BatchWorker>();
         // Stop the producer before the sender during default sequential shutdown.
         builder.Services.AddHostedService<MetricWorker>();
+        builder.Services.AddHostedService<VirtualMachineWorker>();
         builder.Services.AddHostedService<LogWorker>();
         builder.Services.AddHostedService<InventoryWorker>();
         builder.Services.AddHostedService<Vigiloom.Agent.Hosting.Integrity.IntegrityWorker>();

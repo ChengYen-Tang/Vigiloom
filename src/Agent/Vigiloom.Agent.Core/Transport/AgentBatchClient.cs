@@ -22,6 +22,26 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
     private long? deferredYaraStartSince;
     private AgentSettingsOwner? restoredOwner;
 
+    // These snapshots supersede one another. A disconnected host must not queue old VM ownership.
+    public async Task<BatchSendResult> SendMachinesAsync(IdentityVault vault, AgentSettingsOwner owner, VmBatch batch, CancellationToken token)
+    {
+        Uri expected = IdentityClient.NormalizeServer(new Uri(owner.Server));
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        if (identity is null || identity.AgentId != owner.AgentId)
+            return mismatch ? BatchSendResult.ServerMismatch : BatchSendResult.NotRegistered;
+        string credential = $"vla_{owner.AgentId:D}.{identity.MachineSecret}";
+        byte[] payload = batch.Encode();
+        using MemoryStream? compressed = await CompressIfUsefulAsync(payload, token);
+        using HttpResponseMessage response = await SendAsync(expected, credential, payload, compressed, token);
+        return response.StatusCode switch
+        {
+            HttpStatusCode.NoContent => BatchSendResult.Delivered,
+            HttpStatusCode.BadRequest when !SupportsSchema(response, VmBatch.Version) => BatchSendResult.Deferred,
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => BatchSendResult.Unauthorized,
+            _ => BatchSendResult.Retry
+        };
+    }
+
     public async Task<BatchSendOutcome> SendNextAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
         Uri expected = IdentityClient.NormalizeServer(server);

@@ -30,6 +30,16 @@ Open **Processes & connections** and check the snapshot time. Search **Process s
 
 A **Partial snapshot** can still list processes with missing details such as start times. Compare timestamps across snapshots because a PID may be reused.
 
+## Check virtual machines on a host
+
+Install the matching Agent and Updater on a Hyper-V or KVM host and enable performance collection. **Virtual machines** appears in the host details after the first report. Hosts without a hypervisor have no such tab. On Linux, install `virsh` locally and give the Agent account read-only access to `qemu:///system`. On Windows, the Updater reads local Hyper-V information for the Agent.
+
+The list refreshes about once a minute. Check power state and report time before comparing CPU, memory, virtual disk capacity and network rates. Disk capacity does not measure free space inside the guest. Unavailable values show **Unknown**. KVM CPU and network rates require two samples. Guest OS and uptime may be unavailable.
+
+During cluster migration, expand **UUID** to distinguish guests with identical names. Each host reports independently, so both may briefly list the guest. It disappears from the source after the next successful inventory. A snapshot older than three minutes is marked stale. Do not use it to infer current placement. For an access or collection error, check the host permissions, services and tools.
+
+Vigiloom keeps only the latest VM snapshot for each host. To see performance history for a guest, [install the Agent](agent.md) inside it and open that guest's host details.
+
 <a id="logs"></a>
 
 ## Filter host logs
