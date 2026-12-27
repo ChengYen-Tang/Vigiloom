@@ -25,6 +25,7 @@ public sealed record VmBatch(int SchemaVersion, Guid BatchId, DateTimeOffset Enq
     [property: JsonRequired] Hypervisor Provider, [property: JsonRequired] VmCollection Status,
     IReadOnlyList<VirtualMachine> Items)
 {
+    public const string WindowsPipeName = "Vigiloom.HyperV.ReadOnly";
     public const int Version = 15;
     public const int IntervalSeconds = 60;
     private static readonly JsonSerializerOptions Options = AgentBatchJson.CreateOptions<VirtualMachine>();

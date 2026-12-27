@@ -160,11 +160,18 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     private async Task ServeWindowsInventoryAsync(Settings settings, CancellationToken token)
     {
         if (!OperatingSystem.IsWindows()) return;
-        try { await WindowsInventoryListener.RunAsync(new SecurityIdentifier(settings.AgentSid!), token); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error)
+        SecurityIdentifier sid = new(settings.AgentSid!);
+        await Task.WhenAll(ServeAsync("Windows Update", WindowsInventoryListener.RunAsync),
+            ServeAsync("Hyper-V", WindowsInventoryListener.RunHyperVAsync));
+
+        async Task ServeAsync(string name, Func<SecurityIdentifier, CancellationToken, Task> serve)
         {
-            logger.LogWarning(error, "Windows Update inventory is unavailable. Agent updates remain active.");
+            try { await serve(sid, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                logger.LogWarning(error, "{Name} inventory is unavailable. Agent updates remain active.", name);
+            }
         }
     }
 
