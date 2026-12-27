@@ -1,0 +1,113 @@
+@using Vigiloom.Contracts.Agent
+@inject IVirtualMachineReader Reader
+@inject ILogger<HostVirtualMachines> Logger
+
+<section class="card vm-fleet">
+    @if (failed)
+    {
+        <p role="alert" class="bad">@T("暫時無法讀取虛擬機器", "暂时无法读取虚拟机", "Virtual machines temporarily unavailable")</p>
+    }
+    else if (data is null)
+    {
+        <p role="status">@T("暫無虛擬機器資料", "暂无虚拟机数据", "No virtual machine data")</p>
+    }
+    else
+    {
+        VmBatch snapshot = data.Snapshot;
+        <div class="heading">
+            <h2>@(snapshot.Provider == Hypervisor.HyperV ? "Hyper-V" : "KVM")
+                @if (!data.Stale && snapshot.Status == VmCollection.Complete)
+                {
+                    <small>@snapshot.Items.Count(vm => vm.Power == VmPower.Running) / @snapshot.Items.Count @T("執行中", "运行中", "running")</small>
+                }
+            </h2>
+            <small>@ConsoleText.Time(snapshot.EnqueuedAt) UTC</small>
+        </div>
+        @if (data.Stale)
+        {
+            <p role="status" class="warn">@T("資料已過期，以下為上次回報", "数据已过期，以下为上次上报", "Stale data · Last report shown")</p>
+        }
+        @if (snapshot.Status == VmCollection.PermissionDenied)
+        {
+            <p role="status" class="warn">@T("Agent 沒有讀取虛擬機器的權限", "Agent 没有读取虚拟机的权限", "Agent lacks permission to read virtual machines")</p>
+        }
+        else if (snapshot.Status == VmCollection.Failed)
+        {
+            <p role="alert" class="bad">@T("虛擬機器採集失敗", "虚拟机采集失败", "Virtual machine collection failed")</p>
+        }
+        else if (snapshot.Items.Count == 0)
+        {
+            <p class="muted">@T("這台主機沒有虛擬機器", "这台主机没有虚拟机", "No virtual machines on this host")</p>
+        }
+        else
+        {
+            <div class="table"><table>
+                <thead><tr>
+                    <th>@Title</th><th>@State</th><th>@Uptime</th><th>CPU</th>
+                    <th>@Memory</th><th>@Disk</th><th>@Network</th>
+                </tr></thead>
+                <tbody>
+                @foreach (VirtualMachine vm in snapshot.Items.OrderBy(vm => vm.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    <tr>
+                        <th scope="row"><strong>@vm.Name</strong>
+                            <small>@(vm.OperatingSystem ?? Unknown)</small>
+                            <details data-live-detail="vm-@vm.Id"><summary>UUID</summary><code>@vm.Id</code></details>
+                        </th>
+                        <td data-label="@State"><span class="@(data.Stale ? "muted" : Tone(vm.Power))">@Power(vm.Power)</span></td>
+                        <td data-label="@Uptime">@Duration(vm.UptimeSeconds)</td>
+                        <td data-label="CPU">@Value(vm.CpuPercent, "%") @if (vm.Processors is int count) { <small>@count vCPU</small> }</td>
+                        <td data-label="@Memory">@Bytes(vm.MemoryBytes)</td>
+                        <td data-label="@Disk">@Bytes(vm.DiskCapacityBytes)</td>
+                        <td data-label="@Network"><span>↓ @Rate(vm.ReceiveBytesPerSecond)</span> <span>↑ @Rate(vm.SendBytesPerSecond)</span></td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private const double MiB = 1048576d;
+    private VmOverview? data;
+    private bool failed;
+    private static string Unknown => T("未知", "未知", "Unknown");
+    private static string Title => T("虛擬機器", "虚拟机", "Virtual machine");
+    private static string State => T("狀態", "状态", "Status");
+    private static string Uptime => T("運行時間", "运行时间", "Uptime");
+    private static string Memory => T("記憶體", "内存", "Memory");
+    private static string Disk => T("磁碟容量", "磁盘容量", "Disk capacity");
+    private static string Receive => T("接收", "接收", "Receive");
+    private static string Send => T("傳送", "发送", "Send");
+    private static string Network => $"{Receive} / {Send}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        failed = false;
+        try { data = await Reader.ReadAsync(Id, HttpContext.RequestAborted); }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        {
+            failed = true;
+            Logger.LogWarning(ex, "Cannot load virtual machines for device {Id}", Id);
+        }
+    }
+
+    private static string Tone(VmPower state) => state switch { VmPower.Running => "good", VmPower.Error => "bad", _ => "muted" };
+    private static string Power(VmPower state) => state switch
+    {
+        VmPower.Running => T("執行中", "运行中", "Running"),
+        VmPower.Off => T("已關機", "已关机", "Off"),
+        VmPower.Paused => T("已暫停", "已暂停", "Paused"),
+        VmPower.Saved => T("已儲存", "已保存", "Saved"),
+        VmPower.Error => T("異常", "异常", "Error"),
+        _ => Unknown
+    };
+    private static string Duration(long? seconds) => seconds is long s
+        ? $"{(s >= 86400 ? $"{s / 86400} d " : "")}{s / 3600 % 24:00}:{s / 60 % 60:00}:{s % 60:00}" : Unknown;
+    private static string Value(double? value, string unit) => value is null ? Unknown : ConsoleText.Number(value, unit);
+    private static string Bytes(long? bytes) => bytes >= MiB * 1024 ? Value(bytes / (MiB * 1024), "GiB") : Value(bytes / MiB, "MiB");
+    private static string Rate(double? rate) => rate >= MiB ? Value(rate / MiB, "MiB/s") : Value(rate / 1024, "KiB/s");
+}

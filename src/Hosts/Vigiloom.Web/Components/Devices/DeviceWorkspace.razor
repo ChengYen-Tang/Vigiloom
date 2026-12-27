@@ -61,7 +61,10 @@
             {
                 @foreach ((string key, string label) in HostTabs)
                 {
-                    <a href="@Link(key)" aria-current="@(Active == key ? "page" : null)">@label</a>
+                    @if (key != "vms" || agent?.HasVirtualization == true)
+                    {
+                        <a href="@Link(key)" aria-current="@(Active == key ? "page" : null)">@label</a>
+                    }
                 }
             }
             else
@@ -97,6 +100,7 @@
                     @if (StreamingPanel.CanStream(HttpContext)) { <StreamingPanel>@panel</StreamingPanel> }
                     else { @panel }
                     break;
+                case "vms": <HostVirtualMachines Id="Id" /> break;
                 case "inventory": <HostInventory Id="Id" Group="Group" /> break;
                 case "processes": <HostRuntime Id="Id" Group="Group" /> break;
                 case "logs" when IsDialogBackground: break;
@@ -155,6 +159,7 @@
     private string? groupName;
     private static (string Key, string Label)[] HostTabs =>
         [("performance", T("效能", "性能", "Performance")), ("ping", T("Ping 歷史", "Ping 历史", "Ping history")), ("agent", "Agent"), ("inventory", T("主機盤點", "主机盘点", "Inventory")),
+        ("vms", T("虛擬機器", "虚拟机", "Virtual machines")),
         ("processes", T("程序與連線", "进程与连接", "Processes & connections")), ("logs", T("日誌", "日志", "Logs")), ("security", T("完整性與安全", "完整性与安全", "Integrity & security"))];
     private string Active
     {
@@ -165,6 +170,7 @@
             if (Tab == "ping" || path.EndsWith("/ping", StringComparison.Ordinal) || path.EndsWith("/ping-history", StringComparison.Ordinal))
                 return "ping";
             if (device?.DeepMonitoring != true) return "device";
+            if (Tab == "vms" && agent?.HasVirtualization == true) return "vms";
             return Tab is "agent" or "inventory" or "processes" or "logs" or "security" ? Tab : "performance";
         }
     }

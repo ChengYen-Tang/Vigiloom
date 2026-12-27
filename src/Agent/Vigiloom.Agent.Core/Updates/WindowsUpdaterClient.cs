@@ -36,6 +36,21 @@ public static partial class WindowsUpdaterClient
         return response.Status;
     }
 
+    public static async Task<IReadOnlyList<VirtualMachine>> ReadMachinesAsync(CancellationToken token)
+    {
+        await using NamedPipeClientStream pipe = CreateClient(VmBatch.WindowsPipeName);
+        await pipe.ConnectAsync(2000, token);
+        VerifyServer(pipe.SafePipeHandle);
+        VmBatch result = await BoundedJsonFrame.ReadAsync<VmBatch>(pipe, token, AgentBatchCodec.MaximumBytes);
+        await pipe.WriteAsync(new byte[] { 1 }, token);
+        return result.Status switch
+        {
+            VmCollection.Complete => result.Items,
+            VmCollection.PermissionDenied => throw new UnauthorizedAccessException(),
+            _ => throw new InvalidDataException("Hyper-V collection failed.")
+        };
+    }
+
     public static async Task<WindowsUpdateScan> ReadWindowsUpdatesAsync(CancellationToken token)
     {
         WindowsUpdateScan local = await WindowsUpdateReader.ReadAsync(token);

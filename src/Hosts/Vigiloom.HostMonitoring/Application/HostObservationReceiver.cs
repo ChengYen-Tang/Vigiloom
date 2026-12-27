@@ -34,6 +34,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         if (agentId.Version != 7) return BatchReceiptStatus.Unauthorized;
         IReadOnlyList<AgentRuntimeMessage>? runtimeItems = null;
         IReadOnlyList<AgentMetricPoint>? metricItems = null;
+        VmBatch? machines = null;
         AgentLogBatch? logBatch = null;
         InventoryChunk? inventory = null;
         YaraStartBatch? yaraStart = null;
@@ -53,6 +54,11 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             batchId = metrics!.BatchId;
             enqueuedAt = metrics.EnqueuedAt;
             metricItems = metrics.Items;
+        }
+        else if ((schemaVersion is null or VmBatch.Version) && VmBatch.TryRead(payload.Span, out machines))
+        {
+            batchId = machines.BatchId;
+            enqueuedAt = machines.EnqueuedAt;
         }
         else if ((schemaVersion is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(payload.Span, out logBatch))
         {
@@ -205,7 +211,9 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
 
         DateTimeOffset now = clock.GetUtcNow();
         state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
-        ReceivedBatch receipt = new(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
+        int count = machines is not null ? Math.Max(1, machines.Items.Count) :
+            securityKind is null && yaraStart is null ? ids.Length : securityItems;
+        ReceivedBatch receipt = new(agentId, batchId, digest, enqueuedAt, now, count, payload.Length,
             policyTime, policyTime.AddDays(policy.ReceiptRetentionDays));
         db.ReceivedBatches.Add(receipt);
         if (logBatch is not null) db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
@@ -228,6 +236,11 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
                     WHERE previous.AgentId = {agentId} AND previous.MessageId = requested.Id
                 );
                 """, token);
+        }
+        else if (machines is not null)
+        {
+            if (enqueuedAt > policyTime.AddSeconds(AgentInboxPolicyLimits.FutureSkewSeconds)) return BatchReceiptStatus.TimestampAhead;
+            await VirtualMachineStore.WriteAsync(db, agentId, machines, payload, token);
         }
         HostSecurityBatch? securityBatch = null;
         if (securityKind is not null)
