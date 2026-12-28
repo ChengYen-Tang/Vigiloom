@@ -22,7 +22,7 @@ internal static class PropertyReader
         XElement filter = new(Vim + "specSet",
             Properties("HostSystem", "name", "summary.hardware", "summary.config.product", "summary.quickStats",
                 "config.network.pnic", "config.network.vnic", "config.service.service", "vm"),
-            Properties("Datastore", "summary"),
+            Properties("Datastore", "summary", "info"),
             Properties("VirtualMachine", "name", "summary.config", "summary.quickStats", "runtime.powerState",
                 "runtime.host", "guest.guestFullName", "config.hardware.device"),
             new XElement(Vim + "objectSet", Reference("obj", "ContainerView", id), new XElement(Vim + "skip", true),

@@ -12,7 +12,8 @@ public sealed record EsxiTarget(Guid DeviceId, string Address, byte[] Version, b
     public const int PageSize = 128;
 }
 
-public sealed record EsxiDatastore(string Name, bool? Shared, long? CapacityBytes, long? FreeBytes);
+public enum EsxiStorage { Unknown, Local, Remote, Shared }
+public sealed record EsxiDatastore(string Name, EsxiStorage Storage, long? CapacityBytes, long? FreeBytes);
 public sealed record EsxiService(string Key, string Label, bool? Running);
 public sealed record EsxiTraffic(string Adapter, double? ReceivedBytesPerSecond, double? SentBytesPerSecond);
 

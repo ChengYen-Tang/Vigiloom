@@ -26,7 +26,7 @@ internal static class Mapping
         if (used > capacity) used = null;
         VirtualMachine[]? machines = Machines(host, rows, mhz);
         EsxiDatastore[] datastores = rows.Where(row => row.Type == "Datastore")
-            .DistinctBy(row => row.Id).Select(row => Store(row["summary"])).OfType<EsxiDatastore>().ToArray();
+            .DistinctBy(row => row.Id).Select(Store).OfType<EsxiDatastore>().ToArray();
         EsxiService[]? services = host["config.service.service"]?.Elements()
             .Where(item => Text(item, "key") is not null)
             .Select(item => new EsxiService(Text(item, "key")!, Text(item, "label") ?? Text(item, "key")!,
@@ -53,13 +53,23 @@ internal static class Mapping
         return adapters.ToArray();
     }
 
-    private static EsxiDatastore? Store(XElement? summary)
+    private static EsxiDatastore? Store(InventoryObject row)
     {
+        XElement? summary = row["summary"];
         if (Text(summary, "name") is not string name) return null;
         bool accessible = Flag(summary, "accessible") == true;
         long? capacity = accessible ? Number(summary, "capacity") : null;
         long? free = accessible ? Number(summary, "freeSpace") : null;
-        return new(name, Flag(summary, "multipleHostAccess"), capacity, free > capacity ? null : free);
+        // HostAgent cannot generally confirm whether another host also mounts this datastore.
+        EsxiStorage storage = Flag(summary, "multipleHostAccess") == true ? EsxiStorage.Shared :
+            Flag(row["info"]?.Element(Vim + "vmfs"), "local") switch
+            {
+                true => EsxiStorage.Local,
+                false => EsxiStorage.Remote,
+                null when Text(summary, "type") is "NFS" or "NFS41" or "vsan" => EsxiStorage.Remote,
+                _ => EsxiStorage.Unknown
+            };
+        return new(name, storage, capacity, free > capacity ? null : free);
     }
 
     // A missing or inconsistent view can happen mid-migration. Do not turn it into a successful empty report.

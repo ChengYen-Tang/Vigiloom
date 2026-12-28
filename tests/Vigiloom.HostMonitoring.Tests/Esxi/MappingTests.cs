@@ -27,8 +27,23 @@ public sealed class MappingTests
         Assert.AreEqual(1073741824L, snapshot.Sample.MemoryUsedBytes);
         Assert.AreEqual("192.0.2.1", snapshot.Inventory.Kernel.Single().Addresses.Single());
         Assert.IsEmpty(snapshot.Inventory.Physical.Single().Addresses);
-        Assert.AreEqual(new EsxiDatastore("NAS", true, 100, 10), snapshot.Inventory.Datastores.Single());
+        Assert.AreEqual(new EsxiDatastore("NAS", EsxiStorage.Shared, 100, 10), snapshot.Inventory.Datastores.Single());
         Assert.IsEmpty(snapshot.Machines!);
+    }
+
+    [TestMethod]
+    public void DirectHostDistinguishesLocalDisksFromRemoteAndUnknownBacking()
+    {
+        InventoryObject vmfs = new("Datastore", "one", new()
+        {
+            ["summary"] = Value("<name>ssd</name><type>VMFS</type>"),
+            ["info"] = Value("<vmfs><local>true</local></vmfs>")
+        }, []);
+        InventoryObject nfs = new("Datastore", "two", new() { ["summary"] = Value("<name>nas</name><type>NFS41</type>") }, []);
+        InventoryObject other = new("Datastore", "three", new() { ["summary"] = Value("<name>unknown</name>") }, []);
+        HostSnapshot result = Mapping.Snapshot([Host(), vmfs, nfs, other], Time);
+        Assert.AreSequenceEqual(new[] { EsxiStorage.Local, EsxiStorage.Remote, EsxiStorage.Unknown },
+            result.Inventory.Datastores.Select(store => store.Storage));
     }
 
     [TestMethod]
