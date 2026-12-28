@@ -38,7 +38,7 @@
                 <MonitoringFilters Path="/devices" Group="Group" />
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                     <a class="button" href="/devices/agent/install">@T("安裝 Agent", "安装 Agent", "Install Agent")</a>
-                    <a class="button primary" aria-haspopup="dialog" href="@Link(Number, form: "new")">@T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device")</a>
+                    <a class="button primary" aria-haspopup="dialog" href="@Link(Number, form: "new")">@T("新增設備", "新增设备", "Add device")</a>
                 </AuthorizeView>
             </div>
         </div>
@@ -105,7 +105,7 @@
                             <td class="resource-name">
                                 <a href="@DetailLink(device.Id)">@device.Name</a>
                             </td>@if (canRead) { <td class="resource-target">@device.Address</td> }
-                            <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
+                            <td>@(device.IsEsxi ? "VMware ESXi" : device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
                             @if (!Archived)
                             {
                                 <td class="resource-status"><span class="status-mark @Tone(device.Reachability)">@PingLabel(device.Reachability, device.Enabled)</span>
@@ -229,7 +229,7 @@
             {
                 if (Filter is Reachability filter && (!device.Enabled || (status?.State ?? Reachability.Unknown) != filter)) return;
                 if (matches++ < skip || page.Count == size) return;
-                page.Add(ToRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled, status));
+                page.Add(ToRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled, status, device.IsEsxi));
             });
             if (!overview.Value.Ping.Unavailable)
             {
@@ -289,12 +289,12 @@
             ? new Dictionary<Guid, PingOverviewStatus>()
             : await Services.GetRequiredService<IPingStatusReader>().GetOverviewAsync(active, token);
         return batch.Items.Select(device => ToRow(device.Id, device.Name, device.Address, device.DeepMonitoring,
-            device.Enabled, pingStates.GetValueOrDefault(device.Id))).ToArray();
+            device.Enabled, pingStates.GetValueOrDefault(device.Id), device.IsEsxi)).ToArray();
     }
 
-    private static DeviceRow ToRow(Guid id, string name, string address, bool deepMonitoring, bool enabled, PingOverviewStatus? state) =>
+    private static DeviceRow ToRow(Guid id, string name, string address, bool deepMonitoring, bool enabled, PingOverviewStatus? state, bool isEsxi) =>
         new(id, name, address, deepMonitoring, enabled, state?.State ?? Reachability.Unknown,
-            state?.MeasuredAt, state?.Target == address ? null : state?.Target);
+            state?.MeasuredAt, state?.Target == address ? null : state?.Target, isEsxi);
 
     internal static PingDeviceSnapshot ToSnapshot(DeviceDetails item) =>
         new(item.Id, Convert.FromBase64String(item.Version), [item.Address, .. item.AdditionalTargets]);
@@ -320,5 +320,5 @@
     };
 
     private sealed record DeviceRow(Guid Id, string Name, string? Address, bool DeepMonitoring, bool Enabled,
-        Reachability Reachability, DateTimeOffset? MeasuredAt, string? OtherTarget = null);
+        Reachability Reachability, DateTimeOffset? MeasuredAt, string? OtherTarget = null, bool IsEsxi = false);
 }

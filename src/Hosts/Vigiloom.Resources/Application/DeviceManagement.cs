@@ -44,7 +44,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             from agent in registrations.DefaultIfEmpty()
             orderby device.Name, device.RowId
             select new OverviewDevice(device.Id, device.Name, device.Address, device.DeepMonitoring, device.IsEnabled,
-                device.Version, device.AgentAuthorizationGeneration,
+                device.Version, device.AgentAuthorizationGeneration, device.EsxiCredentials != null,
                 agent == null ? null : new AgentRegistrationSummary(agent.Id, agent.DeviceGeneration, agent.CreatedAt, null)))
             .ToArrayAsync(token);
         int deviceCount = Math.Min(candidates.Length, pageSize);
@@ -59,7 +59,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             DeviceAgentOverview? agent = device.DeepMonitoring
                 ? new(new DeviceAgentState(device.Id, device.AgentGeneration, device.Enabled), device.Registration) : null;
             items[i] = new(device.Id, device.Name, device.Address, byDevice[device.Id].ToArray(), device.DeepMonitoring,
-                device.Enabled, device.Version, agent);
+                device.Enabled, device.Version, agent, device.IsEsxi);
         }
         return new(items, page, pageSize, HasMore: candidates.Length > pageSize);
     }
@@ -99,7 +99,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     }
 
     private sealed record OverviewDevice(Guid Id, string Name, string Address, bool DeepMonitoring, bool Enabled,
-        byte[] Version, long AgentGeneration, AgentRegistrationSummary? Registration);
+        byte[] Version, long AgentGeneration, bool IsEsxi, AgentRegistrationSummary? Registration);
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {
