@@ -131,6 +131,12 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 builder.UseSetting("Services:Resources:Url", resourcesAddress);
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.UseSetting("RabbitMQ:Enabled", "false");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IDataProtectionProvider>();
+                    services.AddSingleton<IDataProtectionProvider>(keys);
+                    services.AddHttpClient("HostSession").ConfigurePrimaryHttpMessageHandler(() => new EsxiHandler());
+                });
             });
             host.UseKestrel(0);
             host.StartServer();
@@ -335,12 +341,32 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                             await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
                         await VerifyInstallCopyFallbackAsync(page, Address(browserGateway.Services));
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices");
-                        await page.GetByRole(AriaRole.Link, new() { Name = "新增 Ping 設備", Exact = true }).ClickAsync();
-                        ILocator editor = page.GetByRole(AriaRole.Dialog, new() { Name = "新增 Ping 設備", Exact = true });
+                        await page.GetByRole(AriaRole.Link, new() { Name = "新增設備", Exact = true }).ClickAsync();
+                        ILocator editor = page.GetByRole(AriaRole.Dialog, new() { Name = "新增設備", Exact = true });
+                        await Assertions.Expect(editor.Locator(".esxi-login")).ToBeHiddenAsync();
                         await editor.GetByLabel("設備名稱", new() { Exact = true }).FillAsync("Device created in dialog");
                         await editor.GetByLabel("主要目標", new() { Exact = true }).FillAsync("figma-preview.example");
                         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
                         await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Device created in dialog", Exact = true })).ToBeVisibleAsync();
+                        await page.GetByRole(AriaRole.Link, new() { Name = "新增設備", Exact = true }).ClickAsync();
+                        await editor.GetByLabel("VMware ESXi").CheckAsync();
+                        await editor.GetByLabel("設備名稱", new() { Exact = true }).FillAsync("ESXi test");
+                        await editor.GetByLabel("主要目標", new() { Exact = true }).FillAsync("esx.example.org");
+                        await editor.GetByLabel("ESXi 帳號", new() { Exact = true }).FillAsync("readonly");
+                        await editor.GetByLabel("ESXi 密碼", new() { Exact = true }).FillAsync("test-only-key");
+                        await editor.GetByRole(AriaRole.Button, new() { Name = "測試連線" }).ClickAsync();
+                        await Assertions.Expect(editor.Locator("output")).ToHaveTextAsync("已連線");
+                        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+                        ILocator row = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "ESXi test" });
+                        await Assertions.Expect(row).ToContainTextAsync("VMware ESXi");
+                        await row.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
+                        await Assertions.Expect(page.Locator(".host-workspace")).ToContainTextAsync("ESXi API");
+                        await page.GetByRole(AriaRole.Link, new() { Name = "編輯設備" }).ClickAsync();
+                        await Assertions.Expect(page.Locator(".esxi-login")).ToBeVisibleAsync();
+                        Assert.DoesNotContain("test-only-key", await page.ContentAsync());
+                        await page.Locator("#device-name").FillAsync("ESXi renamed");
+                        await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+                        await Assertions.Expect(page.Locator(".host-workspace h1")).ToContainTextAsync("ESXi renamed");
                     }
                     finally { Directory.Delete(installerCache, recursive: true); }
                 }
@@ -434,6 +460,30 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
         await copy.ClickAsync();
         await Assertions.Expect(feedback).ToHaveTextAsync("請手動複製指令");
         Assert.AreEqual(command, await page.EvaluateAsync<string>("window.getSelection().toString()"));
+    }
+
+    private sealed class EsxiHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("https://esx.example.org/sdk", request.RequestUri?.AbsoluteUri);
+            System.Xml.Linq.XElement call = System.Xml.Linq.XElement.Parse(await request.Content!.ReadAsStringAsync(token))
+                .Elements().Last().Elements().Single();
+            string method = call.Name.LocalName;
+            string result = method switch
+            {
+                "RetrieveServiceContent" => "<returnval><about><apiType>HostAgent</apiType></about><sessionManager type='SessionManager'>session</sessionManager><viewManager type='ViewManager'>view</viewManager><rootFolder type='Folder'>root</rootFolder><propertyCollector type='PropertyCollector'>props</propertyCollector></returnval>",
+                "CreateContainerView" => "<returnval type='ContainerView'>view-1</returnval>",
+                "RetrievePropertiesEx" => "<returnval><objects><obj type='HostSystem'>host</obj><propSet><name>name</name><val>esx01</val></propSet><propSet><name>vm</name><val/></propSet></objects></returnval>",
+                _ => ""
+            };
+            HttpResponseMessage response = new(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"<s:Envelope xmlns:s='http://schemas.xmlsoap.org/soap/envelope/'><s:Body><{method}Response xmlns='urn:vim25'>{result}</{method}Response></s:Body></s:Envelope>")
+            };
+            if (method == "Login") response.Headers.Add("Set-Cookie", "vmware_soap_session=test; Path=/sdk; Secure");
+            return response;
+        }
     }
 
     private sealed class MonitoringTestHandler : HttpMessageHandler

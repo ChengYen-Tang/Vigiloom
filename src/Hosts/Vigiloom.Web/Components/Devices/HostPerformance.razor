@@ -1,6 +1,7 @@
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.HostMonitoring
+@inject IEsxiMonitoring EsxiReader
 @inject IHostMonitoringClient Host
 @inject IHostPerformanceReader Performance
 @inject TimeProvider Clock
@@ -18,7 +19,7 @@
                 <table aria-label="@DiskSpace">
                     <thead>
                         <tr>
-                            <th scope="col">@T("磁碟", "磁盘", "Volume")</th>
+                            <th scope="col">@(Device.IsEsxi ? "Datastore" : T("磁碟", "磁盘", "Volume"))</th>
                             <th scope="col">@UsedLabel</th>
                             <th scope="col">@Available</th>
                             <th scope="col">@T("總容量", "总容量", "Capacity")</th>
@@ -28,7 +29,7 @@
                         @foreach ((HostMetricValue total, double? available) in volumes)
                         {
                             bool smallVolume = total.Value < GiB;
-                            <tr @key="total.Dimension">
+                            <tr>
                                 <th scope="row">@(total.Dimension ?? "—")</th>
                                 <td>
                                     <div class="disk-usage">
@@ -48,7 +49,7 @@
                         }
                     </tbody>
                 </table>
-                @if (sampleTime is null) { <small>@SampleAt(volumes[0].Total.OccurredAt)</small> }
+                @if (!Device.IsEsxi && sampleTime is null) { <small>@SampleAt(volumes[0].Total.OccurredAt)</small> }
             }
             else if (metricError is null)
             {
@@ -65,7 +66,10 @@
                     @foreach (int interval in Intervals) { <a href="@Navigation.GetUriWithQueryParameter("minutes", interval)">@RangeLabel(interval)</a> }
                 </nav>
             </details>
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@ThresholdLink">@T("調整閾值", "调整阈值", "Edit threshold")</a></AuthorizeView>
+            @if (!Device.IsEsxi)
+            {
+                <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" aria-haspopup="dialog" href="@ThresholdLink">@T("調整閾值", "调整阈值", "Edit threshold")</a></AuthorizeView>
+            }
         </div>
     </div>
     @if (metricError is not null)
@@ -86,28 +90,31 @@
     }
     @if (metricError is null)
     {
-        <HostTraffic Device="Device" Snapshot="network" Until="sampleEnd"
+        <HostTraffic Device="Device" EsxiSamples="esxiSamples" Inventory="Esxi?.Inventory" Snapshot="network" Until="sampleEnd"
                      Minutes="minutes" RangeLabel="@RangeLabel(minutes)" />
     }
-    <div class="heading heartbeat-reading">
-        <small>
-            @if (sampleTime is not null)
-            {
-                <span>@T("採樣時間", "采样时间", "Sampled") @sampleTime</span>
-            }
-            @if (Connection?.State == AgentConnectionState.Offline)
-            {
-                <strong class="warn">@T("Agent 心跳中斷", "Agent 心跳中断", "Agent heartbeat lost")</strong>
-                @if (PingReachable) { <text> · @T("Ping 仍可達", "Ping 仍可达", "Ping still reachable")</text> }
-            }
-            @if (Connection?.LastHeartbeatAt is DateTimeOffset heartbeat)
-            {
-                <span>@T("最後心跳", "最后心跳", "Last heartbeat") @ConsoleText.Time(heartbeat) UTC</span>
-            }
-            else { <span>@T("無心跳資料", "无心跳数据", "No heartbeat data")</span> }
-        </small>
-        <a href="@DeviceLink("", "agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a>
-    </div>
+    @if (!Device.IsEsxi)
+    {
+        <div class="heading heartbeat-reading">
+            <small>
+                @if (sampleTime is not null)
+                {
+                    <span>@T("採樣時間", "采样时间", "Sampled") @sampleTime</span>
+                }
+                @if (Connection?.State == AgentConnectionState.Offline)
+                {
+                    <strong class="warn">@T("Agent 心跳中斷", "Agent 心跳中断", "Agent heartbeat lost")</strong>
+                    @if (PingReachable) { <text> · @T("Ping 仍可達", "Ping 仍可达", "Ping still reachable")</text> }
+                }
+                @if (Connection?.LastHeartbeatAt is DateTimeOffset heartbeat)
+                {
+                    <span>@T("最後心跳", "最后心跳", "Last heartbeat") @ConsoleText.Time(heartbeat) UTC</span>
+                }
+                else { <span>@T("無心跳資料", "无心跳数据", "No heartbeat data")</span> }
+            </small>
+            <a href="@DeviceLink("", "agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a>
+        </div>
+    }
 </section>
 
 @code {
@@ -116,6 +123,8 @@
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public AgentConnectionStatus? Connection { get; set; }
     [Parameter] public bool PingReachable { get; set; }
+    [Parameter] public EsxiOverview? Esxi { get; set; }
+    private EsxiSample[] esxiSamples = [];
     private HostMetricValue[] network = [];
     private DateTimeOffset sampleEnd;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -163,6 +172,17 @@
         minutes = int.TryParse(HttpContext.Request.Query["minutes"], out int requested) && Intervals.Contains(requested) ? requested : 30;
         DateTimeOffset from = until.AddMinutes(-minutes);
         CancellationToken token = HttpContext.RequestAborted;
+        if (Device.IsEsxi)
+        {
+            try { ReadEsxi(await EsxiReader.PerformanceAsync(Id, from, until, token)); }
+            catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                metricError = MetricsUnavailable;
+                Logger.LogWarning(ex, "Could not read ESXi performance for device {DeviceId}.", Id);
+            }
+            loading = false;
+            return;
+        }
         HostMetricValue[]? samples;
         try
         {
@@ -193,6 +213,42 @@
         sampleTime = cpuTime == SampleAt(memoryAt) && volumes.Length > 0 && cpuTime == SampleAt(volumes[0].Total.OccurredAt)
             ? cpuTime : null;
         loading = false;
+    }
+
+    private void ReadEsxi(EsxiSample[] samples)
+    {
+        esxiSamples = samples;
+        EsxiSample? last = samples.LastOrDefault();
+        cpu = last?.CpuPercent is double value ? new(last.Time, last.Time, AgentMetricKind.CpuTotalPercent, "esxi", null, value) : null;
+        memory = last?.MemoryUsedBytes / GiB;
+        memoryAt = last?.Time;
+        sampleTime = last?.Time == Esxi?.ObservedAt ? SampleAt(last?.Time) : null;
+        capacity = Esxi?.Inventory?.MemoryBytes / GiB;
+        if (Esxi is { Inventory: { } inventory, ObservedAt: DateTimeOffset at })
+        {
+            volumes = inventory.Datastores.Where(store => store.CapacityBytes > 0).Select(store =>
+            {
+                string suffix = store.Storage switch
+                {
+                    EsxiStorage.Shared => T(" · 共用", " · 共享", " · Shared"),
+                    EsxiStorage.Remote => T(" · 遠端", " · 远程", " · Remote"),
+                    EsxiStorage.Local => T(" · 本機", " · 本地", " · Local"),
+                    _ => ""
+                };
+                HostMetricValue total = new(at, at, AgentMetricKind.VolumeTotalBytes, "esxi", store.Name + suffix, store.CapacityBytes!.Value);
+                return (total, (double?)store.FreeBytes);
+            }).ToArray();
+        }
+        List<TimeSeriesPoint> trend = [];
+        DateTimeOffset? previous = null;
+        foreach (EsxiSample sample in samples)
+        {
+            if (previous is DateTimeOffset prior && sample.Time - prior > TimeSpan.FromMinutes(2))
+                trend.Add(new(prior.AddMinutes(1), null));
+            trend.Add(new(sample.Time, sample.CpuPercent));
+            previous = sample.Time;
+        }
+        points = cpu is not null || samples.Any(item => item.CpuPercent.HasValue) ? trend.ToArray() : [];
     }
 
     private async Task ReadThresholdAsync(HostMetricValue latest, CancellationToken token)

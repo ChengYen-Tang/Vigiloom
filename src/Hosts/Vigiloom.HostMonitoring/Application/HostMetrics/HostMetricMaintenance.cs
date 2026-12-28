@@ -27,6 +27,8 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
     public async Task RetainAsync(CancellationToken token)
     {
         Stopwatch elapsed = Stopwatch.StartNew();
+        await using (HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token))
+            await Esxi.EsxiStore.RetainAsync(db, token);
         long samples = 0, rollups = 0;
         while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {

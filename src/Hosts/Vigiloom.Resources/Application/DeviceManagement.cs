@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.DataProtection;
+using Vigiloom.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -15,7 +17,8 @@ namespace Vigiloom.Resources.Application;
 
 /// <summary>Owns device state and SQL transactions. Callers must authorize the current principal.</summary>
 public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> contexts, TimeProvider clock, IOperationAuditWriter<OperationAudit>? audit = null,
-    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null, GroupAuditOutbox? groupAudit = null, ResourceWork? work = null) : IDeviceManagement
+    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null, GroupAuditOutbox? groupAudit = null, ResourceWork? work = null,
+    IDataProtectionProvider? protection = null) : IDeviceManagement
 {
     public const int PageSize = 50;
     public const int MaxAdditionalTargets = 16;
@@ -41,7 +44,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             from agent in registrations.DefaultIfEmpty()
             orderby device.Name, device.RowId
             select new OverviewDevice(device.Id, device.Name, device.Address, device.DeepMonitoring, device.IsEnabled,
-                device.Version, device.AgentAuthorizationGeneration,
+                device.Version, device.AgentAuthorizationGeneration, device.EsxiCredentials != null,
                 agent == null ? null : new AgentRegistrationSummary(agent.Id, agent.DeviceGeneration, agent.CreatedAt, null)))
             .ToArrayAsync(token);
         int deviceCount = Math.Min(candidates.Length, pageSize);
@@ -56,7 +59,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             DeviceAgentOverview? agent = device.DeepMonitoring
                 ? new(new DeviceAgentState(device.Id, device.AgentGeneration, device.Enabled), device.Registration) : null;
             items[i] = new(device.Id, device.Name, device.Address, byDevice[device.Id].ToArray(), device.DeepMonitoring,
-                device.Enabled, device.Version, agent);
+                device.Enabled, device.Version, agent, device.IsEsxi);
         }
         return new(items, page, pageSize, HasMore: candidates.Length > pageSize);
     }
@@ -96,7 +99,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     }
 
     private sealed record OverviewDevice(Guid Id, string Name, string Address, bool DeepMonitoring, bool Enabled,
-        byte[] Version, long AgentGeneration, AgentRegistrationSummary? Registration);
+        byte[] Version, long AgentGeneration, bool IsEsxi, AgentRegistrationSummary? Registration);
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {
@@ -139,6 +142,8 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         DateTimeOffset now = clock.GetUtcNow();
         Device? device = new(validation.Name, validation.Address, input.DeepMonitoring, now);
+        if (input.Esxi is { } login)
+            device.EsxiCredentials = EsxiCredentials.Seal(protection!, device.Id, validation.Address, login);
         if (!input.Enabled) device.Update(validation.Name, validation.Address, input.DeepMonitoring, false, now);
         if (input.Public) device.SetPublication(true, input.PublicPolicyVersion, now);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
@@ -176,6 +181,11 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
+        if (device.EsxiCredentials is not null && (input.DeepMonitoring || input.Esxi is null && device.Address != validation.Address) ||
+            input.Esxi is not null && device.DeepMonitoring)
+            return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["esxi"] = ["Check monitoring mode and supply credentials for a changed ESXi address."] });
+        if (input.Esxi is { } login)
+            device.EsxiCredentials = EsxiCredentials.Seal(protection!, device.Id, validation.Address, login);
         if (device.IsPublic && input.Publication is not { Public: false } && device.Name != validation.Name && !PublicationPolicy.TryValidateName(validation.Name, out _))
         {
             validation.Errors["name"] = ["公開設備的名稱不能包含 IP 位址或控制字元。"];
@@ -284,7 +294,8 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     }
 
     private static DeviceDetails Map(Device device, IEnumerable<string> targets) => new(device.Id, device.Name, device.Address,
-        targets.ToArray(), device.DeepMonitoring, device.IsEnabled, device.IsArchived, device.CreatedAt, device.UpdatedAt, Convert.ToBase64String(device.Version));
+        targets.ToArray(), device.DeepMonitoring, device.IsEnabled, device.IsArchived, device.CreatedAt, device.UpdatedAt, Convert.ToBase64String(device.Version))
+        { IsEsxi = device.EsxiCredentials is not null };
 
     internal static bool TryVersion(string? text, out byte[] version)
     {
@@ -294,9 +305,11 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         catch (FormatException) { return false; }
     }
 
-    private static Validation Validate(DeviceInput input, bool allowPublic = false)
+    private Validation Validate(DeviceInput input, bool allowPublic = false)
     {
         Validation? result = new();
+        if (input.Esxi is { } login && (protection is null || !login.IsValid() || input.DeepMonitoring || input.Follow is not null))
+            result.Errors["esxi"] = ["Supply valid ESXi credentials without Agent monitoring."];
         result.Name = input.Name?.Trim() ?? "";
         if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(result.Name, out _)))
             result.Errors["public"] = ["請確認設備公開設定，公開的設備名稱不能包含 IP 位址或控制字元。"];

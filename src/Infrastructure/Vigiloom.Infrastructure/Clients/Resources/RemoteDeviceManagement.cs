@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.DataProtection;
+using Vigiloom.Infrastructure.Security;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
@@ -6,7 +8,7 @@ using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Infrastructure.Clients.Resources;
 
-public sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagement
+public sealed class RemoteDeviceManagement(HttpClient client, IDataProtectionProvider? keys = null) : IDeviceManagement
 {
     private const string Root = "internal/v1/device-management";
 
@@ -44,10 +46,15 @@ public sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagemen
     }
 
     public Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token) =>
-        SendAsync(HttpMethod.Post, Root + "/", new DeviceWriteRequest(input, actor), token);
+        SendAsync(HttpMethod.Post, Root + "/", Write(input, actor, Guid.Empty), token);
 
     public Task<DeviceResult> UpdateAsync(Guid id, DeviceInput input, Guid actor, CancellationToken token) =>
-        SendAsync(HttpMethod.Put, $"{Root}/{id:D}", new DeviceWriteRequest(input, actor), token);
+        SendAsync(HttpMethod.Put, $"{Root}/{id:D}", Write(input, actor, id), token);
+
+    private DeviceWriteRequest Write(DeviceInput input, Guid actor, Guid id) =>
+        input.Esxi is null ? new(input, actor) : new(input with { Esxi = null }, actor,
+            EsxiCredentials.Seal(keys ?? throw new InvalidOperationException("Device key ring unavailable."),
+                id, input.Address ?? "", input.Esxi));
 
     public Task<DeviceResult> SetArchivedAsync(Guid id, bool archive, string? expectedVersion, Guid actor, CancellationToken token) =>
         SendAsync(HttpMethod.Post, $"{Root}/{id:D}/archive", new DeviceArchiveRequest(archive, expectedVersion, actor), token);

@@ -6,13 +6,21 @@
 @inject IGroupManagement Groups
 @inject NavigationManager Navigation
 
-<WorkspaceDialog TitleId="device-form-title" Title="@(Id.HasValue ? T("編輯設備", "编辑设备", "Edit device") : T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device"))" CloseUrl="@CloseUrl">
+<WorkspaceDialog TitleId="device-form-title" Title="@(Id.HasValue ? T("編輯設備", "编辑设备", "Edit device") : T("新增設備", "新增设备", "Add device"))" CloseUrl="@CloseUrl">
     @if (error is not null) { <p class="bad" role="alert">@error</p> }
     @if (Input is not null)
     {
         <EditForm Model="Input" FormName="device-form" method="post" OnValidSubmit="SaveAsync" class="form-grid device-editor">
             <DataAnnotationsValidator />
             <input type="hidden" name="Input.Version" value="@Input.Version" />
+            @if (device is not { DeepMonitoring: true } and not { IsEsxi: true })
+            {
+                <fieldset class="target-mode">
+                    <legend>@T("監控方式", "监控方式", "Monitoring method")</legend>
+                    <label class="check"><input type="radio" name="Input.Mode" value="ping" checked="@(Input.Mode != "esxi")" />Ping</label>
+                    <label class="check"><input type="radio" name="Input.Mode" value="esxi" checked="@(Input.Mode == "esxi")" />VMware ESXi</label>
+                </fieldset>
+            }
             <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
             @if (device is { DeepMonitoring: true } && (device.Adapters.Length > 0 || device.Follow is not null))
             {
@@ -54,8 +62,25 @@
                 </fieldset>
             }
             <label class="manual-target">@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required="@(device is not { DeepMonitoring: true })" /><ValidationMessage For="() => Input.Target" /></label>
+            @if (device is not { DeepMonitoring: true })
+            {
+                <fieldset class="esxi-login form-grid">
+                    <legend>ESXi · HTTPS 443</legend>
+                    @if (device?.IsEsxi == true)
+                    {
+                        <small>@T("留空沿用目前帳密。變更主要目標時請重新輸入。", "留空沿用当前账号密码。更改主要目标时请重新输入。", "Leave both fields blank to keep the credentials. Re-enter them when changing the primary target.")</small>
+                    }
+                    <label>@T("ESXi 帳號", "ESXi 账号", "ESXi username")<input name="Input.Username" value="@Input.Username" autocomplete="off" /></label>
+                    <label>@T("ESXi 密碼", "ESXi 密码", "ESXi password")<input name="Input.Password" type="password" autocomplete="new-password" /></label>
+                    <div class="actions">
+                        <button type="button" class="button" data-esxi-test data-pending="@T("連線中…", "连接中…", "Connecting…")"
+                                data-error="@EsxiText.Label(EsxiStatus.Unavailable)" data-required="@MissingLogin">@T("測試連線", "测试连接", "Test connection")</button>
+                        <output aria-live="polite"></output>
+                    </div>
+                </fieldset>
+            }
             <label class="manual-target">@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
-            <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
+            <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用監控", "启用监控", "Enable monitoring")</label>
             @if (options.Length > 0)
             {
                 <fieldset><legend>@T("所屬群組", "所属群组", "Groups")</legend>
@@ -131,6 +156,7 @@
         options = await groups;
         Input ??= new()
         {
+            Mode = device?.IsEsxi == true ? "esxi" : "ping",
             Name = device?.Name ?? "", Target = device?.ManualTargets?.FirstOrDefault() ?? device?.Address ?? "",
             Targets = string.Join("\n", device?.ManualTargets?.Skip(1) ?? device?.AdditionalTargets ?? []),
             TargetMode = device?.Follow is null ? "manual" : "adapters",
@@ -202,8 +228,22 @@
         DeviceGroupEdits groupEdits = new(
             options.Where(option => !option.IsMember && selected.Contains(option.Id)).Select(option => option.Id).ToArray(),
             options.Where(option => option.IsMember && !selected.Contains(option.Id)).Select(option => option.Id).ToArray());
+        EsxiLogin? login = null;
+        if (device?.IsEsxi == true || Input.Mode == "esxi")
+        {
+            if (device?.IsEsxi != true || !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrEmpty(Input.Username) || !string.IsNullOrEmpty(Input.Password))
+            {
+                login = new() { Username = Input.Username?.Trim() ?? "", Password = Input.Password ?? "" };
+                if (!login.IsValid())
+                {
+                    error = MissingLogin;
+                    return;
+                }
+            }
+        }
         DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits,
-            Publication: visibility, Follow: device?.DeepMonitoring == true ? new(Input.AdapterIds ?? [], Input.IncludeIPv6) : null);
+            Publication: visibility, Esxi: login, Follow: device?.DeepMonitoring == true ? new(Input.AdapterIds ?? [], Input.IncludeIPv6) : null);
         DeviceResult result = device is null ? await Devices.CreateAsync(update, actor, token) : await Devices.UpdateAsync(device.Id, update, actor, token);
         if (result.Status == DeviceResultStatus.Success)
         {
@@ -214,8 +254,13 @@
             : string.Join(" ", result.Errors.Values.SelectMany(messages => messages));
     }
 
+    private static string MissingLogin => T("請輸入主要目標及 ESXi 帳密", "请输入主要目标和 ESXi 账号密码", "Enter the primary target and ESXi credentials");
+
     private sealed class Values
     {
+        public string? Mode { get; set; }
+        public string? Username { get; set; }
+        public string? Password { get; set; }
         [Required, StringLength(256)] public string Name { get; set; } = "";
         public string? TargetMode { get; set; }
         public bool FollowsAdapters => TargetMode == "adapters";

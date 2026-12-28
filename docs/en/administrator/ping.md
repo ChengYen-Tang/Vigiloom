@@ -2,13 +2,13 @@
 
 [Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/ping.md)
 
-1. Open **Devices & hosts → Add Ping device**.
+1. Open **Devices & hosts → Add device** and select **Ping**.
 2. Enter a **Device name** and **Primary target**. Use an IP address or domain name reachable from the Network service. Replace the example address `192.0.2.10` with the real target.
-3. Keep **Enable Ping** checked. For a device with multiple addresses, enter one address per line under **Other targets**.
+3. Keep **Enable monitoring** checked. For a device with multiple addresses, enter one address per line under **Other targets**.
 4. Scroll to **Groups**, select the [group](groups.md) you want to join, such as **Taipei office**, then select **Save**. If the target is already in use, check the address before confirming.
 5. In the device list, check **Last measured (UTC)**. Select **View** to inspect Ping history and latency.
 
-![Add Ping device form with Office switch, the example target 192.0.2.10, and Enable Ping selected](../images/ping-device.jpg)
+![Add Ping device form with Office switch, the example target 192.0.2.10, and monitoring enabled](../images/ping-device.jpg)
 
 **Need to change an existing device's group?** Select **Edit** in the device list, update **Groups**, and save.
 

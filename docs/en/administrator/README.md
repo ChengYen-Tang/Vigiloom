@@ -16,6 +16,7 @@ If the platform has no administrator yet, [complete initial setup](../installati
 ## Devices and hosts
 
 - [Add a Ping device](ping.md)
+- [Monitor a VMware ESXi host](esxi.md)
 - [Install an Agent on a host](agent.md)
 - [Inspect host performance, processes and logs](hosts.md)
 - [Check traffic and errors by adapter](hosts.md#traffic)

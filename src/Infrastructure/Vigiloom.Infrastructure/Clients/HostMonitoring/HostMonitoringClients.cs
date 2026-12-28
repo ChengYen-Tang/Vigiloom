@@ -8,6 +8,8 @@ public static class HostMonitoringClients
 {
     public static void AddHostMonitoringClients(this IServiceCollection services)
     {
+        services.AddPlatformClient<RemoteEsxi>("HostMonitoring");
+        services.AddScoped<IEsxiMonitoring>(provider => provider.GetRequiredService<RemoteEsxi>());
         services.AddPlatformClient<RemoteAgentSettings>("HostMonitoring");
         services.AddPlatformClient<RemoteAgentStatus>("HostMonitoring");
         services.AddPlatformClient<RemoteHostLogs>("Operations");

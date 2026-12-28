@@ -1,0 +1,95 @@
+@if (Tab == "logs")
+{
+    <section class="card esxi-details">
+        <div class="heading"><h2>@T("診斷日誌", "诊断日志", "Diagnostic logs")</h2>
+            <small>@T("每個來源最近 100 行", "每个来源最近 100 行", "Latest 100 lines per source")</small></div>
+        @if (Overview?.Diagnostics is not { } diagnostics)
+        {
+            <p>@T("尚無日誌資料", "暂无日志数据", "No log data yet")</p>
+        }
+        else
+        {
+            @if (diagnostics.Status != EsxiStatus.Connected)
+            {
+                <p class="warn">@EsxiText.Label(diagnostics.Status)</p>
+            }
+            else if (diagnostics.Logs.Length == 0)
+            {
+                <p>@T("沒有可用的日誌", "没有可用的日志", "No logs available")</p>
+            }
+            @foreach (EsxiLog log in diagnostics.Logs)
+            {
+                <details data-live-detail="@($"esxi-{log.Source}")">
+                    <summary>@log.Source · @log.Lines.Length</summary>
+                    <pre>@string.Join("\n", log.Lines)</pre>
+                </details>
+            }
+        }
+    </section>
+}
+else if (Overview?.Inventory is { } inventory)
+{
+    @if (Tab == "processes")
+    {
+        <section class="card">
+            <h2>@T("系統服務", "系统服务", "System services")</h2>
+            @if (inventory.Services is not { Length: > 0 } services)
+            {
+                <p>@T("沒有可用的服務資料", "没有可用的服务数据", "Service data unavailable")</p>
+            }
+            else
+            {
+                <ul class="list">
+                    @foreach (EsxiService service in services.OrderBy(item => item.Label))
+                    {
+                        <li class="heading"><span>@service.Label <small>@service.Key</small></span>
+                            <span class="badge @(service.Running == true ? "good" : "")">@(service.Running switch
+                            {
+                                true => T("執行中", "运行中", "Running"),
+                                false => T("已停止", "已停止", "Stopped"),
+                                _ => T("未知", "未知", "Unknown")
+                            })</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+    else
+    {
+        <section class="card esxi-details">
+            <div class="heading"><h2>@inventory.Name</h2><small>@inventory.Product</small></div>
+            <ul class="list">
+                <li class="heading"><small>@T("硬體", "硬件", "Hardware")</small><span>@inventory.Vendor @inventory.Model</span></li>
+                <li class="heading"><small>CPU</small><span>@inventory.Processor · @(inventory.Cores?.ToString() ?? "—") @T("核心", "核心", "cores")</span></li>
+                <li class="heading"><small>@T("記憶體", "内存", "Memory")</small><span>@HostVirtualMachines.Bytes(inventory.MemoryBytes)</span></li>
+                <li class="heading"><small>@T("運行時間", "运行时间", "Uptime")</small><span>@HostVirtualMachines.Duration(inventory.UptimeSeconds)</span></li>
+            </ul>
+        </section>
+        @foreach ((string kind, NetworkAdapterInfo[] adapters) in Interfaces(inventory))
+        {
+            <section class="card esxi-details">
+                <h2>@kind</h2>
+                @if (adapters.Length == 0) { <p>@T("尚無網卡資料", "暂无网卡数据", "No interface data")</p> }
+                <ul class="list">
+                    @foreach (NetworkAdapterInfo adapter in adapters)
+                    {
+                        <li class="heading">
+                            <strong>@adapter.Name</strong>
+                            <span>@string.Join(" · ", adapter.Addresses)</span>
+                            <small>MAC @(adapter.MacAddress ?? "—")</small>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+    [Parameter] public EsxiOverview? Overview { get; set; }
+
+    private static (string, NetworkAdapterInfo[])[] Interfaces(EsxiInventory inventory) =>
+        [(T("實體網卡", "物理网卡", "Physical adapters"), inventory.Physical), ("VMkernel", inventory.Kernel)];
+}

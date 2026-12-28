@@ -22,9 +22,27 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     public DbSet<HostMetric> HostMetrics => Set<HostMetric>();
     public DbSet<HostMetricRollup> HostMetricRollups => Set<HostMetricRollup>();
 
+    internal DbSet<EsxiState> EsxiStates => Set<EsxiState>();
+    internal DbSet<EsxiReading> EsxiReadings => Set<EsxiReading>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("agent");
+        modelBuilder.Entity<EsxiState>(state =>
+        {
+            state.ToTable("EsxiStates");
+            state.HasKey(x => x.DeviceId).IsClustered();
+            state.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<EsxiReading>(reading =>
+        {
+            reading.ToTable("EsxiReadings");
+            reading.HasKey(x => x.RowId).IsClustered();
+            reading.Property(x => x.RowId).UseIdentityColumn();
+            reading.HasIndex(x => new { x.DeviceId, x.OccurredAt }).IsUnique();
+            reading.HasIndex(x => x.OccurredAt);
+            reading.HasOne<EsxiState>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<DeletedHostDevice>(device =>
         {
             device.ToTable("DeletedHostDevices");

@@ -350,6 +350,8 @@ app.MapGet("/status/services/{id:guid}", (Guid id, HttpRequest request) => Resul
     Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapAgentPackageUiEndpoints();
+app.MapPost("/devices/esxi/test", Vigiloom.Web.Components.Devices.EsxiText.TestAsync)
+    .RequireAuthorization(AccessPolicies.Administrator).ExcludeFromDescription();
 app.MapIntelligenceEndpoints();
 app.MapEventTimelineEndpoints();
 app.MapMonitoringExports();

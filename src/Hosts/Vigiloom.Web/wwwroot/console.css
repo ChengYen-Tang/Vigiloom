@@ -862,6 +862,13 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
 .adapter-field details[open] .check { margin-top:.6rem }
 .adapter-field small, .adapter-ips { color:var(--muted); font-size:.875rem }
 .adapter-ips { display:block; font-variant-numeric:tabular-nums }
+.device-editor:has([value="ping"]:checked) .esxi-login { display: none; }
+.esxi-details { overflow-wrap: anywhere; min-width: 0; }
+.esxi-details pre { white-space: pre-wrap; max-height: 45vh; overflow: auto; }
+.esxi-details summary { padding-block: 12px; cursor: pointer; color: var(--accent); }
+.esxi-login { min-width: 0; grid-column: 1 / -1; }
+.esxi-login small, .esxi-login .actions { grid-column: 1 / -1; }
+.host-workspace .tabs [aria-disabled=true] { padding: 6px 12px; font-size: 14px; color: var(--muted); opacity: .65; }
 .target-mode:has([value="adapters"]:checked) ~ .manual-target,
 .target-mode:has([value="manual"]:checked) ~ .adapter-field { display: none; }
 .device-editor:not(:has(.device-visibility option[value="public"]:checked)) .device-preview-action { display:none }

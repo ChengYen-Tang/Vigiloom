@@ -192,7 +192,7 @@
         try
         {
             device = await Devices.GetAsync(Id, token);
-            if (device is null) return;
+            if (device is null || device.IsEsxi) return;
             unavailable = null;
             if (CanManage && (!Scan.HasValue || Create))
             {

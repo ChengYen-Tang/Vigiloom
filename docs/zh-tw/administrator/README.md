@@ -16,6 +16,7 @@
 ## 設備與主機
 
 - [新增 Ping 設備](ping.md)
+- [監控 VMware ESXi 主機](esxi.md)
 - [安裝 Agent 監控主機](agent.md)
 - [檢查主機效能、程序與日誌](hosts.md)
 - [查看個別網卡的流量與錯誤](hosts.md#traffic)

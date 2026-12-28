@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring;
+using Vigiloom.HostMonitoring.Esxi;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.HostMonitoring.Persistence;
@@ -58,6 +59,7 @@ builder.Services.AddModuleSqlServer<HostMonitoringDbContext>(services =>
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."),
     "agent", pooled: true, migrationHistory: HostMonitoringDbContext.MigrationHistory);
 builder.Services.AddServiceDiscovery();
+HostSession.RegisterClient(builder.Services, builder.Configuration);
 builder.Services.AddHttpClient<IHostLogSink, OperationsLogSink>((services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
@@ -138,6 +140,10 @@ builder.Services.AddHttpClient<IRecordedAgentTargetReader, RecordedAgentTargets>
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<EsxiStore>();
+builder.Services.AddSingleton<NetworkCounters>();
+builder.Services.AddSingleton<Collector>();
+builder.Services.AddHostedService<PollWorker>();
 if (builder.Configuration.GetConnectionString("Garnet") is { Length: > 0 } cacheAddress)
     builder.Services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
     {
@@ -230,6 +236,7 @@ app.MapGet("/api/v1/agent/version-assignment", async (HttpContext context, IHttp
     return target is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(target);
 }).Produces<AgentVersionTarget>().Produces(204).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
     .WithSummary("Read the authenticated Agent's current version assignment");
+app.MapEsxi();
 app.MapHostAgentSettingsEndpoints();
 app.MapHostQueueCapacityEndpoints();
 app.MapHostMetricSettingsEndpoints();

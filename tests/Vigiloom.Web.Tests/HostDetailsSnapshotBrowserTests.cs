@@ -349,7 +349,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             throw new NotSupportedException();
     }
 
-    private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId, SnapshotMachines? machines = null) =>
+    private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId, SnapshotMachines? machines = null, IEsxiMonitoring? esxi = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
@@ -367,8 +367,9 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IHostPerformanceReader>(); services.AddSingleton<IHostPerformanceReader>(client);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus(machines is not null));
+                if (esxi is not null) services.AddSingleton(esxi);
                 if (machines is not null) services.AddSingleton<IVirtualMachineReader>(machines);
-                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId, esxi is not null));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
                 services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
                 services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
@@ -393,11 +394,12 @@ public sealed class HostDetailsSnapshotBrowserTests
                     "system", 1, DateTimeOffset.UtcNow, "<Event />", "agent.exe", [new("Image", "agent.exe")])) });
     }
 
-    private sealed class SnapshotDevice(Guid id) : HttpMessageHandler
+    private sealed class SnapshotDevice(Guid id, bool esxi) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], !esxi, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))
             {
+                IsEsxi = esxi,
                 Adapters = [new("virtual", "Bridge", null, ["192.0.2.1"]), new("wired", "Ethernet", "02:00:00:00:00:01", ["127.0.0.5", "192.0.2.5", "2001:db8::5"]),
                             new("wifi & 2", "Wi-Fi", null, ["192.0.2.6"])]
             }) });
@@ -465,6 +467,93 @@ public sealed class HostDetailsSnapshotBrowserTests
         await page.ReloadAsync();
         await Assertions.Expect(panel).ToContainTextAsync("沒有虛擬機器");
     }, TestContext.CancellationToken);
+
+    [TestMethod]
+    public Task EsxiUsesHostWorkspaceWithoutAgentControls() => IdentityCases.ExecuteAsync(async (identity, token) =>
+    {
+        Guid id = Guid.CreateVersion7();
+        SnapshotEsxi source = new();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), id, esxi: source);
+        bool visual = Environment.GetEnvironmentVariable("VIGILOOM_VISUAL_QA") == "1";
+        factory.UseKestrel(visual ? 5043 : 0);
+        factory.StartServer();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IPage page = await browser.NewPageAsync();
+        string path = $"/devices/{id:D}";
+        Uri host = new(factory.ClientOptions.BaseAddress, path);
+        await page.GotoAsync(host.ToString());
+        await Assertions.Expect(page.Locator(".host-workspace")).Not.ToContainTextAsync("ESXi API");
+        await page.GotoAsync(new Uri(host, $"/account/login?ReturnUrl={Uri.EscapeDataString(path)}").ToString());
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        ILocator panel = page.Locator(".host-workspace");
+        await Assertions.Expect(panel).ToContainTextAsync("ESXi API · 已連線");
+        await Assertions.Expect(panel.Locator(".tabs [aria-disabled=true]")).ToHaveCountAsync(2);
+        await Assertions.Expect(panel).ToContainTextAsync("fast-nfs · 遠端");
+        await Assertions.Expect(panel).ToContainTextAsync("vmnic0");
+        await Assertions.Expect(panel).Not.ToContainTextAsync("心跳");
+        await Capture("performance");
+        foreach (string suffix in new[] { "?tab=agent", "?tab=security", "/vulnerabilities", "/yara-scans" })
+        {
+            await page.GotoAsync(host + suffix);
+            await Assertions.Expect(panel.Locator(".host-performance")).ToBeVisibleAsync();
+        }
+        await page.GotoAsync(host + "?tab=inventory");
+        await Assertions.Expect(panel).ToContainTextAsync("VMkernel");
+        await Assertions.Expect(panel).ToContainTextAsync("192.0.2.5");
+        await page.GotoAsync(host + "?tab=processes");
+        await Assertions.Expect(panel).ToContainTextAsync("NTP daemon");
+        await page.GotoAsync(host + "?tab=logs");
+        await panel.Locator(".esxi-details summary").ClickAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("sample diagnostic");
+        await page.GotoAsync(host + "?tab=vms");
+        await Assertions.Expect(panel).ToContainTextAsync("build-01");
+        await Capture("vms");
+        source.Failed = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(panel).ToContainTextAsync("資料已過期");
+        await Assertions.Expect(panel).ToContainTextAsync("連線逾時");
+        await Assertions.Expect(panel).ToContainTextAsync("build-01");
+
+        async Task Capture(string name)
+        {
+            foreach (int width in new[] { 1440, 390 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                if (visual)
+                {
+                    if (name == "performance") await page.Locator(".host-performance canvas, .host-performance svg").First.WaitForAsync();
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), $"esxi-{name}-{width}.png"), FullPage = true });
+                }
+                await page.WaitForFunctionAsync("document.documentElement.scrollWidth <= innerWidth", null, new() { Timeout = 5000 });
+            }
+            await page.SetViewportSizeAsync(1440, 900);
+        }
+    }, TestContext.CancellationToken);
+
+    private sealed class SnapshotEsxi : IEsxiMonitoring
+    {
+        private readonly Guid guest = Guid.CreateVersion7();
+        public bool Failed { get; set; }
+        public Task<EsxiStatus> TestAsync(string address, EsxiLogin login, CancellationToken token) => Task.FromResult(EsxiStatus.Connected);
+        public Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            EsxiInventory inventory = new("esx01", "VMware ESXi 8.0", "Test", "Server", "CPU", 16, 64L << 30, 8000,
+                [new("vmnic0", "vmnic0", "02:00:00:00:01:01", [])], [new("vmk0", "vmk0", null, ["192.0.2.5"])],
+                [new("fast-nfs", EsxiStorage.Remote, 1024L << 30, 500L << 30), new("local-ssd", EsxiStorage.Local, 256L << 30, 100L << 30)],
+                [new("ntpd", "NTP daemon", true)], false);
+            return Task.FromResult<EsxiOverview?>(new(Failed ? EsxiStatus.Timeout : EsxiStatus.Connected, now, now,
+                inventory, now, includeMachines ? [new(guest, "build-01", VmPower.Running, "Ubuntu", 800, 4, 24, 4L << 30)] : null,
+                includeLogs ? new(EsxiStatus.Connected, [new("hostd", ["sample diagnostic"])]) : null));
+        }
+
+        public Task<EsxiSample[]> PerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
+            Task.FromResult(Enumerable.Range(0, 30).Select(i => new EsxiSample(until.AddMinutes(i - 30), 20 + 5 * Math.Sin(i),
+                22L << 30, [new("vmnic0", 120000 + i * 3500, 100000 - i * 1500)])).ToArray());
+    }
 
     private sealed class SnapshotMachines : IVirtualMachineReader
     {
