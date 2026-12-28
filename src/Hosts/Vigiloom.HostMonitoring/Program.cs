@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring;
+using Vigiloom.HostMonitoring.Esxi;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.HostMonitoring.Persistence;
@@ -58,6 +59,14 @@ builder.Services.AddModuleSqlServer<HostMonitoringDbContext>(services =>
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."),
     "agent", pooled: true, migrationHistory: HostMonitoringDbContext.MigrationHistory);
 builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient(nameof(HostSession), client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(12);
+    client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 builder.Services.AddHttpClient<IHostLogSink, OperationsLogSink>((services, client) =>
 {
     string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
