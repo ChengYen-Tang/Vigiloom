@@ -34,6 +34,8 @@ public sealed class TargetTests(TestContext context)
             DeviceDetails device = (await devices.CreateAsync(input, actor, token)).Device!;
             Assert.IsTrue(device.IsEsxi);
             Assert.IsFalse(device.DeepMonitoring);
+            Assert.IsTrue(await source.ExistsAsync(device.Id, token));
+            Assert.IsNull(await new DeviceAgentSource(factory).GetAsync(device.Id, token));
             Assert.DoesNotContain(login.Password, JsonSerializer.Serialize(device));
             EsxiTarget target = (await source.ActiveEsxiAsync(null, token)).Single();
             Assert.IsEmpty(await source.ActiveEsxiAsync(target.DeviceId, token));

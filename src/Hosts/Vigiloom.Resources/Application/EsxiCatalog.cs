@@ -17,6 +17,12 @@ public sealed class EsxiCatalog(IDbContextFactory<ResourcesDbContext> contexts)
             .ToArrayAsync(token);
     }
 
+    public async Task<bool> ExistsAsync(Guid id, CancellationToken token)
+    {
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        return await db.Devices.AnyAsync(device => device.Id == id && device.EsxiCredentials != null, token);
+    }
+
     public async Task<bool> CurrentEsxiAsync(Guid id, byte[] version, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);

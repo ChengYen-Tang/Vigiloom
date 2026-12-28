@@ -161,6 +161,8 @@ internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/e
 internalApi.MapPost("/resource-names", ResourceNameReader.ReadAsync);
 internalApi.MapPost("/resource-names/monitoring", ResourceNameReader.ReadMonitoringAsync);
 internalApi.MapPingCatalog();
+internalApi.MapGet("/esxi/targets/{id:guid}", async (Guid id, EsxiCatalog source, CancellationToken token) =>
+    await source.ExistsAsync(id, token) ? Results.NoContent() : Results.NotFound());
 internalApi.MapGet("/esxi/targets", (Guid? after, EsxiCatalog source, CancellationToken token) =>
     source.ActiveEsxiAsync(after, token));
 internalApi.MapPost("/esxi/targets/{id:guid}/verify", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] byte[] version,
