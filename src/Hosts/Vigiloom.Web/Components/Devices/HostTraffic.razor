@@ -54,7 +54,10 @@
                         </tr>
                         <tr><th scope="row">@T("平均", "平均", "Average")</th><td>@Rate(rx.Average)</td><td>@Rate(tx.Average)</td></tr>
                         <tr><th scope="row">@T("峰值", "峰值", "Peak")</th><td>@Rate(rx.Peak)</td><td>@Rate(tx.Peak)</td></tr>
-                        <tr><th scope="row">@T("最新錯誤／秒", "最新错误/秒", "Latest errors/s")</th><td>@Reading(rx.Errors)</td><td>@Reading(tx.Errors)</td></tr>
+                        @if (!Device.IsEsxi)
+                        {
+                            <tr><th scope="row">@T("最新錯誤／秒", "最新错误/秒", "Latest errors/s")</th><td>@Reading(rx.Errors)</td><td>@Reading(tx.Errors)</td></tr>
+                        }
                     </tbody>
                 </table>
                 @if (snapshotTime is not null)

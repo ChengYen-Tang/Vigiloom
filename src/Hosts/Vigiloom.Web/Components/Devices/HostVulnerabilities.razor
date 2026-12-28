@@ -280,6 +280,7 @@
     {
         CancellationToken token = HttpContext.RequestAborted;
         device = await Devices.GetAsync(Id, token);
+        if (device?.IsEsxi == true) { Navigation.NavigateTo($"/devices/{Id:D}"); return; }
         page = null;
         if (device is not null && Finding is not { Version: 7 })
             page = await Vulnerabilities.GetCurrentAsync(Id, Math.Clamp(Page ?? 1, 1, 5000), Search is { Length: <= 100 } ? Search : null, null, token,

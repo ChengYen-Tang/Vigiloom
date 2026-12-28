@@ -8,6 +8,7 @@
 @inject IServiceProvider Services
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Network
+@inject TimeProvider Clock
 @inject NavigationManager Navigation
 @inject ILogger<DeviceWorkspace> Logger
 
@@ -29,7 +30,7 @@
         <div class="heading workstation-heading">
             <div>
                 <small>@if (groupName is not null) { <span>@groupName / </span> }<a href="@Back">@(Inventory.Archived ? DeviceList.ArchiveTitle : T("設備與主機", "设备与主机", "Devices & hosts"))</a></small>
-                <h1>@(device?.DeepMonitoring == true ? T($"主機 {device.Name}", $"主机 {device.Name}", $"Host {device.Name}") : device?.Name ?? published?.Name)</h1>
+                <h1>@(device is { DeepMonitoring: true } or { IsEsxi: true } ? T($"主機 {device.Name}", $"主机 {device.Name}", $"Host {device.Name}") : device?.Name ?? published?.Name)</h1>
             </div>
             <div class="actions">
                 @if (device is not null)
@@ -45,6 +46,10 @@
                     </AuthorizeView>
                 }
                 <span class="badge @DeviceList.Tone(state)">Ping · @DeviceList.PingLabel(state, device?.Enabled ?? true)</span>
+                @if (device?.IsEsxi == true)
+                {
+                    <span class="badge @ApiTone">ESXi API · @ApiLabel</span>
+                }
                 @if (device?.DeepMonitoring == true) { <span class="badge @AgentTone">Agent · @AgentLabel</span> }
                 @if (device?.DeepMonitoring == true && agent is { State: AgentConnectionState.Online, Process.ModuleFailures.Count: > 0 })
                 {
@@ -57,13 +62,17 @@
             </div>
         </div>
         <nav class="tabs" aria-label="@T("設備檢視", "设备视图", "Device views")">
-            @if (device?.DeepMonitoring == true)
+            @if (device is { DeepMonitoring: true } or { IsEsxi: true })
             {
                 @foreach ((string key, string label) in HostTabs)
                 {
-                    @if (key != "vms" || agent?.HasVirtualization == true)
+                    @if (device.IsEsxi && key is "agent" or "security")
                     {
-                        <a href="@Link(key)" aria-current="@(Active == key ? "page" : null)">@label</a>
+                        <span aria-disabled="true">@label</span>
+                    }
+                    else if (device.IsEsxi || key != "vms" || agent?.HasVirtualization == true)
+                    {
+                        <a href="@Link(key)" aria-current="@(Active == key ? "page" : null)">@(device.IsEsxi && key == "processes" ? T("系統服務", "系统服务", "System services") : label)</a>
                     }
                 }
             }
@@ -76,6 +85,23 @@
                 }
             }
         </nav>
+        @if (device?.IsEsxi == true && Active != "ping")
+        {
+            <small class="@(Stale ? "warn" : "muted")" role="status">
+                @if (readFailed) { @T("無法讀取採集狀態", "无法读取采集状态", "Collection status unavailable") }
+                else if (esxi?.ObservedAt is DateTimeOffset at)
+                {
+                    @if (Stale) { <strong>@T("資料已過期", "数据已过期", "Stale data") · </strong> }
+                    @if (esxi.Status == EsxiStatus.Partial) { <strong>@EsxiText.Label(esxi.Status) · </strong> }
+                    <span>@T("最後採集", "最后采集", "Last collected") @ConsoleText.Time(at) UTC</span>
+                }
+                else { @T("尚無採集資料", "暂无采集数据", "No data collected yet") }
+                @if (esxi?.CheckedAt is DateTimeOffset attempt && attempt != esxi.ObservedAt && Stale)
+                {
+                    <span> · @T("最後檢查", "最后检查", "Last checked") @ConsoleText.Time(attempt) UTC</span>
+                }
+            </small>
+        }
         @if (Active == "ping")
         {
             RenderFragment history = @<DevicePingHistory Id="Id" Group="Group" PublicOnly="@(published is not null)"
@@ -88,19 +114,22 @@
         {
             @switch (Active)
             {
+                case "inventory" or "processes" or "logs" when device.IsEsxi:
+                    <EsxiDetails Tab="@Active" Overview="esxi" />
+                    break;
                 case "performance":
                 case "agent":
                 case "logs" when !IsDialogBackground:
                     RenderFragment panel = Active switch
                     {
-                        "performance" => @<HostPerformance Device="device" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" />,
+                        "performance" => @<HostPerformance Device="device" Esxi="esxi" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" />,
                         "agent" => @<HostAgent Id="Id" Connection="agent" Group="Group" />,
                         _ => @<HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" />
                     };
                     @if (StreamingPanel.CanStream(HttpContext)) { <StreamingPanel>@panel</StreamingPanel> }
                     else { @panel }
                     break;
-                case "vms": <HostVirtualMachines Id="Id" /> break;
+                case "vms": <HostVirtualMachines Id="Id" IsEsxi="device.IsEsxi" Esxi="esxi" Expired="Stale" /> break;
                 case "inventory": <HostInventory Id="Id" Group="Group" /> break;
                 case "processes": <HostRuntime Id="Id" Group="Group" /> break;
                 case "logs" when IsDialogBackground: break;
@@ -147,6 +176,7 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
     [Parameter, SupplyParameterFromQuery] public string? Tab { get; set; }
+    [Parameter] public bool AgentOnly { get; set; }
     [Parameter] public bool IsDialogBackground { get; set; }
     [SupplyParameterFromQuery] private string? Action { get; set; }
     [SupplyParameterFromQuery] private bool Edit { get; set; }
@@ -156,6 +186,18 @@
     private DevicePingStatus? pingStatus;
     private PingTargetStatus? primary;
     private AgentConnectionStatus? agent;
+    private EsxiOverview? esxi;
+    private bool readFailed;
+    private bool Stopped => device is { Archived: true } or { Enabled: false };
+    private bool Stale => Stopped || esxi?.Stale(Clock.GetUtcNow()) != false;
+    private EsxiStatus Status => esxi?.Status ?? EsxiStatus.Pending;
+    private string ApiTone => Stopped || readFailed || Status == EsxiStatus.Pending ? "" :
+        Status is EsxiStatus.Connected or EsxiStatus.Partial ? Stale ? "warn" : "good" : "bad";
+    private string ApiLabel => Stopped ? T("已停用", "已停用", "Disabled")
+        : readFailed ? T("未知", "未知", "Unknown")
+        : Status is EsxiStatus.Connected or EsxiStatus.Partial
+            ? Stale ? T("狀態已過期", "状态已过期", "Status expired") : EsxiText.Label(EsxiStatus.Connected)
+            : EsxiText.Label(Status);
     private string? groupName;
     private static (string Key, string Label)[] HostTabs =>
         [("performance", T("效能", "性能", "Performance")), ("ping", T("Ping 歷史", "Ping 历史", "Ping history")), ("agent", "Agent"), ("inventory", T("主機盤點", "主机盘点", "Inventory")),
@@ -169,6 +211,7 @@
             string path = new Uri(Navigation.Uri).AbsolutePath;
             if (Tab == "ping" || path.EndsWith("/ping", StringComparison.Ordinal) || path.EndsWith("/ping-history", StringComparison.Ordinal))
                 return "ping";
+            if (device?.IsEsxi == true) return Tab is "vms" or "inventory" or "processes" or "logs" ? Tab : "performance";
             if (device?.DeepMonitoring != true) return "device";
             if (Tab == "vms" && agent?.HasVirtualization == true) return "vms";
             return Tab is "agent" or "inventory" or "processes" or "logs" or "security" ? Tab : "performance";
@@ -201,6 +244,11 @@
         }
         device = await Services.GetRequiredService<IDeviceManagement>().GetAsync(Id, token);
         if (device is null) { loading = false; return; }
+        if (AgentOnly && device.IsEsxi)
+        {
+            Navigation.NavigateTo(Link("performance"));
+            return;
+        }
         await Task.WhenAll(ReadGroupAsync(token), ReadPingAsync(token), ReadAgentAsync(token));
         loading = false;
         primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
@@ -229,7 +277,18 @@
     private async Task ReadAgentAsync(CancellationToken token)
     {
         agent = null;
-        if (device is { DeepMonitoring: true })
+        esxi = null;
+        readFailed = false;
+        if (device?.IsEsxi == true)
+        {
+            try { esxi = await Services.GetRequiredService<IEsxiMonitoring>().ReadAsync(Id, Active == "vms", Active == "logs", token); }
+            catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                readFailed = true;
+                Logger.LogWarning(ex, "Could not read ESXi data for device {DeviceId}.", Id);
+            }
+        }
+        else if (device is { DeepMonitoring: true })
         {
             try { agent = await Services.GetRequiredService<IAgentStatusReader>().GetAsync(Id, token); }
             catch (HttpRequestException exception) { Logger.LogWarning(exception, "Could not read Agent status for device {DeviceId}.", Id); }

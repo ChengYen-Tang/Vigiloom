@@ -7,35 +7,34 @@
     {
         <p role="alert" class="bad">@T("暫時無法讀取虛擬機器", "暂时无法读取虚拟机", "Virtual machines temporarily unavailable")</p>
     }
-    else if (data is null)
+    else if (Items is not { } items)
     {
         <p role="status">@T("暫無虛擬機器資料", "暂无虚拟机数据", "No virtual machine data")</p>
     }
     else
     {
-        VmBatch snapshot = data.Snapshot;
         <div class="heading">
-            <h2>@(snapshot.Provider == Hypervisor.HyperV ? "Hyper-V" : "KVM")
-                @if (!data.Stale && snapshot.Status == VmCollection.Complete)
+            <h2>@(IsEsxi ? "VMware ESXi" : data?.Snapshot.Provider == Hypervisor.HyperV ? "Hyper-V" : "KVM")
+                @if (!Stale && Status == VmCollection.Complete)
                 {
-                    <small>@snapshot.Items.Count(vm => vm.Power == VmPower.Running) / @snapshot.Items.Count @T("執行中", "运行中", "running")</small>
+                    <small>@items.Count(vm => vm.Power == VmPower.Running) / @items.Count @T("執行中", "运行中", "running")</small>
                 }
             </h2>
-            <small>@ConsoleText.Time(snapshot.EnqueuedAt) UTC</small>
+            <small>@ConsoleText.Time(IsEsxi ? Esxi?.MachinesAt : data?.Snapshot.EnqueuedAt) UTC</small>
         </div>
-        @if (data.Stale)
+        @if (Stale)
         {
             <p role="status" class="warn">@T("資料已過期，以下為上次回報", "数据已过期，以下为上次上报", "Stale data · Last report shown")</p>
         }
-        @if (snapshot.Status == VmCollection.PermissionDenied)
+        @if (Status == VmCollection.PermissionDenied)
         {
             <p role="status" class="warn">@T("Agent 沒有讀取虛擬機器的權限", "Agent 没有读取虚拟机的权限", "Agent lacks permission to read virtual machines")</p>
         }
-        else if (snapshot.Status == VmCollection.Failed)
+        else if (Status == VmCollection.Failed)
         {
             <p role="alert" class="bad">@T("虛擬機器採集失敗", "虚拟机采集失败", "Virtual machine collection failed")</p>
         }
-        else if (snapshot.Items.Count == 0)
+        else if (items.Count == 0)
         {
             <p class="muted">@T("這台主機沒有虛擬機器", "这台主机没有虚拟机", "No virtual machines on this host")</p>
         }
@@ -47,14 +46,14 @@
                     <th>@Memory</th><th>@Disk</th><th>@Network</th>
                 </tr></thead>
                 <tbody>
-                @foreach (VirtualMachine vm in snapshot.Items.OrderBy(vm => vm.Name, StringComparer.OrdinalIgnoreCase))
+                @foreach (VirtualMachine vm in items.OrderBy(vm => vm.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     <tr>
                         <th scope="row"><strong>@vm.Name</strong>
                             <small>@(vm.OperatingSystem ?? Unknown)</small>
                             <details data-live-detail="vm-@vm.Id"><summary>UUID</summary><code>@vm.Id</code></details>
                         </th>
-                        <td data-label="@State"><span class="@(data.Stale ? "muted" : Tone(vm.Power))">@Power(vm.Power)</span></td>
+                        <td data-label="@State"><span class="@(Stale ? "muted" : Tone(vm.Power))">@Power(vm.Power)</span></td>
                         <td data-label="@Uptime">@Duration(vm.UptimeSeconds)</td>
                         <td data-label="CPU">@Value(vm.CpuPercent, "%") @if (vm.Processors is int count) { <small>@count vCPU</small> }</td>
                         <td data-label="@Memory">@Bytes(vm.MemoryBytes)</td>
@@ -72,7 +71,13 @@
     [Parameter] public Guid Id { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private const double MiB = 1048576d;
+    [Parameter] public bool IsEsxi { get; set; }
+    [Parameter] public EsxiOverview? Esxi { get; set; }
+    [Parameter] public bool Expired { get; set; }
     private VmOverview? data;
+    private IReadOnlyList<VirtualMachine>? Items => IsEsxi ? Esxi?.Machines : data?.Snapshot.Items;
+    private VmCollection? Status => IsEsxi ? VmCollection.Complete : data?.Snapshot.Status;
+    private bool Stale => IsEsxi ? Expired || Esxi?.MachinesAt != Esxi?.ObservedAt : data?.Stale == true;
     private bool failed;
     private static string Unknown => T("未知", "未知", "Unknown");
     private static string Title => T("虛擬機器", "虚拟机", "Virtual machine");
@@ -87,6 +92,8 @@
     protected override async Task OnParametersSetAsync()
     {
         failed = false;
+        data = null;
+        if (IsEsxi) return;
         try { data = await Reader.ReadAsync(Id, HttpContext.RequestAborted); }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
@@ -105,9 +112,9 @@
         VmPower.Error => T("異常", "异常", "Error"),
         _ => Unknown
     };
-    private static string Duration(long? seconds) => seconds is long s
+    internal static string Duration(long? seconds) => seconds is long s
         ? $"{(s >= 86400 ? $"{s / 86400} d " : "")}{s / 3600 % 24:00}:{s / 60 % 60:00}:{s % 60:00}" : Unknown;
     private static string Value(double? value, string unit) => value is null ? Unknown : ConsoleText.Number(value, unit);
-    private static string Bytes(long? bytes) => bytes >= MiB * 1024 ? Value(bytes / (MiB * 1024), "GiB") : Value(bytes / MiB, "MiB");
+    internal static string Bytes(long? bytes) => bytes >= MiB * 1024 ? Value(bytes / (MiB * 1024), "GiB") : Value(bytes / MiB, "MiB");
     private static string Rate(double? rate) => rate >= MiB ? Value(rate / MiB, "MiB/s") : Value(rate / 1024, "KiB/s");
 }

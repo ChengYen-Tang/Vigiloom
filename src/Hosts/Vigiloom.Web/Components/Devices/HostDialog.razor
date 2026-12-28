@@ -1,7 +1,7 @@
 @using Microsoft.AspNetCore.WebUtilities
 
 <WorkspaceDialog Title="@Title" CloseUrl="@(CloseUrl ?? Back(HttpContext.Request.Query, Id, Tab, Group))" Size="@Size">
-    <Background><DeviceWorkspace Id="Id" Tab="@Tab" Group="Group" IsDialogBackground="true" /></Background>
+    <Background><DeviceWorkspace Id="Id" Tab="@Tab" Group="Group" IsDialogBackground="true" AgentOnly="true" /></Background>
     <ChildContent>@ChildContent</ChildContent>
 </WorkspaceDialog>
 
