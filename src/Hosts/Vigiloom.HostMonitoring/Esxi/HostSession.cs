@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -27,6 +28,28 @@ internal sealed class HostSession : IAsyncDisposable
     {
         this.client = client;
         this.endpoint = endpoint;
+    }
+
+    internal static void RegisterClient(IServiceCollection services, IConfiguration configuration)
+    {
+        bool verify = configuration.GetValue<bool>("Vigiloom:Esxi:VerifyCertificate");
+        services.AddHttpClient(nameof(HostSession), client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(12);
+            client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() =>
+        {
+            SocketsHttpHandler handler = new()
+            {
+                UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            };
+            // Standalone ESXi hosts commonly present a self-signed management certificate.
+            // This exception applies only to the dedicated, non-redirecting ESXi client.
+            if (!verify)
+                handler.SslOptions.RemoteCertificateValidationCallback = static (_, certificate, _, errors) =>
+                    certificate is not null && (errors & SslPolicyErrors.RemoteCertificateNotAvailable) == 0;
+            return handler;
+        });
     }
 
     internal static Uri Endpoint(string host)
