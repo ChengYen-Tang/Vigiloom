@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261227170350_VirtualMachines";
+        public override string LastMigrationId => "20261228095112_EsxiState";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -578,6 +578,80 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.HasKey("DeviceId");
 
                     b.ToTable("DeletedHostDevices", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.EsxiReading", b =>
+                {
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                    b.Property<double?>("CpuPercent")
+                        .HasColumnType("float");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("MemoryUsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Traffic")
+                        .HasColumnType("varbinary(max)");
+
+                    KeyBuilder key = b.HasKey("RowId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(key);
+
+                    b.HasIndex("OccurredAt");
+
+                    b.HasIndex("DeviceId", "OccurredAt")
+                        .IsUnique();
+
+                    b.ToTable("EsxiReadings", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.EsxiState", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CheckedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Diagnostics")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Inventory")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Machines")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTimeOffset?>("MachinesAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ObservedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    KeyBuilder key = b.HasKey("DeviceId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(key);
+
+                    b.ToTable("EsxiStates", "agent");
                 });
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostAgentStatus", b =>
@@ -1454,6 +1528,14 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .WithMany()
                         .HasForeignKey("PolicyId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.EsxiReading", b =>
+                {
+                    b.HasOne("Vigiloom.HostMonitoring.Domain.EsxiState", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618
