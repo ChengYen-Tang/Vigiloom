@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Resources.Persistence;
 
@@ -13,7 +12,7 @@ public sealed class EsxiCatalog(IDbContextFactory<ResourcesDbContext> contexts)
         IQueryable<Domain.Device> query = db.Devices.AsNoTracking()
             .Where(device => device.EsxiCredentials != null && device.IsEnabled && !device.IsArchived);
         if (after is Guid cursor) query = query.Where(device => device.Id.CompareTo(cursor) > 0);
-        return await query.OrderBy(device => device.Id).Take(128)
+        return await query.OrderBy(device => device.Id).Take(EsxiTarget.PageSize)
             .Select(device => new EsxiTarget(device.Id, device.Address, device.Version, device.EsxiCredentials!))
             .ToArrayAsync(token);
     }

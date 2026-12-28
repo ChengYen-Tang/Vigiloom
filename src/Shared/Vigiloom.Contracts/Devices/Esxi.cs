@@ -7,7 +7,10 @@ public sealed class EsxiLogin
     public bool IsValid() => !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrEmpty(Password);
 }
 
-public sealed record EsxiTarget(Guid DeviceId, string Address, byte[] Version, byte[] Credentials);
+public sealed record EsxiTarget(Guid DeviceId, string Address, byte[] Version, byte[] Credentials)
+{
+    public const int PageSize = 128;
+}
 
 public sealed record EsxiDatastore(string Name, bool? Shared, long? CapacityBytes, long? FreeBytes);
 public sealed record EsxiService(string Key, string Label, bool? Running);

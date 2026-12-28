@@ -11,6 +11,16 @@ namespace Vigiloom.HostMonitoring.Esxi;
 
 internal sealed class EsxiStore(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock)
 {
+    internal async Task<HashSet<Guid>> DueAsync(EsxiTarget[] targets, CancellationToken token)
+    {
+        HashSet<Guid> ids = targets.Select(target => target.DeviceId).ToHashSet();
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        Guid[] busy = await db.EsxiStates.Where(state => ids.Contains(state.DeviceId) && state.DueAt > DateTimeOffset.UtcNow)
+            .Select(state => state.DeviceId).ToArrayAsync(token);
+        ids.ExceptWith(busy);
+        return ids;
+    }
+
     // Acquire in a short transaction. Never hold a SQL connection across a network poll.
     internal async Task<Guid?> ClaimAsync(Guid deviceId, CancellationToken token)
     {

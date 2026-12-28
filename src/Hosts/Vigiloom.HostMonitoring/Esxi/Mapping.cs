@@ -75,8 +75,7 @@ internal static class Mapping
             if (!expected.Remove(guest.Id)) return null;
             XElement? config = guest["summary.config"];
             if (Flag(config, "template") == true) continue;
-            if ((!Guid.TryParse(Text(config, "instanceUuid"), out Guid uuid) && !Guid.TryParse(Text(config, "uuid"), out uuid)) ||
-                uuid == Guid.Empty || !seen.Add(uuid) || Text(guest["name"]) is not string name) return null;
+            if (GuestId(guest) is not Guid uuid || !seen.Add(uuid) || Text(guest["name"]) is not string name) return null;
             VmPower power = Text(guest["runtime.powerState"]) switch
             {
                 "poweredOn" => VmPower.Running,
@@ -91,6 +90,13 @@ internal static class Mapping
                 Megabytes(config, "memorySizeMB"), DiskCapacity(guest["config.hardware.device"])));
         }
         return expected.Count == 0 ? machines.ToArray() : null;
+    }
+
+    internal static Guid? GuestId(InventoryObject guest)
+    {
+        XElement? config = guest["summary.config"];
+        if (Guid.TryParse(Text(config, "instanceUuid"), out Guid instance) && instance != Guid.Empty) return instance;
+        return Guid.TryParse(Text(config, "uuid"), out Guid uuid) && uuid != Guid.Empty ? uuid : null;
     }
 
     private static long? DiskCapacity(XElement? devices)

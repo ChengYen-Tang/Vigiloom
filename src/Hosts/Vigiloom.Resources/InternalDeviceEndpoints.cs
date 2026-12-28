@@ -1,4 +1,8 @@
+using Microsoft.AspNetCore.DataProtection;
+using System.Security.Cryptography;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Infrastructure.Security;
 using Vigiloom.Resources.Application;
 
 namespace Vigiloom.Resources;
@@ -21,13 +25,28 @@ internal static class InternalDeviceEndpoints
             await service.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
         devices.MapPost("/address-matches", async (AddressMatchesRequest request, DeviceManagement service, CancellationToken token) =>
             Results.Ok(await service.FindAddressMatchesAsync(request.Addresses, request.ExcludeId, token)));
-        devices.MapPost("/", async (DeviceWriteRequest request, DeviceManagement service, CancellationToken token) =>
-            Results.Ok(await service.CreateAsync(request.Input, request.ActorId, token)));
-        devices.MapPut("/{id:guid}", async (Guid id, DeviceWriteRequest request, DeviceManagement service, CancellationToken token) =>
-            Results.Ok(await service.UpdateAsync(id, request.Input, request.ActorId, token)));
+        devices.MapPost("/", (DeviceWriteRequest request, DeviceManagement service, IDataProtectionProvider keys, CancellationToken token) =>
+            WriteAsync(null, request, service, keys, token));
+        devices.MapPut("/{id:guid}", (Guid id, DeviceWriteRequest request, DeviceManagement service, IDataProtectionProvider keys, CancellationToken token) =>
+            WriteAsync(id, request, service, keys, token));
         devices.MapPost("/{id:guid}/archive", async (Guid id, DeviceArchiveRequest request, DeviceManagement service, CancellationToken token) =>
             Results.Ok(await service.SetArchivedAsync(id, request.Archive, request.Version, request.ActorId, token)));
         devices.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeviceDeleteRequest request, DeviceDeletion service, CancellationToken token) =>
             Results.Ok(await service.DeleteAsync(id, request.Version, request.ActorId, token)));
+    }
+
+    private static async Task<IResult> WriteAsync(Guid? id, DeviceWriteRequest request, DeviceManagement service,
+        IDataProtectionProvider keys, CancellationToken token)
+    {
+        DeviceInput input = request.Input;
+        if (input.Esxi is not null) return Results.BadRequest();
+        if (request.ProtectedLogin is not null)
+        {
+            EsxiTarget target = new(id ?? Guid.Empty, input.Address ?? "", [], request.ProtectedLogin);
+            try { input = input with { Esxi = EsxiCredentials.Open(keys, target) }; }
+            catch (CryptographicException) { return Results.BadRequest(); }
+        }
+        return Results.Ok(id.HasValue ? await service.UpdateAsync(id.Value, input, request.ActorId, token)
+            : await service.CreateAsync(input, request.ActorId, token));
     }
 }
