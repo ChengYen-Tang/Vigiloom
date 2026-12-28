@@ -17,14 +17,14 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221155033_ApplicationReporting";
+    public override string LastMigrationId => "20261228094808_EsxiCredentials";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
             .HasDefaultSchema("resources")
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -428,6 +428,9 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bit")
                     .HasColumnName("HasAgent");
 
+                b.Property<byte[]>("EsxiCredentials")
+                    .HasColumnType("varbinary(max)");
+
                 b.Property<bool>("IsArchived")
                     .HasColumnType("bit");
 
@@ -477,9 +480,14 @@ partial class ResourcesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("IsPublic", "Name", "RowId");
 
+                b.HasIndex(new[] { "Id" }, "IX_Devices_Esxi")
+                    .HasFilter("[EsxiCredentials] IS NOT NULL");
+
                 b.ToTable("Devices", "resources", t =>
                     {
                         t.HasCheckConstraint("CK_Devices_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
+
+                        t.HasCheckConstraint("CK_Devices_Monitor", "[HasAgent] = 0 OR [EsxiCredentials] IS NULL");
 
                         t.HasCheckConstraint("CK_Devices_PublicPeriod", "([IsPublic] = 0 AND [PublicSince] IS NULL) OR ([IsPublic] = 1 AND [PublicSince] IS NOT NULL)");
                     });

@@ -25,6 +25,7 @@ public sealed class Device
     public string Name { get; private set; } = null!;
     public string Address { get; private set; } = null!;
     public string? AdapterPlanJson { get; internal set; }
+    internal byte[]? EsxiCredentials { get; set; }
     public bool DeepMonitoring { get; private set; }
     public bool IsEnabled { get; private set; }
     public bool IsArchived { get; private set; }

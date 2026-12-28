@@ -1,6 +1,13 @@
-using Vigiloom.Contracts.Agent;
-
 namespace Vigiloom.Contracts.Devices;
+
+public sealed class EsxiLogin
+{
+    public required string Username { get; init; }
+    public required string Password { get; init; }
+    public bool IsValid() => !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrEmpty(Password);
+}
+
+public sealed record EsxiTarget(Guid DeviceId, string Address, byte[] Version, byte[] Credentials);
 
 public sealed record EsxiDatastore(string Name, bool? Shared, long? CapacityBytes, long? FreeBytes);
 public sealed record EsxiService(string Key, string Label, bool? Running);

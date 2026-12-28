@@ -21,11 +21,11 @@ internal static class DeviceEndpoints
             address.Length > 253 ? Results.BadRequest() : Results.Ok(await service.FindAddressMatchesAsync(address, excludeId, token)))
             .RequireAuthorization("DeviceWrite").WithDescription("Requires monitoring.write for API credentials.").Produces<IReadOnlyList<DeviceDetails>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         devices.MapPost("/", async (DeviceInput input, HttpContext context, DeviceManagement service, CancellationToken token) =>
-            input.Public && !context.User.IsInRole("Administrator") ? Results.Forbid() :
+            (input.Public || input.Esxi is not null) && !context.User.IsInRole("Administrator") ? Results.Forbid() :
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.CreateAsync(input, actor, token), created: true), allowApiCredential: !input.Public))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403);
         devices.MapPut("/{id:guid}", async (Guid id, DeviceInput input, HttpContext context, DeviceManagement service, CancellationToken token) =>
-            input.Publication is not null && !context.User.IsInRole("Administrator") ? Results.Forbid() :
+            (input.Publication is not null || input.Esxi is not null) && !context.User.IsInRole("Administrator") ? Results.Forbid() :
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.UpdateAsync(id, input, actor, token)), allowApiCredential: input.Publication is null))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         devices.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeviceVersionRequest input, HttpContext context, DeviceDeletion service, CancellationToken token) =>

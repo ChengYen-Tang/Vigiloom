@@ -118,6 +118,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         device.ToTable("Devices", table =>
         {
             table.HasCheckConstraint("CK_Devices_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
+            table.HasCheckConstraint("CK_Devices_Monitor", "[HasAgent] = 0 OR [EsxiCredentials] IS NULL");
             table.HasCheckConstraint("CK_Devices_PublicPeriod", "([IsPublic] = 0 AND [PublicSince] IS NULL) OR ([IsPublic] = 1 AND [PublicSince] IS NOT NULL)");
         });
         device.HasKey(x => x.Id).IsClustered(false);
@@ -128,6 +129,8 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         device.Property(x => x.Address).HasMaxLength(253).IsRequired();
         device.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
         device.HasIndex(x => new { x.IsPublic, x.Name, x.RowId });
+        device.Property(x => x.EsxiCredentials);
+        device.HasIndex(x => x.Id, "IX_Devices_Esxi").HasFilter("[EsxiCredentials] IS NOT NULL");
         device.Property(x => x.DeepMonitoring).HasColumnName("HasAgent");
         device.Property(x => x.IsEnabled).HasDefaultValue(true);
         device.Property(x => x.Version).IsRowVersion();

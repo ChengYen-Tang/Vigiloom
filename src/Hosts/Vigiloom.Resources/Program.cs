@@ -83,6 +83,7 @@ builder.Services.AddHttpClient<ResourceDeploymentLinks>((services, client) =>
 builder.Services.AddScoped<DevicePingSource>();
 builder.Services.AddScoped<PingCatalog>();
 builder.Services.AddScoped<DeviceAgentSource>();
+builder.Services.AddScoped<EsxiCatalog>();
 builder.Services.AddScoped<GroupMembersReader>();
 builder.Services.AddScoped<ServiceGroupsReader>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -160,6 +161,11 @@ internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/e
 internalApi.MapPost("/resource-names", ResourceNameReader.ReadAsync);
 internalApi.MapPost("/resource-names/monitoring", ResourceNameReader.ReadMonitoringAsync);
 internalApi.MapPingCatalog();
+internalApi.MapGet("/esxi/targets", (Guid? after, EsxiCatalog source, CancellationToken token) =>
+    source.ActiveEsxiAsync(after, token));
+internalApi.MapPost("/esxi/targets/{id:guid}/verify", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] byte[] version,
+    EsxiCatalog source, CancellationToken token) =>
+    version.Length == 8 && await source.CurrentEsxiAsync(id, version, token) ? Results.NoContent() : Results.NotFound());
 internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
 {
     if (statusOnly == true) return await source.IsCurrentAsync(target, token) ? Results.NoContent() : Results.NotFound();
