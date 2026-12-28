@@ -16,6 +16,7 @@ Vigiloom is an open-source, self-hosted platform for **network monitoring, host 
 | Resource | How to connect it | What you can see |
 | --- | --- | --- |
 | Switches, routers, printers, and other network devices | [Add a Ping target](docs/en/administrator/ping.md). No Agent required. | Reachability, round-trip latency, and offline periods |
+| VMware ESXi hosts | [Connect directly to ESXi](docs/en/administrator/esxi.md) without an Agent | Host performance, adapters, datastores, diagnostic logs and the current VM list |
 | Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, [traffic by adapter](docs/en/administrator/hosts.md#traffic), processes, system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
 | Websites, APIs, and background services | [Configure health checks and OpenTelemetry](docs/en/administrator/application.md) | Availability, request volume, error rate, P95 latency, logs, and traces |
 

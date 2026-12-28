@@ -4,6 +4,8 @@
 
 Open **Devices & hosts**, find the computer, and select **View**. If a user reports that a file server slowed down, start by narrowing the time range.
 
+For direct monitoring without an Agent, see [VMware ESXi](esxi.md).
+
 ## Find the slowdown
 
 In **Performance**, choose the last 30 minutes or 1, 6, 12 or 24 hours. Find the CPU spike and check [host logs](#logs) a few minutes before and after it. If the range has no samples, select **View Agent** and check the heartbeat and **Last reported (UTC)** for each module.

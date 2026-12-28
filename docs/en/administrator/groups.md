@@ -17,7 +17,7 @@ Select **Add group**, enter the group name and an optional description, then sel
 Select **Edit** in the group list. Save changes on each tab before switching tabs.
 
 - **Group settings** lets you change the name, description, and visibility. The example shows a public group. Leave **Public group** unchecked to limit access to signed-in users. Select **Save**.
-- **Devices** lists Ping devices and Agent hosts. Select the members and choose **Save members**.
+- **Devices** lists Ping devices, ESXi hosts and Agent hosts. Select the members and choose **Save members**.
 - **Applications** lets you filter by **Non-members**. Select the applications to add and choose **Save members**.
 
 ![Group settings with the Public group checkbox selected and tabs showing two devices and no applications](../images/group-settings.jpg)

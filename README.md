@@ -16,6 +16,7 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 | 監控對象 | 如何接入 | 可以看到什麼 |
 | --- | --- | --- |
 | 交換器、路由器、印表機等網路設備 | [新增 Ping 目標](docs/zh-tw/administrator/ping.md)，免裝 Agent | 連線狀態、往返延遲、離線時段 |
+| VMware ESXi 主機 | [直連主機管理 API](docs/zh-tw/administrator/esxi.md)，免裝 Agent | 主機效能、網卡、Datastore、診斷日誌與目前的虛擬機器清單 |
 | Windows 或 Linux 主機 | [安裝 Agent](docs/zh-tw/administrator/agent.md) | CPU、記憶體、磁碟、[各網卡流量](docs/zh-tw/administrator/hosts.md#traffic)、程序、系統服務、日誌、軟體盤點與[漏洞評估](docs/zh-tw/administrator/security.md) |
 | 網站、API 與背景服務 | [設定健康檢查與 OpenTelemetry](docs/zh-tw/administrator/application.md) | 服務可用性、請求量、錯誤率、P95 延遲、日誌與追蹤 |
 
