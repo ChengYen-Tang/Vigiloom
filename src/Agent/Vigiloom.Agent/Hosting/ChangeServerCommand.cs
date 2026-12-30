@@ -6,6 +6,8 @@ namespace Vigiloom.Agent.Hosting;
 
 internal static class ChangeServerCommand
 {
+    private static readonly TimeSpan MaintenanceTimeout = TimeSpan.FromMinutes(4);
+
     public static async Task<int> RunAsync(string[] args)
     {
         if (OperatingSystem.IsWindows())
@@ -37,15 +39,22 @@ internal static class ChangeServerCommand
             && verify && destination.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Certificate verification requires HTTPS.");
 
-        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(40));
+        using CancellationTokenSource deadline = new(MaintenanceTimeout);
         if (args[0] == "restore")
         {
             await ServerChange.RestoreAsync(vault, destination, current, deadline.Token);
             return;
         }
-        // This short-lived command makes exactly one request and never starts the collection workers.
-        using HttpClient client = new(AgentHost.CreateHandler()) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4096 };
+        using HttpClient client = CreateVerificationClient();
         await new ServerChange(client).ApplyAsync(vault, current, destination, Guid.ParseExact(device, "D"), deadline.Token);
+    }
+
+    internal static HttpClient CreateVerificationClient()
+    {
+        // This one-shot request shares the maintenance deadline with vault access and rebinding.
+        SocketsHttpHandler handler = AgentHost.CreateHandler();
+        handler.ConnectTimeout = MaintenanceTimeout;
+        return new HttpClient(handler) { Timeout = MaintenanceTimeout, MaxResponseContentBufferSize = 4096 };
     }
 
     // SCM starts the helper under the installed virtual account so DPAPI stays scoped
@@ -57,7 +66,7 @@ internal static class ChangeServerCommand
 
         protected override void OnStart(string[] args)
         {
-            RequestAdditionalTime(60000);
+            RequestAdditionalTime(MaintenanceTimeout + TimeSpan.FromMinutes(1));
             ExecuteAsync(args).GetAwaiter().GetResult();
         }
     }

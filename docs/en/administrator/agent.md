@@ -72,7 +72,7 @@ sudo bash ./change-server.sh
 
 The script displays the current URL and prompts for the new one. For unattended changes, append `-Server https://monitor.example.com:7043/` on Windows or `--server https://monitor.example.com:7043/` on Linux.
 
-Check that you trust the new URL first. The script uses the existing certificate policy and sends the Agent credential to the new Gateway to check the Agent and device IDs. It briefly stops the Agent and Updater, updates both service settings and restarts them. If verification fails, the settings stay unchanged. If startup fails, the script attempts to restore the previous configuration. Device history and queued data are preserved.
+Check that you trust the new URL first. The script uses the existing certificate policy and sends the Agent credential to the new Gateway to check the Agent and device IDs. It stops the Agent and Updater, updates both service settings and restarts them. Identity verification and rebinding share a four-minute deadline. The Windows script waits up to five minutes for each maintenance operation. If verification fails, the settings stay unchanged. If startup fails, the script attempts to restore the previous configuration. Device history and queued data are preserved.
 
 Under **Hosts & updates**, verify that the original host's heartbeat continues to advance. Moving to an unrelated platform requires a separate registration.
 
