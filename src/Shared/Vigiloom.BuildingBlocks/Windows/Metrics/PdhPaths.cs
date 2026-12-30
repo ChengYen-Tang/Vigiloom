@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
-namespace Vigiloom.Agent.Platforms.Windows.Metrics;
+namespace Vigiloom.BuildingBlocks.Windows.Metrics;
 
 /// <summary>Resolves an English PDH wildcard to localized, expanded counter paths.</summary>
 [SupportedOSPlatform("windows")]

@@ -162,6 +162,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         if (!OperatingSystem.IsWindows()) return;
         SecurityIdentifier sid = new(settings.AgentSid!);
         await Task.WhenAll(ServeAsync("Windows Update", WindowsInventoryListener.RunAsync),
+            ServeAsync("Performance counters", WindowsInventoryListener.RunPerformanceAsync),
             ServeAsync("Hyper-V", WindowsInventoryListener.RunHyperVAsync));
 
         async Task ServeAsync(string name, Func<SecurityIdentifier, CancellationToken, Task> serve)

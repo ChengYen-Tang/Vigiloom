@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Net.NetworkInformation;
 using Vigiloom.Agent.Core.Metrics;
+using Vigiloom.Agent.Core.Updates;
+using Vigiloom.BuildingBlocks.Windows.Metrics;
 using Vigiloom.Contracts;
 using Vigiloom.Contracts.Agent;
 using LinuxCpuReader = Vigiloom.Agent.Platforms.Linux.Metrics.CpuReader;
@@ -15,8 +17,6 @@ using WindowsProcessSampler = Vigiloom.Agent.Platforms.Windows.Metrics.WindowsPr
 using WindowsPageFileReader = Vigiloom.Agent.Platforms.Windows.Metrics.PageFileReader;
 using WindowsCpuReader = Vigiloom.Agent.Platforms.Windows.Metrics.CpuReader;
 using WindowsCpuTicks = Vigiloom.Agent.Platforms.Windows.Metrics.CpuTicks;
-using WindowsCpuCoreReader = Vigiloom.Agent.Platforms.Windows.Metrics.CpuCoreReader;
-using WindowsDiskReader = Vigiloom.Agent.Platforms.Windows.Metrics.DiskReader;
 
 namespace Vigiloom.Agent.Hosting.Metrics;
 
@@ -39,8 +39,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
     private long previousCpuTimestamp;
     private WindowsCpuTicks? previousWindowsCpu;
     private long previousWindowsCpuTimestamp;
-    private WindowsCpuCoreReader? windowsCores;
-    private WindowsDiskReader? windowsDisks;
+    private readonly bool useUpdaterCounters = OperatingSystem.IsWindows() && PerformanceSampler.IsDomainController();
+    private PerformanceSampler? windowsCounters;
     private IReadOnlyDictionary<string, LinuxDiskCounters>? previousDisks;
     private long previousDiskTimestamp;
 
@@ -159,23 +159,11 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         }
         else if (OperatingSystem.IsWindows())
         {
-            try
-            {
-                windowsCores ??= new WindowsCpuCoreReader(clock);
-                Platforms.Windows.Metrics.CpuCoreSample coreSample = windowsCores.Read(maximumInterval);
-                DateTimeOffset coreTime = clock.GetUtcNow();
-                if (coreSample.Incomplete) unavailable.Add("cpu_cores");
-                foreach ((string name, double value) in coreSample.Cores)
-                    Add(points, coreTime, AgentMetricKind.CpuCorePercent, "windows.pdh.processor-information", name, value);
-                if (coreSample.Total is { } total)
-                    Add(points, coreTime, AgentMetricKind.CpuTotalPercent, "windows.pdh.processor-information", null, total);
-            }
-            catch (InvalidOperationException ex)
-            {
-                if (OperatingSystem.IsWindows()) windowsCores?.Dispose();
-                windowsCores = null;
-                MarkFailure(unavailable, failureSources, "cpu_cores", ex);
-            }
+            PerformanceSample? counters = useUpdaterCounters
+                ? await WindowsUpdaterClient.ReadPerformanceAsync(maximumInterval, token)
+                : null;
+            counters ??= (windowsCounters ??= new PerformanceSampler(clock)).Read(maximumInterval);
+            AddWindowsCounters(counters, clock.GetUtcNow(), points, unavailable, failureSources);
             try
             {
                 WindowsCpuTicks? cpu = WindowsCpuReader.Read();
@@ -206,26 +194,6 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
                 Add(points, now, AgentMetricKind.PageFileUsedBytes, "windows.pagefile", null, pageFile.UsedBytes);
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidDataException) { MarkFailure(unavailable, failureSources, "pagefile", ex); }
-            try
-            {
-                windowsDisks ??= new WindowsDiskReader(clock);
-                Platforms.Windows.Metrics.DiskSample sample = windowsDisks.Read(maximumInterval);
-                DateTimeOffset now = clock.GetUtcNow();
-                if (sample.Incomplete) unavailable.Add("disk_io");
-                foreach (Platforms.Windows.Metrics.DiskReading? disk in sample.Disks)
-                {
-                    if (disk.ReadBytesPerSecond is { } read) Add(points, now, AgentMetricKind.DiskReadBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, read);
-                    if (disk.WriteBytesPerSecond is { } write) Add(points, now, AgentMetricKind.DiskWriteBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, write);
-                    if (disk.ReadLatencyMilliseconds is { } readLatency) Add(points, now, AgentMetricKind.DiskReadLatencyMilliseconds, "windows.pdh.physicaldisk", disk.Instance, readLatency);
-                    if (disk.WriteLatencyMilliseconds is { } writeLatency) Add(points, now, AgentMetricKind.DiskWriteLatencyMilliseconds, "windows.pdh.physicaldisk", disk.Instance, writeLatency);
-                }
-            }
-            catch (InvalidOperationException ex)
-            {
-                windowsDisks?.Dispose();
-                windowsDisks = null;
-                MarkFailure(unavailable, failureSources, "disk_io", ex);
-            }
         }
         else { unavailable.Add("cpu"); unavailable.Add("memory"); failureSources["cpu"] = failureSources["memory"] = AgentMetricUnavailableSource.Unsupported; }
 
@@ -316,6 +284,34 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         }
     }
 
+    internal static void AddWindowsCounters(PerformanceSample counters, DateTimeOffset now, List<AgentMetricPoint> points,
+        List<string> unavailable, Dictionary<string, string> failures)
+    {
+        if (counters.Cpu is not { Incomplete: false }) unavailable.Add("cpu_cores");
+        if (counters.Cpu is { } cpu)
+        {
+            foreach ((string name, double value) in cpu.Cores)
+                Add(points, now, AgentMetricKind.CpuCorePercent, "windows.pdh.processor-information", name, value);
+            if (cpu.Total is { } total)
+                Add(points, now, AgentMetricKind.CpuTotalPercent, "windows.pdh.processor-information", null, total);
+        }
+        else failures["cpu_cores"] = AgentMetricUnavailableSource.Error;
+
+        if (counters.Disk is not { Incomplete: false }) unavailable.Add("disk_io");
+        if (counters.Disk is not { } sample)
+        {
+            failures["disk_io"] = AgentMetricUnavailableSource.Error;
+            return;
+        }
+        foreach (DiskReading disk in sample.Disks)
+        {
+            if (disk.ReadBytesPerSecond is { } read) Add(points, now, AgentMetricKind.DiskReadBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, read);
+            if (disk.WriteBytesPerSecond is { } write) Add(points, now, AgentMetricKind.DiskWriteBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, write);
+            if (disk.ReadLatencyMilliseconds is { } readLatency) Add(points, now, AgentMetricKind.DiskReadLatencyMilliseconds, "windows.pdh.physicaldisk", disk.Instance, readLatency);
+            if (disk.WriteLatencyMilliseconds is { } writeLatency) Add(points, now, AgentMetricKind.DiskWriteLatencyMilliseconds, "windows.pdh.physicaldisk", disk.Instance, writeLatency);
+        }
+    }
+
     internal static void MarkFailure(List<string> unavailable, Dictionary<string, string> failures, string source, Exception error)
     {
         unavailable.Add(source);
@@ -339,7 +335,6 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
 
     public void Dispose()
     {
-        if (OperatingSystem.IsWindows()) windowsCores?.Dispose();
-        if (OperatingSystem.IsWindows()) windowsDisks?.Dispose();
+        if (OperatingSystem.IsWindows()) windowsCounters?.Dispose();
     }
 }

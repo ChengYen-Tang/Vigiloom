@@ -4,13 +4,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
-namespace Vigiloom.Agent.Platforms.Windows.Metrics;
+namespace Vigiloom.BuildingBlocks.Windows.Metrics;
 
 public sealed record CpuCoreSample(IReadOnlyDictionary<string, double> Cores, double? Total, bool Incomplete);
 
 /// <summary>Windows PDH processor information; one reader belongs to one serialized sampler.</summary>
 [SupportedOSPlatform("windows")]
-public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
+internal sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
 {
     private const int MaximumProcessors = 4096;
     private const uint FormatDouble = 0x00000200;

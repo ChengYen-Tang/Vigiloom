@@ -45,6 +45,8 @@ To verify the Gateway, use HTTPS with a trusted certificate matching the host na
 
 ## Verify that the Agent is reporting
 
+On Active Directory domain controllers, the Agent reads per-core CPU usage and disk I/O through the local Vigiloom Updater. Installation, upgrades and removal leave domain group membership unchanged. If only these metrics are missing, check that the Updater is up to date and running, then allow two sampling cycles before checking again.
+
 Open **Hosts & updates** and search by host name or IP. Check the connection state, heartbeat time and current version. Select the host name to open its **Agent** tab. Find the host in **Devices & hosts**, select **Edit** to add it to a group, then **View** to check performance and logs.
 
 ![The Agent tab compares the current and assigned versions and shows when settings were last applied](../images/agent-status.jpg)
