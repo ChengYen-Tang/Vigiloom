@@ -45,9 +45,12 @@ if ($Purge -and -not $agentExists -and -not $updaterExists) {
         Stop-VigiloomService $agentName
         if ($Purge) {
             try {
-                $sid = ([Security.Principal.NTAccount]::new('NT SERVICE', $agentName)).Translate([Security.Principal.SecurityIdentifier])
-                if ($sid -in (Get-LocalGroupMember -SID 'S-1-5-32-558').SID) {
-                    Remove-LocalGroupMember -SID 'S-1-5-32-558' -Member "NT SERVICE\$agentName"
+                $productType = Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions' -Name ProductType
+                if ($productType -in 'WinNT', 'ServerNT') {
+                    $sid = ([Security.Principal.NTAccount]::new('NT SERVICE', $agentName)).Translate([Security.Principal.SecurityIdentifier])
+                    if ($sid -in (Get-LocalGroupMember -SID 'S-1-5-32-558').SID) {
+                        Remove-LocalGroupMember -SID 'S-1-5-32-558' -Member "NT SERVICE\$agentName"
+                    }
                 }
             } catch { Write-Warning "Could not clean up performance counter membership. $($_.Exception.Message)" }
         }

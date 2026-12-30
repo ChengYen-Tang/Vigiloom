@@ -2,9 +2,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
-using Vigiloom.Contracts;
 
-namespace Vigiloom.Agent.Platforms.Windows.Metrics;
+namespace Vigiloom.BuildingBlocks.Windows.Metrics;
 
 public sealed record DiskReading(string Instance, double? ReadBytesPerSecond, double? WriteBytesPerSecond,
     double? ReadLatencyMilliseconds, double? WriteLatencyMilliseconds);
@@ -12,7 +11,7 @@ public sealed record DiskSample(IReadOnlyList<DiskReading> Disks, bool Incomplet
 
 /// <summary>One serially used PDH query, refreshed when the disk instance set changes.</summary>
 [SupportedOSPlatform("windows")]
-public sealed partial class DiskReader(TimeProvider clock) : IDisposable
+internal sealed partial class DiskReader(TimeProvider clock) : IDisposable
 {
     private const int MaximumDisks = 256;
     private const uint DoubleWithoutScalingOrCap = 0x00009200;
@@ -97,7 +96,7 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
             if (start < 0 || end <= start) { incomplete = true; continue; }
             string instance = path[(start + 1)..end];
             if (instance == "_Total") continue;
-            if (instance.Length is 0 or > 256 || TextValidation.ContainsControl(instance)) { incomplete = true; continue; }
+            if (instance.Length is 0 or > 256 || instance.Any(char.IsControl)) { incomplete = true; continue; }
             if (counters.Count == MaximumDisks) { incomplete = true; break; }
             nint[]? handles = new nint[Names.Length];
             for (int i = 0; i < Names.Length; i++)

@@ -8,17 +8,19 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-# PDH requires Performance Monitor Users for a virtual service account.
-# Use the well-known SID on localized Windows installations.
-$agentAccount = 'NT SERVICE\Vigiloom Agent'
-$performanceGroup = 'S-1-5-32-558'
+# Only standalone and member machines have local groups. On a DC the Updater reads PDH.
 try {
-    $agentSid = ([Security.Principal.NTAccount]::new($agentAccount)).Translate([Security.Principal.SecurityIdentifier])
-    if ($agentSid -notin (Get-LocalGroupMember -SID $performanceGroup).SID) {
-        Add-LocalGroupMember -SID $performanceGroup -Member $agentAccount
-        # An already running service needs a fresh token after an upgrade.
-        if ((Get-Service -Name 'Vigiloom Agent').Status -eq 'Running') {
-            Restart-Service -Name 'Vigiloom Agent' -ErrorAction Stop
+    $productType = Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions' -Name ProductType
+    if ($productType -in 'WinNT', 'ServerNT') {
+        $agentAccount = 'NT SERVICE\Vigiloom Agent'
+        $performanceGroup = 'S-1-5-32-558'
+        $agentSid = ([Security.Principal.NTAccount]::new($agentAccount)).Translate([Security.Principal.SecurityIdentifier])
+        if ($agentSid -notin (Get-LocalGroupMember -SID $performanceGroup).SID) {
+            Add-LocalGroupMember -SID $performanceGroup -Member $agentAccount
+            # An already running service needs a fresh token after an upgrade.
+            if ((Get-Service -Name 'Vigiloom Agent').Status -eq 'Running') {
+                Restart-Service -Name 'Vigiloom Agent' -ErrorAction Stop
+            }
         }
     }
 } catch { Write-Warning "Check Vigiloom Agent performance counter access. $($_.Exception.Message)" }

@@ -7,6 +7,7 @@ using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Vigiloom.BuildingBlocks.Transport;
 using Vigiloom.BuildingBlocks.Windows;
+using Vigiloom.BuildingBlocks.Windows.Metrics;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Core.Updates;
@@ -49,6 +50,29 @@ public static partial class WindowsUpdaterClient
             VmCollection.PermissionDenied => throw new UnauthorizedAccessException(),
             _ => throw new InvalidDataException("Hyper-V collection failed.")
         };
+    }
+
+    public static async Task<PerformanceSample?> ReadPerformanceAsync(TimeSpan maximumInterval, CancellationToken token)
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await using NamedPipeClientStream pipe = CreateClient(PerformanceSample.PipeName);
+            await pipe.ConnectAsync(2000, timeout.Token);
+            VerifyServer(pipe.SafePipeHandle);
+            await BoundedJsonFrame.WriteAsync(pipe, maximumInterval, timeout.Token);
+            PerformanceSample sample = await BoundedJsonFrame.ReadAsync<PerformanceSample>(pipe, timeout.Token, PerformanceSample.MaximumBytes);
+            await pipe.WriteAsync(new byte[] { 1 }, timeout.Token);
+            return sample;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or TimeoutException or Win32Exception or System.Text.Json.JsonException or InvalidDataException)
+        {
+            // A stopped or older Updater must not prevent the Agent from sampling locally.
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 
     public static async Task<WindowsUpdateScan> ReadWindowsUpdatesAsync(CancellationToken token)
