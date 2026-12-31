@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Security
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
@@ -8,7 +9,7 @@
 @inject ILogger<HostInventory> Logger
 
 <section class="card">
-    <div class="heading"><h2>@T("最近成功盤點", "最近成功盘点", "Latest successful inventory")</h2><small>@ConsoleText.Time(lastComplete) UTC</small></div>
+    <div class="heading"><h2>@T("最近成功盤點", "最近成功盘点", "Latest successful inventory")</h2><small>@LocalTime.Format(lastComplete) @LocalTime.Label</small></div>
     <div class="inventory-summary">
         <div><strong>@(system?.OperatingSystem ?? "—")</strong><small>@T("作業系統", "操作系统", "Operating system") · @(system?.Architecture ?? "—")</small></div>
         <div><strong>@(softwareCount?.ToString() ?? "—")</strong><small>@T("已安裝軟體", "已安装软件", "Installed software")</small></div>

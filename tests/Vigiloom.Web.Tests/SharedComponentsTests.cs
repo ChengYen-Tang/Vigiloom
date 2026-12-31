@@ -150,6 +150,7 @@ public sealed class SharedComponentsTests
         ServiceCollection services = new();
         services.AddLogging();
         services.AddLocalization();
+        services.AddSingleton(new Vigiloom.Web.Client.Services.BrowserTime(TimeZoneInfo.Utc));
         services.AddSingleton<IJSRuntime, UnavailableJavaScript>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         await using ServiceProvider provider = services.BuildServiceProvider();

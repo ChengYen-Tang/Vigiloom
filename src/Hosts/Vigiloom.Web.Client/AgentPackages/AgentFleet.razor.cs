@@ -206,7 +206,7 @@ public partial class AgentFleet
     private static string All => T("全部", "全部", "All");
     private static string Next => T("下一頁", "下一页", "Next");
     private static string Previous => T("上一頁", "上一页", "Previous");
-    private static string? Time(DateTimeOffset? time) => time?.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
+    private string? Time(DateTimeOffset? time) => time is null ? null : LocalTime.Format(time, "yyyy-MM-dd HH:mm:ss");
 
     private static string State(AgentConnectionState state) => state switch
     {

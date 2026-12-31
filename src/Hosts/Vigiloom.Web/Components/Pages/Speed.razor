@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @page "/speed-tests"
 @page "/speed"
 @page "/speed-tests/{RunId:guid}"
@@ -29,7 +30,7 @@
     else if (result is { } history)
     {
         SpeedRunSummary? recent = history.TrendTruncated ? history.LatestSuccessfulRun : history.Trend.LastOrDefault(HasMeasurement);
-        string measuredAt = ConsoleText.Time(recent?.CompletedAt ?? recent?.RequestedAt);
+        string measuredAt = LocalTime.Format(recent?.CompletedAt ?? recent?.RequestedAt);
         if (recent?.State == SpeedTestState.Partial) measuredAt += $" · {ResultLabel(recent.State)}";
         <div class="cards">
             <StatCard Title="@Download" Value="@ConsoleText.Number(recent?.DownloadMbps, "Mbps")" Detail="@measuredAt" />
@@ -37,7 +38,7 @@
             <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(recent?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
             @if (CanReadDetails)
             {
-                <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+                <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@LocalTime.Format(history.NextAutomaticAt, "HH:mm")" Detail="@LocalTime.Label" />
             }
         </div>
         <section class="card">
@@ -76,7 +77,7 @@
                         {
                             <tr @key="run.Id">
                                 <td>
-                                    @ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt) UTC
+                                    @LocalTime.Format(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt) @LocalTime.Label
                                     @if (run.LatencyMilliseconds is double latency) { <small class="run-latency">Ping @ConsoleText.Number(latency, "ms")</small> }
                                 </td>
                                 <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
@@ -109,7 +110,7 @@
             <WorkspaceDialog TitleId="speed-run" Title="@T("測速明細", "测速明细", "Run details")" CloseUrl="@returnUrl">
                 <div class="heading">
                     <span class="badge @ResultTone(selected.Summary.State)">@ResultLabel(selected.Summary.State)</span>
-                    <small>@ConsoleText.Time(selected.Summary.RequestedAt) UTC</small>
+                    <small>@LocalTime.Format(selected.Summary.RequestedAt) @LocalTime.Label</small>
                 </div>
                 @if (selected.Summary.State == SpeedTestState.Partial)
                 {

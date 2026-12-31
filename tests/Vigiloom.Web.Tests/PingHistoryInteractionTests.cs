@@ -42,7 +42,7 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         web.UseKestrel(0); web.StartServer();
         using IPlaywright playwright = await Playwright.CreateAsync();
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        await using IBrowserContext browserContext = await browser.NewContextAsync(new() { TimezoneId = "Asia/Taipei" });
         IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(new Uri(web.ClientOptions.BaseAddress, $"/account/login?ReturnUrl=/devices/{id:D}/ping-history").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
@@ -53,11 +53,16 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "逾時", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "成功", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(panel.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
+        await panel.Locator("input[name=from]").FillAsync("2027-01-01T01:00");
+        await panel.Locator("input[name=to]").FillAsync("2027-01-01T03:00");
         await panel.Locator("select[name=target]").SelectOptionAsync("example.net");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
         await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("target=example.net"));
         await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "12", Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual("example.net", history.LastQuery!.Target);
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), history.LastQuery.From);
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 31, 19, 0, 0, TimeSpan.Zero), history.LastQuery.To);
+        await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "01/01 02:00", Exact = true })).ToBeVisibleAsync();
         await panel.Locator("select[name=target]").SelectOptionAsync("adapter:eth0");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
         await Assertions.Expect(panel.Locator("select[name=target]")).ToHaveValueAsync("adapter:eth0");

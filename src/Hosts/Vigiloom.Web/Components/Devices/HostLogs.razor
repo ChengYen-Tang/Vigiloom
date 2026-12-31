@@ -1,3 +1,5 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+@using Vigiloom.Web.Client.Services
 @using System.Globalization
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
@@ -49,8 +51,8 @@
             <details class="navigation-select">
                 <summary>@RangeLabel</summary>
                 <div class="card log-range">
-                    <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" step="1" value="@Format(from)" required /></label>
-                    <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" step="1" value="@Format(until)" required /></label>
+                    <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" step="1" value="@LocalTime.Input(from, seconds: true)" required /></label>
+                    <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" step="1" value="@LocalTime.Input(until, seconds: true)" required /></label>
                     <button class="button" type="submit">@T("套用時段", "应用时段", "Apply range")</button>
                 </div>
             </details>
@@ -106,7 +108,7 @@
         {
             <div class="table log-grid"><table>
                 <thead><tr>
-                    <th>UTC</th><th>@(Linux ? "Priority" : T("等級", "级别", "Level"))</th>
+                    <th>@LocalTime.Label</th><th>@(Linux ? "Priority" : T("等級", "级别", "Level"))</th>
                     <th>@ProviderLabel</th><th>@(Linux ? "PID" : EventLabel)</th>
                     <th>@T("訊息", "消息", "Message")</th>
                 </tr></thead>
@@ -115,7 +117,7 @@
                 {
                     string? level = HostLogLevels.Display(entry.SourceKind, entry.Level);
                     <tr @key="entry.MessageId" class="@(selected == entry ? "current" : null)">
-                        <td>@ConsoleText.Time(entry.OccurredAt ?? entry.ReceivedAt, "MM/dd HH:mm:ss")</td>
+                        <td>@LocalTime.Format(entry.OccurredAt ?? entry.ReceivedAt, "MM/dd HH:mm:ss")</td>
                         <td><span class="badge @LevelTone(level)">@LevelLabel(level)</span></td>
                         <td class="event-source">@(entry.Provider ?? entry.SourceName)
                             @if (filter.Channel is null && entry.Channel is not null) { <small>@entry.Channel</small> }
@@ -161,7 +163,7 @@
     private HostLogFilter filter = new(null, null, null);
     private DateTimeOffset from;
     private DateTimeOffset until;
-    private string RangeLabel => $"{from:MM/dd HH:mm} – {until:MM/dd HH:mm} UTC";
+    private string RangeLabel => $"{LocalTime.Format(from, "MM/dd HH:mm")} – {LocalTime.Format(until, "MM/dd HH:mm")} {LocalTime.Label}";
     private bool loading;
     private string? cursor;
     private string? error;
@@ -182,8 +184,8 @@
         DateTimeOffset now = Clock.GetUtcNow();
         DateTimeOffset end = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
         IQueryCollection query = HttpContext.Request.Query;
-        bool untilValid = TryTime(query["until"].FirstOrDefault(), end, out until);
-        bool fromValid = TryTime(query["from"].FirstOrDefault(), end.AddHours(-24), out from);
+        bool untilValid = LocalTime.TryRead(query["until"].FirstOrDefault(), end, out until, end: true);
+        bool fromValid = LocalTime.TryRead(query["from"].FirstOrDefault(), end.AddHours(-24), out from);
         cursor = query["cursor"].FirstOrDefault();
         string? Value(string name) => query[name].FirstOrDefault()?.Trim() is { Length: > 0 } value ? value : null;
         AgentLogSourceKind? kind = Enum.TryParse(Value("kind"), out AgentLogSourceKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
@@ -240,21 +242,12 @@
         return InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
         {
             ["file"] = selectedFilter.FileId?.ToString("D"), ["exact"] = selectedFilter.Exact ? "1" : null,
-            ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = rolling ? null : Format(from), ["until"] = rolling ? null : Format(until),
+            ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = rolling ? null : BrowserTime.Link(from), ["until"] = rolling ? null : BrowserTime.Link(until),
             ["logPage"] = selectedFilter.Page > 1 ? selectedFilter.Page.ToString(CultureInfo.InvariantCulture) : null,
             ["channel"] = selectedFilter.Channel, ["provider"] = selectedFilter.Provider, ["eventId"] = selectedFilter.EventId?.ToString(CultureInfo.InvariantCulture),
             ["user"] = selectedFilter.User, ["process"] = selectedFilter.Process,
             ["kind"] = selectedFilter.SourceKind?.ToString(), ["level"] = selectedFilter.Level, ["search"] = selectedFilter.Search, ["cursor"] = next, ["entry"] = entry?.ToString("D")
         }));
-    }
-
-    private static string Format(DateTimeOffset time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
-    private static bool TryTime(string? value, DateTimeOffset fallback, out DateTimeOffset time)
-    {
-        if (value is not null && DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time))
-        { time = time.ToUniversalTime(); return true; }
-        time = fallback;
-        return value is null;
     }
 
     private static string Message(HostLogEntry entry) => entry.Gap is { } gap

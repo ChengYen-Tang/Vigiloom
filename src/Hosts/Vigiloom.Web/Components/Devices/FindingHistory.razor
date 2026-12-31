@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Vulnerabilities
 @inject IVulnerabilityClient Vulnerabilities
 @inject TimeProvider Clock
@@ -6,7 +7,7 @@
 <section class="card">
     <div class="heading">
         <h2>@T("修補紀錄", "修复记录", "Remediation history")</h2>
-        <small>@end.AddDays(-365).ToString("yyyy-MM-dd") – @end.ToString("yyyy-MM-dd") UTC</small>
+        <small>@LocalTime.Format(end.AddDays(-365), "yyyy-MM-dd") – @LocalTime.Format(end, "yyyy-MM-dd") @LocalTime.Label</small>
     </div>
     @if (failed) { <p role="alert">@T("無法取得修補紀錄", "无法获取修复记录", "Cannot load remediation history")</p> }
     else if (history is { Items.Count: > 0 })
@@ -15,11 +16,11 @@
         string installedLabel = windows ? WindowsPatchDisplay.Installed : T("版本", "版本", "Version");
         string fixedLabel = windows ? WindowsPatchDisplay.Replaced : T("修補版本", "修复版本", "Fixed version");
         <div class="table record-table"><table>
-            <thead><tr><th>UTC</th><th>@T("狀態", "状态", "Status")</th><th>@installedLabel</th><th>@fixedLabel</th><th>@T("來源", "来源", "Source")</th></tr></thead>
+            <thead><tr><th>@LocalTime.Label</th><th>@T("狀態", "状态", "Status")</th><th>@installedLabel</th><th>@fixedLabel</th><th>@T("來源", "来源", "Source")</th></tr></thead>
             <tbody>
                 @foreach (VulnerabilityHistoryEntry row in history.Items)
                 {
-                    <tr><td data-label="UTC">@ConsoleText.Time(row.EvaluatedAt)</td><td data-label="@T("狀態", "状态", "Status")">@Status(row.State, row.RequiresManualReview)</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? row.SourceVersion ?? "—")</td>
+                    <tr><td data-label="@LocalTime.Label">@LocalTime.Format(row.EvaluatedAt)</td><td data-label="@T("狀態", "状态", "Status")">@Status(row.State, row.RequiresManualReview)</td><td data-label="@installedLabel">@(windows ? WindowsPatchDisplay.InstalledKbs(row.WindowsDetails) : row.BinaryVersion ?? row.SourceVersion ?? "—")</td>
                         <td data-label="@fixedLabel">@(windows ? WindowsPatchDisplay.ReplacedKbs(row.WindowsDetails) : row.FixedVersion ?? "—")</td><td data-label="@T("來源", "来源", "Source")">@row.Ecosystem · @row.MatcherVersion</td></tr>
                 }
             </tbody>

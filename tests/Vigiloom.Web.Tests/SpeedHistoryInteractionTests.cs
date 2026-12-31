@@ -31,7 +31,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         web.UseKestrel(0); web.StartServer();
         using IPlaywright playwright = await Playwright.CreateAsync();
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        await using IBrowserContext browserContext = await browser.NewContextAsync(new() { TimezoneId = "Asia/Taipei" });
         IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
         await Assertions.Expect(page.Locator(".run-history tbody tr")).ToHaveCountAsync(2);
@@ -66,7 +66,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         ILocator table = page.GetByRole(AriaRole.Table);
         string[] headers = ["時間", "下載 (Mbps)", "上傳 (Mbps)", "結果"];
         await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(canReadDetails ? [.. headers, "明細"] : headers);
-        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").First).ToContainTextAsync("UTC");
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").First).ToContainTextAsync("01/01 02:09 Asia/Taipei");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
@@ -76,7 +76,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                 const options = el && window.echarts?.getInstanceByDom(el)?.getOption();
                 if (!options || options.series.length !== 2) return false;
                 const [download, upload] = options.series;
-                return options.xAxis.length === 1 && options.yAxis.length === 1
+                return !options.useUTC && options.xAxis.length === 1 && options.yAxis.length === 1
                     && download.name === '下載' && upload.name === '上傳'
                     && download.data.every((point, i) => point[0] === upload.data[i][0])
                     && download.data[0][1] === 80 && upload.data[0][1] === 20
@@ -90,7 +90,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
 
     private sealed class History : ISpeedHistoryClient
     {
-        private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
+        private readonly DateTimeOffset now = new(2026, 12, 31, 18, 9, 57, TimeSpan.Zero);
         public Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token)
         {
             SpeedRunSummary[] items = [new(Guid.CreateVersion7(), now, now, now, true, SpeedTestState.Success, "central", "speedtest.example", 80, 20, 4, 1024, false),

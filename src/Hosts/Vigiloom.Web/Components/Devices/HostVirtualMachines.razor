@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Agent
 @inject IVirtualMachineReader Reader
 @inject ILogger<HostVirtualMachines> Logger
@@ -20,7 +21,7 @@
                     <small>@items.Count(vm => vm.Power == VmPower.Running) / @items.Count @T("執行中", "运行中", "running")</small>
                 }
             </h2>
-            <small>@ConsoleText.Time(IsEsxi ? Esxi?.MachinesAt : data?.Snapshot.EnqueuedAt) UTC</small>
+            <small>@LocalTime.Format(IsEsxi ? Esxi?.MachinesAt : data?.Snapshot.EnqueuedAt) @LocalTime.Label</small>
         </div>
         @if (Stale)
         {

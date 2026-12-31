@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Packages
 @using Vigiloom.Infrastructure.Clients.HostMonitoring
 @using Microsoft.AspNetCore.WebUtilities
@@ -33,11 +34,11 @@
         </AuthorizeView>
     </div>
     <div class="table record-table"><table>
-        <thead><tr><th>@T("模組", "模块", "Module")</th><th>@T("最新狀態", "最新状态", "Latest state")</th><th>@T("最近回報", "最近上报", "Last reported") (UTC)</th></tr></thead>
+        <thead><tr><th>@T("模組", "模块", "Module")</th><th>@T("最新狀態", "最新状态", "Latest state")</th><th>@T("最近回報", "最近上报", "Last reported")</th></tr></thead>
         <tbody>
             @foreach (Capability item in capabilities)
             {
-                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported") (UTC)">@ConsoleText.Time(item.At)</td></tr>
+                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported")">@LocalTime.Format(item.At)</td></tr>
             }
         </tbody>
     </table></div>
@@ -56,11 +57,11 @@
     @if (History.Count > 0)
     {
         <div class="table record-table"><table>
-            <thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("目標版本", "目标版本", "Target version")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <thead><tr><th>@LocalTime.Label</th><th>@T("工作", "任务", "Job")</th><th>@T("目標版本", "目标版本", "Target version")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (AgentUpdateResultView item in History)
                 {
-                    <tr @key="item.UpdateId"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@CpuEdition.Version(item.PackageVersion, item.RuntimeIdentifier)</td>
+                    <tr @key="item.UpdateId"><td data-label="@LocalTime.Label">@LocalTime.Format(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@CpuEdition.Version(item.PackageVersion, item.RuntimeIdentifier)</td>
                         <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {
@@ -192,7 +193,7 @@
         : at is null || !known ? new(module, T("目前未知", "目前未知", "Unknown"), "neutral", at)
         : new(module, T("已回報", "已上报", "Reported"), "good", at);
 
-    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time)} UTC" : null;
+    private string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{LocalTime.Format(time)} {LocalTime.Label}" : null;
     private string DeviceLink(string suffix, bool rollback = false) =>
         InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
             new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null }));

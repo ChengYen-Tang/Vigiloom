@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Overview
 @using Vigiloom.Infrastructure.Clients.Activity
 @page "/events"
@@ -108,7 +109,7 @@
                 <section class="card event-index" id="timeline">
                     <div class="heading">
                         <h2>@T("時間線", "时间线", "Timeline")</h2>
-                        <small>@T("過去 24 小時", "过去 24 小时", "Last 24 hours") · UTC</small>
+                        <small>@T("過去 24 小時", "过去 24 小时", "Last 24 hours") · @LocalTime.Label</small>
                     </div>
                     <ul class="list">
                         @for (int index = 0; index < items.Length; index++)
@@ -116,7 +117,7 @@
                             EventTimelineEntry entry = items[index];
                             <li>
                                 <a href="@EventLink(index)" aria-current="@(index == Selected ? "true" : null)">
-                                    <small><time>@TimelineText.Time(entry)</time> · @TimelineText.Source(entry)</small>
+                                    <small><time>@TimelineText.Time(entry, LocalTime)</time> · @TimelineText.Source(entry)</small>
                                     <strong>@Target(entry)</strong>
                                     <span class="event-preview">@TimelineText.Preview(entry)</span>
                                 </a>

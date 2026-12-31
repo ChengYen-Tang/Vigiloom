@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Activity
 @using Microsoft.AspNetCore.WebUtilities
 @using System.Security.Claims
@@ -22,13 +23,13 @@
     else
     {
         <div class="table record-table"><table>
-            <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>UTC</th></tr></thead>
+            <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>@LocalTime.Label</th></tr></thead>
             <tbody>
             @for (int i = 0; i < data.Items.Count; i++)
             {
                 EventTimelineEntry entry = data.Items[i];
                 <tr><td data-label="@T("來源", "来源", "Source")">@TimelineText.Source(entry)</td>
-                    <td data-label="@T("事件", "事件", "Event")"><a href="@PageLink(Number, i)"><span class="event-preview">@TimelineText.Preview(entry)</span></a></td><td data-label="UTC">@TimelineText.Time(entry)</td></tr>
+                    <td data-label="@T("事件", "事件", "Event")"><a href="@PageLink(Number, i)"><span class="event-preview">@TimelineText.Preview(entry)</span></a></td><td data-label="@LocalTime.Label">@TimelineText.Time(entry, LocalTime)</td></tr>
             }
             </tbody>
         </table></div>

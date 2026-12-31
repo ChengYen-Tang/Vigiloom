@@ -1,6 +1,7 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Services
 <tr>
-    <td data-label="UTC">@ConsoleText.Time(ordered[0].StartedAt, "HH:mm:ss")</td>
+    <td data-label="@LocalTime.Label">@LocalTime.Format(ordered[0].StartedAt, "HH:mm:ss")</td>
     <td class="log-text" data-label="Trace">@root.Name</td>
     <td data-label="Span">@ordered.Length</td>
     <td data-label="@Result">
@@ -10,7 +11,7 @@
     <td data-label="ms">@ConsoleText.Number(duration)</td>
     <td>
         <DetailDialog Label="@T("檢視 Trace", "查看 Trace", "View trace")" Title="@($"Trace · {root.Name}")" Size="wide"
-                      Subtitle="@($"{ConsoleText.Time(ordered[0].StartedAt, "HH:mm:ss")} UTC · {ordered.Length} Span · {ConsoleText.Number(duration, "ms")}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
+                      Subtitle="@($"{LocalTime.Format(ordered[0].StartedAt, "HH:mm:ss")} {LocalTime.Label} · {ordered.Length} Span · {ConsoleText.Number(duration, "ms")}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
             <ChildContent>
                 <dl class="detail-fields">
                     <div><dt>Trace ID</dt><dd>@root.TraceId</dd></div>
@@ -29,14 +30,14 @@
                     @if (More || root.ParentSpanId is not null) { <small class="warn">@T("時間軸與耗時僅依本頁的 Span 計算", "时间轴与耗时仅依本页的 Span 计算", "Timeline and duration use only spans on this page")</small> }
                 </section>
                 <div class="table record-table"><table>
-                    <thead><tr><th>Span</th><th>@Instance</th><th>UTC</th><th>@Elapsed</th><th>@Result</th></tr></thead>
+                    <thead><tr><th>Span</th><th>@Instance</th><th>@LocalTime.Label</th><th>@Elapsed</th><th>@Result</th></tr></thead>
                     <tbody>
                     @foreach (ServiceTraceEvidence span in ordered)
                     {
                         <tr>
                             <td data-label="Span" class="log-text">@span.Name<small class="record-meta">@span.SpanId</small></td>
                             <td data-label="@Instance">@InstanceName(span.InstanceId)</td>
-                            <td data-label="UTC">@ConsoleText.Time(span.StartedAt, "HH:mm:ss.fff")</td>
+                            <td data-label="@LocalTime.Label">@LocalTime.Format(span.StartedAt, "HH:mm:ss.fff")</td>
                             <td data-label="@Elapsed" class="@(span == longest ? "longest-span" : null)">@Duration(span)</td>
                             <td data-label="@Result" class="@(Failed(span) ? "bad" : null)">@span.Status</td>
                         </tr>

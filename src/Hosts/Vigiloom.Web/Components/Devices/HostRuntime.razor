@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Security
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
@@ -19,7 +20,7 @@
         {
             <small>
                 @if (data.IsPartial) { <span class="warn">@T("部分資料未取得", "部分数据未取得", "Partial snapshot") · </span> }
-                @ConsoleText.Time(at) UTC
+                @LocalTime.Format(at) @LocalTime.Label
             </small>
         }
     </div>
@@ -84,7 +85,7 @@
             @switch (source)
             {
                 case InventorySource.HostProcesses:
-                    <th>@T("程序", "进程", "Process")</th><th>PID</th><th>@T("開始時間", "开始时间", "Started") (UTC)</th><th>@StateLabel</th> break;
+                    <th>@T("程序", "进程", "Process")</th><th>PID</th><th>@T("開始時間", "开始时间", "Started")</th><th>@StateLabel</th> break;
                 case InventorySource.HostServices:
                     <th>@T("服務", "服务", "Service")</th><th>@StateLabel</th><th>@T("啟動類型", "启动类型", "Startup type")</th> break;
                 default:
@@ -97,7 +98,7 @@
                 @switch (source)
                 {
                     case InventorySource.HostProcesses:
-                        <td data-label="@T("程序", "进程", "Process")">@item.Name</td><td data-label="PID">@item.Pid</td><td data-label="@T("開始時間", "开始时间", "Started") (UTC)">@ConsoleText.Time(item.StartedAt)</td>
+                        <td data-label="@T("程序", "进程", "Process")">@item.Name</td><td data-label="PID">@item.Pid</td><td data-label="@T("開始時間", "开始时间", "Started")">@LocalTime.Format(item.StartedAt)</td>
                         <td data-label="@StateLabel"><span class="badge good">@T("快照時執行中", "快照时运行中", "Running at capture")</span></td> break;
                     case InventorySource.HostServices:
                         <td data-label="@T("服務", "服务", "Service")">@item.Name</td><td data-label="@StateLabel"><span class="badge @ServiceTone(item.State)">@ServiceState(item.State)</span></td><td data-label="@T("啟動類型", "启动类型", "Startup type")">@item.Startup</td> break;

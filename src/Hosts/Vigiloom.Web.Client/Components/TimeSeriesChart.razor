@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
 @inject IJSRuntime JavaScript
@@ -19,13 +20,13 @@
             <summary>@L["以表格查看資料"]</summary>
             <div class="table">
                 <table><thead><tr>
-                    <th scope="col">@L["時間（UTC）"]</th>
+                    <th scope="col">@L["時間"] (@LocalTime.Label)</th>
                     <th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
                     @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }
                 </tr></thead><tbody>
                     @foreach (TimeSeriesPoint point in Points)
                     {
-                        <tr><td>@point.Time.UtcDateTime.ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
+                        <tr><td>@LocalTime.Format(point.Time, "yyyy-MM-dd HH:mm:ss zzz")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
                         @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }</tr>
                     }
                 </tbody></table>

@@ -32,6 +32,7 @@ using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Web.Components;
+using Vigiloom.Web.Client.Services;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Api;
 using MudBlazor.Services;
@@ -233,6 +234,10 @@ builder.Services.AddHealthChecks()
 if (separateScheduling) builder.Services.AddSchedulingReadiness(builder.Configuration);
 
 builder.Services.AddChangeSignals(builder.Configuration, listen: true);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped(services => BrowserTime.FromId(
+    services.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request.Cookies[BrowserTime.CookieName]));
+
 WebApplication? app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(app.Configuration["Services:Network:Url"]) && string.IsNullOrWhiteSpace(app.Configuration["Services:Resources:Url"]))

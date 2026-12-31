@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @page "/devices/{Id:guid}"
 @page "/devices/{Id:guid}/ping"
 @page "/devices/{Id:guid}/ping-history"
@@ -93,12 +94,12 @@
                 {
                     @if (Stale) { <strong>@T("資料已過期", "数据已过期", "Stale data") · </strong> }
                     @if (esxi.Status == EsxiStatus.Partial) { <strong>@EsxiText.Label(esxi.Status) · </strong> }
-                    <span>@T("最後採集", "最后采集", "Last collected") @ConsoleText.Time(at) UTC</span>
+                    <span>@T("最後採集", "最后采集", "Last collected") @LocalTime.Format(at) @LocalTime.Label</span>
                 }
                 else { @T("尚無採集資料", "暂无采集数据", "No data collected yet") }
                 @if (esxi?.CheckedAt is DateTimeOffset attempt && attempt != esxi.ObservedAt && Stale)
                 {
-                    <span> · @T("最後檢查", "最后检查", "Last checked") @ConsoleText.Time(attempt) UTC</span>
+                    <span> · @T("最後檢查", "最后检查", "Last checked") @LocalTime.Format(attempt) @LocalTime.Label</span>
                 }
             </small>
         }
@@ -144,7 +145,7 @@
                     <StatCard Title="@T("主要目標", "主要目标", "Primary target")" Value="@(device.Address.Length == 0 ? T("等待網卡位址", "等待网卡地址", "Awaiting adapter address") : device.Address)" />
                 }
                 <StatCard Title="@T("最近延遲", "最近延迟", "Latest latency")" Value="@ConsoleText.Number(published?.LatencyMilliseconds ?? primary?.LatencyMilliseconds, "ms")" Tone="@DeviceList.Tone(state)" />
-                <StatCard Title="@T("最後量測", "最后测量", "Last measured")" Value="@ConsoleText.Time(published?.ObservedAt ?? primary?.MeasuredAt)" Detail="UTC" />
+                <StatCard Title="@T("最後量測", "最后测量", "Last measured")" Value="@LocalTime.Format(published?.ObservedAt ?? primary?.MeasuredAt)" Detail="@LocalTime.Label" />
             </div>
             @if (device is not null)
             {
