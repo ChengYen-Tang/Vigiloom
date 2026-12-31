@@ -9,6 +9,7 @@ using Vigiloom.Agent.Hosting.Inventory;
 using Vigiloom.Agent.Core.Inventory;
 using Vigiloom.Agent.Core.Updates;
 using Vigiloom.Agent.Core.Security;
+using Vigiloom.BuildingBlocks.Networking;
 
 namespace Vigiloom.Agent.Hosting;
 
@@ -74,12 +75,5 @@ public static class AgentHost
         client.MaxResponseContentBufferSize = 64 * 1024;
     }
 
-    internal static SocketsHttpHandler CreateHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        SslOptions = new() { RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate },
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        ConnectTimeout = TimeSpan.FromSeconds(10)
-    };
+    internal static SocketsHttpHandler CreateHandler() => ServerConnection.CreateHandler(TimeSpan.FromMinutes(5));
 }

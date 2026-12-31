@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.Http.Connections;
 using Vigiloom.Agent.Core.Identity;
@@ -10,6 +11,7 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        using HttpMessageInvoker transport = new(AgentHost.CreateHandler());
         while (!stoppingToken.IsCancellationRequested)
         {
             string? directory = configuration["Vigiloom:Agent:StateDirectory"];
@@ -28,8 +30,7 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
                             {
                                 options.Transports = HttpTransportType.WebSockets;
                                 options.SkipNegotiation = true;
-                                options.AccessTokenProvider = () => Task.FromResult<string?>(credential);
-                                options.WebSocketConfiguration = socket => socket.RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate;
+                                options.WebSocketFactory = (context, token) => ConnectAsync(context.Uri, transport, credential, token);
                             })
                             .Build();
                         connection.On("UpdateAvailable", notifications.NotifyUpdate);
@@ -53,6 +54,23 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
             }
             try { await Task.Delay(TimeSpan.FromSeconds(10), clock, stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+        }
+    }
+
+    // The default WebSocket transport cannot set the chain policy. Reuse the Gateway handler across reconnects.
+    internal static async ValueTask<WebSocket> ConnectAsync(Uri uri, HttpMessageInvoker transport, string credential, CancellationToken token)
+    {
+        ClientWebSocket socket = new();
+        try
+        {
+            socket.Options.SetRequestHeader("Authorization", $"Bearer {credential}");
+            await socket.ConnectAsync(uri, transport, token);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
     }
 }

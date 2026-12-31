@@ -20,6 +20,22 @@ public sealed class ServerConnectionTests
     }
 
     [TestMethod]
+    public void DefaultGatewayHandlerDoesNotWaitForOnlineCertificateRetrieval()
+    {
+        TimeSpan lifetime = TimeSpan.FromMinutes(5);
+        using SocketsHttpHandler handler = ServerConnection.CreateHandler(lifetime);
+        X509ChainPolicy? policy = handler.SslOptions.CertificateChainPolicy;
+        Assert.IsNotNull(policy);
+        Assert.IsTrue(policy.DisableCertificateDownloads);
+        Assert.AreEqual(X509RevocationMode.NoCheck, policy.RevocationMode);
+        Assert.IsNotNull(handler.SslOptions.RemoteCertificateValidationCallback);
+        Assert.IsFalse(handler.AllowAutoRedirect);
+        Assert.IsFalse(handler.UseCookies);
+        Assert.AreEqual(TimeSpan.FromSeconds(10), handler.ConnectTimeout);
+        Assert.AreEqual(lifetime, handler.PooledConnectionLifetime);
+    }
+
+    [TestMethod]
     public void GatewayAcceptsExpiredAndMismatchedCertificatesByDefaultButRequiresAPeerCertificate()
     {
         using RSA key = RSA.Create(2048);

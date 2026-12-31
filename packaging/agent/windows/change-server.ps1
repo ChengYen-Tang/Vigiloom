@@ -34,7 +34,7 @@ function Invoke-ServerChange([string]$action) {
                 return
             }
             if ($controller.Status -eq 'Stopped') { break }
-        } while ($watch.Elapsed.TotalSeconds -lt 65)
+        } while ($watch.Elapsed.TotalMinutes -lt 5)
         throw "Agent maintenance failed ($action). Check the URL, registration and Windows Application log."
     } finally {
         $controller.Dispose()

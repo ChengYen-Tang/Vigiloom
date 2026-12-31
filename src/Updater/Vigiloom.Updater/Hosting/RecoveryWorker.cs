@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Vigiloom.BuildingBlocks.Networking;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.UpdateSecurity;
 using Vigiloom.Updater.Core.Packages;
@@ -74,12 +75,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 try { await LocalPackageCache.CleanupInterruptedDownloadsAsync(options!.CacheDirectory, stoppingToken); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 { logger.LogWarning("Updater could not clean interrupted downloads: {ErrorType}.", error.GetType().Name); }
-                using HttpClient http = new(new SocketsHttpHandler
-                {
-                    AllowAutoRedirect = false, UseCookies = false,
-                    SslOptions = new() { RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate },
-                    ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-                }) { Timeout = Timeout.InfiniteTimeSpan };
+                using HttpClient http = new(ServerConnection.CreateHandler(TimeSpan.FromMinutes(5)))
+                    { Timeout = Timeout.InfiniteTimeSpan };
                 TimeProvider clock = TimeProvider.System;
                 UpdateResultDelivery delivery = new(http, journal, clock);
                 MachineCredentialStore credentialStore = new(stateDirectory!);
