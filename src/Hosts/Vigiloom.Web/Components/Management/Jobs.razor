@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Platform
 @page "/settings/jobs"
 @page "/settings/health"
@@ -15,8 +16,8 @@
     {
         <div class="cards">
             <StatCard Title="@T("資料庫", "数据库", "Database")" Value="@State(health.Database)" Tone="@Tone(health.Database)" />
-            <StatCard Title="@T("排程器", "调度器", "Scheduler")" Value="@State(health.Scheduler.State)" Tone="@Tone(health.Scheduler.State)" Detail="@ConsoleText.Time(health.Scheduler.LastHeartbeat)" />
-            <StatCard Title="@T("Agent 最近收件", "Agent 最近收件", "Latest Agent batch")" Value="@ConsoleText.Time(health.LastAgentBatch)" Detail="UTC" />
+            <StatCard Title="@T("排程器", "调度器", "Scheduler")" Value="@State(health.Scheduler.State)" Tone="@Tone(health.Scheduler.State)" Detail="@LocalTime.Format(health.Scheduler.LastHeartbeat)" />
+            <StatCard Title="@T("Agent 最近收件", "Agent 最近收件", "Latest Agent batch")" Value="@LocalTime.Format(health.LastAgentBatch)" Detail="@LocalTime.Label" />
         </div>
     }
     <section class="card">
@@ -26,15 +27,15 @@
         else if (jobs is not { Recent.Count: > 0 }) { <p class="muted">@T("尚無工作紀錄", "暂无任务记录", "No recent jobs")</p> }
         else
         {
-            <div class="table record-table job-table"><table><thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <div class="table record-table job-table"><table><thead><tr><th>@LocalTime.Label</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>@foreach (WorkEntry item in jobs?.Recent ?? [])
             {
                 string name = JobLabel(item.Name);
                 (string result, string tone) = Outcome(item.Result);
-                <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@name</td>
+                <tr><td data-label="@LocalTime.Label">@LocalTime.Format(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@name</td>
                     <td data-label="@T("結果", "结果", "Result")"><span class="badge @tone">@result</span></td><td>
                     <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("工作明細", "工作明细", "Job details")} · {name}")"
-                                  Subtitle="@($"{ConsoleText.Time(item.OccurredAt)} UTC")" Back="@T("回到最近工作", "回到最近工作", "Back to recent jobs")">
+                                  Subtitle="@($"{LocalTime.Format(item.OccurredAt)} {LocalTime.Label}")" Back="@T("回到最近工作", "回到最近工作", "Back to recent jobs")">
                         <StatCard Title="@T("結果", "结果", "Result")" Value="@result" Tone="@tone" />
                         <dl class="detail-fields">
                             <div><dt>@T("工作", "任务", "Job")</dt><dd>@name</dd></div>

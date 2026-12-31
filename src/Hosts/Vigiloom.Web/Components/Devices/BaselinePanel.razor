@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Security
 @using Vigiloom.Contracts.Agent.Baseline
 @using Vigiloom.Contracts.Intelligence
@@ -28,7 +29,7 @@
                     {
                         <small>@T("適用範圍", "适用范围", "Applies to") · @string.Join(", ", definition.Versions.Select(Platform))</small>
                     }
-                    @if (check.Latest is { } latest) { <small>@ConsoleText.Time(latest.ObservedAt) UTC</small> }
+                    @if (check.Latest is { } latest) { <small>@LocalTime.Format(latest.ObservedAt) @LocalTime.Label</small> }
                     @if (check.Latest?.Evidence is { } evidence) { <p class="log-text">@evidence</p> }
                     @foreach (BaselineExceptionNote note in check.Notes ?? []) { <p>@note.Reason</p> }
                 </details></li>

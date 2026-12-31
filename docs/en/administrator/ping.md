@@ -6,7 +6,7 @@
 2. Enter a **Device name** and **Primary target**. Use an IP address or domain name reachable from the Network service. Replace the example address `192.0.2.10` with the real target.
 3. Keep **Enable monitoring** checked. For a device with multiple addresses, enter one address per line under **Other targets**.
 4. Scroll to **Groups**, select the [group](groups.md) you want to join, such as **Taipei office**, then select **Save**. If the target is already in use, check the address before confirming.
-5. In the device list, check **Last measured (UTC)**. Select **View** to inspect Ping history and latency.
+5. In the device list, check **Last measured**. Select **View** to inspect Ping history and latency.
 
 ![Add Ping device form with Office switch, the example target 192.0.2.10, and monitoring enabled](../images/ping-device.jpg)
 

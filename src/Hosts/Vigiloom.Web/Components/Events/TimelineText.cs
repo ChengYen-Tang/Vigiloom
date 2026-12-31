@@ -1,14 +1,14 @@
 using Vigiloom.Contracts.Events;
-using Vigiloom.Web.Components.Layout;
+using Vigiloom.Web.Client.Services;
 using static Vigiloom.Web.Components.Layout.ConsoleText;
 
 namespace Vigiloom.Web.Components.Events;
 
 internal static class TimelineText
 {
-    public static string Time(EventTimelineEntry entry)
+    public static string Time(EventTimelineEntry entry, BrowserTime localTime)
     {
-        string timestamp = ConsoleText.Time(entry.Time, "MM/dd HH:mm:ss");
+        string timestamp = localTime.Format(entry.Time, "MM/dd HH:mm:ss");
         return entry.Source == "host-log" ? $"{timestamp} {T("收件", "收件", "received")}" : timestamp;
     }
 

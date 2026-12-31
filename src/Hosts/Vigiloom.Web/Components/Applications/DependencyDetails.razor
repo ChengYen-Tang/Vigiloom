@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Services
 
 <details class="dependency-checks" data-live-detail="dependencies-@InstanceId">
@@ -12,7 +13,7 @@
     </summary>
     @if (Stale)
     {
-        <small>@T("最後一次檢查", "最后一次检查", "Last known results") · @ConsoleText.Time(CheckedAt) UTC</small>
+        <small>@T("最後一次檢查", "最后一次检查", "Last known results") · @LocalTime.Format(CheckedAt) @LocalTime.Label</small>
     }
     <dl>
         @foreach (DependencyCheck check in Checks)
@@ -29,7 +30,7 @@
     </dl>
     @if (!Stale)
     {
-        <small>@T("檢查時間", "检查时间", "Checked") · @ConsoleText.Time(CheckedAt) UTC</small>
+        <small>@T("檢查時間", "检查时间", "Checked") · @LocalTime.Format(CheckedAt) @LocalTime.Label</small>
     }
 </details>
 

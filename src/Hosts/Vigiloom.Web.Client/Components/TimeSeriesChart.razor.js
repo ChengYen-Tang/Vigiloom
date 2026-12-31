@@ -35,7 +35,7 @@ export function draw(plot, times, values, comparison, label, comparisonLabel, co
     if (comparison) series.push(line(comparison, comparisonLabel, comparisonColor, "diamond"));
     const showLegend = comparison && legend;
     plot.parentElement.render(plot, {
-        useUTC: true, darkMode: true, animation: false,
+        useUTC: false, darkMode: true, animation: false,
         xAxis: { type: "time", splitNumber: 4, axisLabel: { hideOverlap: true, color: "#aab3c9" } },
         yAxis: { type: "value", axisLabel: { color: "#aab3c9" }, splitLine: { lineStyle: { color: "#30384c" } } },
         grid: { left: 42, right: 22, top: showLegend ? 39 : 16, bottom: 32 },

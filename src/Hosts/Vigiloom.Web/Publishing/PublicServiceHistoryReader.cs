@@ -1,18 +1,19 @@
 using Vigiloom.Infrastructure.Clients.Overview;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Web.Client.Services;
 
 namespace Vigiloom.Web.Publishing;
 
 /// <summary>Reads public history only within the service's explicitly authorized policy.</summary>
-internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, PublicObservationClient observation)
+internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, PublicObservationClient observation, BrowserTime? browserTime = null)
 {
     public static bool Valid(DateTimeOffset from, DateTimeOffset to) => from.Offset == TimeSpan.Zero && to.Offset == TimeSpan.Zero &&
         from < to && to - from <= TimeSpan.FromDays(90);
     public static bool ValidPeriods(DateTimeOffset from, DateTimeOffset to) => Valid(from, to) && to - from <= TimeSpan.FromDays(1);
 
     public Task<PublicServiceHistory?> ReadAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
-        ReadCoreAsync(id, from, to, false, static (first, last, _, intervals) => new PublicServiceHistory(ToDays(first, last, intervals)), token);
+        ReadCoreAsync(id, from, to, false, (first, last, _, intervals) => new PublicServiceHistory(ToDays(first, last, intervals, browserTime)), token);
 
     public Task<PublicServiceHealthPeriods?> ReadPeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
@@ -81,13 +82,14 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
         return result;
     }
 
-    internal static IReadOnlyList<PublicHealthDay> ToDays(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ServiceHealthInterval> intervals)
+    internal static IReadOnlyList<PublicHealthDay> ToDays(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ServiceHealthInterval> intervals, BrowserTime? browserTime = null)
     {
+        browserTime ??= new(TimeZoneInfo.Utc);
         List<PublicHealthDay> days = new(91);
         int position = 0;
         for (DateTimeOffset start = from; start < to;)
         {
-            DateTimeOffset nextMidnight = new(start.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+            DateTimeOffset nextMidnight = browserTime.StartOfDay(browserTime.Day(start).AddDays(1));
             DateTimeOffset end = nextMidnight < to ? nextMidnight : to;
             long healthy = 0, degraded = 0, unhealthy = 0, unknown = 0;
             while (position < intervals.Count && intervals[position].End <= start) position++;

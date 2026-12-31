@@ -8,7 +8,7 @@ For direct monitoring without an Agent, see [VMware ESXi](esxi.md).
 
 ## Find the slowdown
 
-In **Performance**, choose the last 30 minutes or 1, 6, 12 or 24 hours. Find the CPU spike and check [host logs](#logs) a few minutes before and after it. If the range has no samples, select **View Agent** and check the heartbeat and **Last reported (UTC)** for each module.
+In **Performance**, choose the last 30 minutes or 1, 6, 12 or 24 hours. Find the CPU spike and check [host logs](#logs) a few minutes before and after it. If the range has no samples, select **View Agent** and check the heartbeat and **Last reported** for each module.
 
 ![Host performance showing CPU, memory, volumes and the time range](../images/host-performance.jpg)
 
@@ -46,11 +46,11 @@ Vigiloom keeps only the latest VM snapshot for each host. To see performance his
 
 ## Filter host logs
 
-1. Open **Logs** and select the time range to the left of the search box. Enter start and end times in UTC and select **Apply range**.
+1. Open **Logs** and select the time range to the left of the search box. Enter start and end times in your browser’s time zone and select **Apply range**.
 2. Expand **Log sources**. On Windows, try **Windows Logs → System** or **Applications and Services Logs**. On Linux, filter by **Services** or **System and other identifiers**.
 3. Start with warnings and errors. Narrow the results with **Search logs** or **More filters**. Open a message to see details. For Windows events, check the source and event ID. For the Linux journal, you can filter by PID.
 
-![Linux journal severity counts, UTC range, search field, and More filters control](../images/log-filters.jpg)
+![Linux journal severity counts, time range, search field, and More filters control](../images/log-filters.jpg)
 
 ## Find missing log entries
 

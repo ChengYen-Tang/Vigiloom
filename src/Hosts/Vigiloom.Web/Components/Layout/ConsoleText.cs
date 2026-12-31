@@ -22,7 +22,4 @@ internal static class ConsoleText
 
     public static string Number(double? value, string? unit = null) =>
         value is double number ? unit is null ? number.ToString("0.##") : $"{number:0.##} {unit}" : "—";
-
-    public static string Time(DateTimeOffset? value, string pattern = "MM/dd HH:mm") =>
-        value?.UtcDateTime.ToString(pattern, CultureInfo.CurrentUICulture) ?? "—";
 }

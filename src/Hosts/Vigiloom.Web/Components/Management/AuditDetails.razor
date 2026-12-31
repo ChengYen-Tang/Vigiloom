@@ -1,6 +1,7 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Operations
 <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("稽核明細", "审计明细", "Audit details")} · {Entry.Action}")"
-              Subtitle="@($"{ConsoleText.Time(Entry.OccurredAt)} UTC · {Entry.ActorId}")" Back="@T("返回查詢", "返回查询", "Back to results")">
+              Subtitle="@($"{LocalTime.Format(Entry.OccurredAt)} {LocalTime.Label} · {Entry.ActorId}")" Back="@T("返回查詢", "返回查询", "Back to results")">
     <dl class="detail-fields">
         <div><dt>@T("對象", "对象", "Subject")</dt><dd>@Source · @Entry.SubjectId</dd></div>
         <div><dt>@T("結果", "结果", "Outcome")</dt><dd>@Entry.Outcome</dd></div>

@@ -23,6 +23,7 @@ public sealed class BaselinePanelTests
     {
         ServiceCollection services = new();
         services.AddLogging(); services.AddLocalization();
+        services.AddSingleton(new Vigiloom.Web.Client.Services.BrowserTime(TimeZoneInfo.Utc));
         services.AddSingleton<NavigationManager, BaselineNavigation>();
         services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
             .ConfigurePrimaryHttpMessageHandler(() => new UnavailableHandler());
@@ -53,6 +54,7 @@ public sealed class BaselinePanelTests
             DeviceBaselineView view = new(device, Guid.CreateVersion7(), 300, [check]);
             ServiceCollection services = new();
             services.AddLogging(); services.AddLocalization();
+            services.AddSingleton(new Vigiloom.Web.Client.Services.BrowserTime(TimeZoneInfo.Utc));
             services.AddSingleton<NavigationManager, BaselineNavigation>();
             services.AddAuthorizationCore(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrator")));
             services.AddCascadingAuthenticationState();

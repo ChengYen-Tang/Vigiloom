@@ -18,8 +18,8 @@
   <data xml:space="preserve" name="以表格查看資料">
     <value>View data as a table</value>
   </data>
-  <data xml:space="preserve" name="時間（UTC）">
-    <value>Time (UTC)</value>
+  <data xml:space="preserve" name="時間">
+    <value>Time</value>
   </data>
   <data xml:space="preserve" name="數值">
     <value>Value</value>

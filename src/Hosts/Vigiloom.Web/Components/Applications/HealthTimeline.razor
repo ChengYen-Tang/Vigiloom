@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using System.Globalization
 @using Vigiloom.Contracts.Services
 
@@ -32,19 +33,19 @@ else if (History is { Intervals.Count: > 0 } history)
         @foreach (ServiceHealthInterval interval in history.Intervals)
         {
             <rect x="@Seconds(interval.Start - start)" width="@Seconds(interval.End - interval.Start)" height="1" class="@ApplicationStatus.Color(interval.State)">
-                <title>@($"{interval.Start:MM/dd HH:mm:ss} – {interval.End:MM/dd HH:mm:ss} UTC · {Label(interval.State)}")</title>
+                <title>@($"{LocalTime.Format(interval.Start, "MM/dd HH:mm:ss")} – {LocalTime.Format(interval.End, "MM/dd HH:mm:ss")} {LocalTime.Label} · {Label(interval.State)}")</title>
             </rect>
         }
     </svg>
     <div class="health-axis">
-        <small>@($"{start:MM/dd HH:mm} UTC")</small>
+        <small>@LocalTime.Format(start) @LocalTime.Label</small>
         <div class="actions">
             @foreach (ServiceHealthState state in history.Intervals.Select(item => item.State).Distinct().Order())
             {
                 <small class="@ApplicationStatus.Color(state)">● @Label(state)</small>
             }
         </div>
-        <small>@($"{End:MM/dd HH:mm} UTC")</small>
+        <small>@LocalTime.Format(End) @LocalTime.Label</small>
     </div>
 }
 else

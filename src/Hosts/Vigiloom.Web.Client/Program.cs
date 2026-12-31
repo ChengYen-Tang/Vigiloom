@@ -14,6 +14,7 @@ builder.Services.AddLocalization();
 builder.Services.AddAuthenticationStateDeserialization();
 builder.Services.AddMudServices();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped(_ => new BrowserTime(TimeZoneInfo.Local));
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 builder.Services.AddScoped<IWorkspaceIdentityClient, BrowserWorkspaceIdentityClient>();
 builder.Services.AddScoped<IWorkspaceOverviewClient, BrowserWorkspaceOverviewClient>();

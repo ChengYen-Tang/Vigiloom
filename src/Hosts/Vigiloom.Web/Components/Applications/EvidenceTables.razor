@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.ServiceDetails
 @using Microsoft.AspNetCore.WebUtilities
@@ -9,7 +10,7 @@
             <a href="@Range(minutes)" aria-current="@(Workspace.Until - Workspace.From == TimeSpan.FromMinutes(minutes) ? "true" : null)">@(minutes == 30 ? T("30 分鐘", "30 分钟", "30 min") : T($"{minutes / 60} 小時", $"{minutes / 60} 小时", $"{minutes / 60} h"))</a>
         }
     </nav>
-    <small>@ConsoleText.Time(Workspace.From) – @ConsoleText.Time(Workspace.Until) UTC</small>
+    <small>@LocalTime.Format(Workspace.From) – @LocalTime.Format(Workspace.Until) @LocalTime.Label</small>
 </div>
 @ChildContent
 <div class="actions evidence-filter">
@@ -52,7 +53,7 @@ else
                  PageNumber="PageNumber" PageUrl="TracePageUrl"
                  Empty="@T("此範圍沒有已保存的 Trace", "此范围没有已保存的 Trace", "No retained traces in this range")">
     <div class="table evidence-table record-table"><table>
-        <thead><tr><th>UTC</th><th>Trace</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
+        <thead><tr><th>@LocalTime.Label</th><th>Trace</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
         <tbody>
         @foreach (IGrouping<string, ServiceTraceEvidence> trace in byTrace)
         {
@@ -66,13 +67,13 @@ else
                  Result="Workspace.Logs" Count="@T($"{Workspace.Logs?.Items.Count} 筆", $"{Workspace.Logs?.Items.Count} 条", $"{Workspace.Logs?.Items.Count} logs")"
                  PageNumber="LogPage" PageUrl="LogPageUrl"
                  Empty="@EmptyLogs">
-    <div class="table evidence-table record-table"><table><thead><tr><th>UTC</th><th>@Severity</th><th>@Message</th><th>@T("實例", "实例", "Instance")</th><th>@Actions</th></tr></thead>
+    <div class="table evidence-table record-table"><table><thead><tr><th>@LocalTime.Label</th><th>@Severity</th><th>@Message</th><th>@T("實例", "实例", "Instance")</th><th>@Actions</th></tr></thead>
         <tbody>
         @foreach (ServiceLogEvidence log in Workspace.Logs?.Items ?? [])
         {
-            <tr><td data-label="UTC">@ConsoleText.Time(log.OccurredAt, "HH:mm:ss")</td><td data-label="@Severity">@log.Severity</td><td class="log-text" data-label="@Message">@Preview(log.Body)</td><td data-label="@T("實例", "实例", "Instance")">@Name(log.InstanceId)</td><td>
+            <tr><td data-label="@LocalTime.Label">@LocalTime.Format(log.OccurredAt, "HH:mm:ss")</td><td data-label="@Severity">@log.Severity</td><td class="log-text" data-label="@Message">@Preview(log.Body)</td><td data-label="@T("實例", "实例", "Instance")">@Name(log.InstanceId)</td><td>
                 <DetailDialog Label="@T("檢視日誌", "查看日志", "View log")" Title="@($"{T("應用日誌", "应用日志", "Application log")} · {Preview(log.Body)}")"
-                              Subtitle="@($"{ConsoleText.Time(log.OccurredAt, "HH:mm:ss")} UTC · {Name(log.InstanceId)}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
+                              Subtitle="@($"{LocalTime.Format(log.OccurredAt, "HH:mm:ss")} {LocalTime.Label} · {Name(log.InstanceId)}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
                     <ChildContent>
                         <dl class="detail-fields">
                             <div><dt>@Severity</dt><dd>@log.Severity</dd></div>
@@ -110,9 +111,9 @@ else
     private static string Message => T("訊息", "消息", "Message");
     private static string Severity => T("嚴重度", "严重程度", "Severity");
     private string EmptyLogs => !InstanceId.HasValue && TraceId is null && Workspace.Detail.LastLogReceivedAt is DateTimeOffset received
-        ? T($"此範圍沒有已保存的日誌。服務最近收件於 {ConsoleText.Time(received)} UTC。",
-            $"此范围没有已保存的日志。服务最近收件于 {ConsoleText.Time(received)} UTC。",
-            $"No retained logs in this range. Last log received at {ConsoleText.Time(received)} UTC.")
+        ? T($"此範圍沒有已保存的日誌。服務最近收件於 {LocalTime.Format(received)} {LocalTime.Label}。",
+            $"此范围没有已保存的日志。服务最近收件于 {LocalTime.Format(received)} {LocalTime.Label}。",
+            $"No retained logs in this range. Last log received at {LocalTime.Format(received)} {LocalTime.Label}.")
         : T("此範圍沒有已保存的日誌", "此范围没有已保存的日志", "No retained logs in this range");
     private ILookup<string, ServiceTraceEvidence> byTrace = default!;
     private Dictionary<Guid, string> names = [];

@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.HostMonitoring
@@ -108,7 +109,7 @@
                 }
                 @if (Connection?.LastHeartbeatAt is DateTimeOffset heartbeat)
                 {
-                    <span>@T("最後心跳", "最后心跳", "Last heartbeat") @ConsoleText.Time(heartbeat) UTC</span>
+                    <span>@T("最後心跳", "最后心跳", "Last heartbeat") @LocalTime.Format(heartbeat) @LocalTime.Label</span>
                 }
                 else { <span>@T("無心跳資料", "无心跳数据", "No heartbeat data")</span> }
             </small>
@@ -209,9 +210,9 @@
             points = cpuSamples.Where(item => item.AgentId == current.AgentId && item.Source == current.Source && item.Dimension == current.Dimension)
                 .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
         ReadUsage(byKind);
-        string? cpuTime = SampleAt(cpu?.OccurredAt);
-        sampleTime = cpuTime == SampleAt(memoryAt) && volumes.Length > 0 && cpuTime == SampleAt(volumes[0].Total.OccurredAt)
-            ? cpuTime : null;
+        sampleTime = cpu is { } sample && memoryAt is { } memoryTime && volumes.Length > 0 &&
+            SameMinute(sample.OccurredAt, memoryTime) && SameMinute(sample.OccurredAt, volumes[0].Total.OccurredAt)
+            ? SampleAt(sample.OccurredAt) : null;
         loading = false;
     }
 
@@ -302,7 +303,10 @@
             .OrderBy(item => item.Total.Dimension, StringComparer.Ordinal).ToArray();
     }
 
-    private static string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null : $"{ConsoleText.Time(timestamp)} UTC";
+    private static bool SameMinute(DateTimeOffset left, DateTimeOffset right) =>
+        left.UtcTicks / TimeSpan.TicksPerMinute == right.UtcTicks / TimeSpan.TicksPerMinute;
+
+    private string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null : $"{LocalTime.Format(timestamp)} {LocalTime.Label}";
     private string ThresholdLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
         DeviceLink("/metric-threshold"), "minutes", minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
     private static string RangeLabel(int interval) => interval == 30 ? T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes")

@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Activity
 @page "/"
 @page "/workspace"
@@ -228,7 +229,7 @@
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });
-    private static string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{ConsoleText.Time(item.ObservedAt, "MM/dd HH:mm")} UTC · {item.Detail}";
+    private string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{LocalTime.Format(item.ObservedAt, "MM/dd HH:mm")} {LocalTime.Label} · {item.Detail}";
     private static string Ratio(WorkspaceSection section) => section.Unavailable ? "—" : ConsoleText.HealthRatio(section.Healthy, section.Total);
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";
