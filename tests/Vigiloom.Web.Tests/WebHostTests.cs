@@ -3,6 +3,7 @@ extern alias ResourcesHost;
 using System.Net;
 using System.Text.Json;
 using System.Security.Claims;
+using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -79,6 +80,20 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.AreEqual(0, counter.Count);
         using (HttpResponseMessage page = await client.GetAsync("/", testContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
         Assert.IsGreaterThan(0, counter.Count);
+    }
+
+    [TestMethod]
+    public async Task LoginPage_LinksToPublicSvgFavicon()
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        using HttpClient client = CreateClient(factory);
+        string html = await client.GetStringAsync("/account/login", testContext.CancellationToken);
+        using AngleSharp.Html.Dom.IHtmlDocument page = new HtmlParser().ParseDocument(html);
+        string? icon = page.Head?.QuerySelector("link[rel=icon]")?.GetAttribute("href");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(icon));
+        using HttpResponseMessage response = await client.GetAsync(icon, testContext.CancellationToken);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.AreEqual("image/svg+xml", response.Content.Headers.ContentType?.MediaType);
     }
 
     [TestMethod]
