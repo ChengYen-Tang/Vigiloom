@@ -41,9 +41,10 @@ public sealed class ChartHarness : ComponentBase
         ServiceStabilityBucket first = new(start, false, 1, 0, 10, false, false) { P95Milliseconds = 10 };
         ServiceStabilityBucket last = first with { Start = start.AddHours(12), MeanMilliseconds = 20, P95Milliseconds = 20 };
         builder.AddAttribute(4, nameof(TimeSeriesChart.Points), ApplicationWorkspace.ChartPoints([first, last]));
+        builder.AddAttribute(5, nameof(TimeSeriesChart.ShowSymbols), false);
         builder.AddComponentRenderMode(new InteractiveAutoRenderMode());
         builder.CloseComponent();
-        builder.AddMarkupContent(5, """
+        builder.AddMarkupContent(6, """
             <script src="/_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js"></script>
             <script src="/charts.js" data-module="/Components/TimeSeriesChart.razor.js"></script>
             <script src="/_framework/blazor.web.js"></script></body></html>

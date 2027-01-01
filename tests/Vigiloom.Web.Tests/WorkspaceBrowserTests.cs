@@ -429,6 +429,8 @@ public sealed class WorkspaceBrowserTests
             }
             """);
         Assert.IsFalse(result.GetProperty("useUTC").GetBoolean());
+        // Both samples border the gap, so neither has a line segment to draw.
+        await Assertions.Expect(page.Locator("vigiloom-chart svg > g path[fill]:not([fill='none'])")).ToHaveCountAsync(2);
         await page.EvaluateAsync("""
             () => {
                 const plot = document.querySelector('.time-series-chart [role=img] > div');
