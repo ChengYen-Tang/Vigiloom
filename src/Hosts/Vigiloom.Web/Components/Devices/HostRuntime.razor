@@ -1,6 +1,6 @@
 @inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Security
-@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Components.Devices.Runtime
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Agent.Inventory
 @using Vigiloom.Web.HostMonitoring
@@ -8,7 +8,7 @@
 @inject InventoryAccess Inventory
 @inject ILogger<HostRuntime> Logger
 
-<section class="card">
+<section class="card runtime-panel">
     <div class="heading">
         <nav class="tabs" aria-label="@T("快照類型", "快照类型", "Snapshot type")">
             @foreach (InventorySource option in Sources)
@@ -20,12 +20,17 @@
         {
             <small>
                 @if (data.IsPartial) { <span class="warn">@T("部分資料未取得", "部分数据未取得", "Partial snapshot") · </span> }
-                @LocalTime.Format(at) @LocalTime.Label
+                @T("快照", "快照", "Snapshot") @LocalTime.Format(at, "MM/dd HH:mm:ss") @LocalTime.Label
             </small>
         }
     </div>
     <form method="get" action="@DevicePath" class="filters runtime-filters">
+        @if (data?.ObservedAt is not null)
+        {
+            <span class="runtime-count">@T($"共 {data.Total:N0} 筆", $"共 {data.Total:N0} 条", $"{data.Total:N0} results")</span>
+        }
         <InventoryFields />
+        @if (sort is not null) { <input type="hidden" name="sort" value="@sort" /> }
         <input type="hidden" name="tab" value="processes" />
         <input type="hidden" name="source" value="@source" />
         @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
@@ -47,9 +52,9 @@
                 <option value="tcp" selected="@(protocol == "tcp")">TCP</option>
                 <option value="udp" selected="@(protocol == "udp")">UDP</option>
             </select>
-            <input type="number" name="port" value="@port" min="1" max="65535" placeholder="Port" aria-label="Port" />
+            <input type="number" name="port" value="@port" min="1" max="65535" placeholder="@PortLabel" aria-label="@PortLabel" />
         }
-        <button class="button primary" type="submit">@T("搜尋", "搜索", "Search")</button>
+        <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
         @if (Filtered || invalid)
         { <a class="button" href="@Link(source)">@T("清除篩選", "清除筛选", "Clear filters")</a> }
     </form>
@@ -70,118 +75,80 @@
     else
     {
         int pages = (data.Total - 1) / RuntimePage.PageSize + 1;
-        <div class="heading">
-            <small>@T($"共 {data.Total} 筆", $"共 {data.Total} 条", $"{data.Total} results")</small>
-            @if (pages > 1)
-            {
-                <nav class="actions" aria-label="@T("快照分頁", "快照分页", "Snapshot pages")">
-                    @if (page > 1) { <a class="button" href="@Link(source, page - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                    <small>@(page) / @pages</small>
-                    @if (page < pages) { <a class="button" href="@Link(source, page + 1)">@T("下一頁", "下一页", "Next")</a> }
-                </nav>
-            }
-        </div>
-        <div class="table record-table"><table><thead><tr>
-            @switch (source)
-            {
-                case InventorySource.HostProcesses:
-                    <th>@T("程序", "进程", "Process")</th><th>PID</th><th>@T("開始時間", "开始时间", "Started")</th><th>@StateLabel</th> break;
-                case InventorySource.HostServices:
-                    <th>@T("服務", "服务", "Service")</th><th>@StateLabel</th><th>@T("啟動類型", "启动类型", "Startup type")</th> break;
-                default:
-                    <th>@T("協定", "协议", "Protocol")</th><th>@T("本機端點", "本地端点", "Local endpoint")</th><th>@T("程序", "进程", "Process")</th> break;
-            }
-        </tr></thead><tbody>
-        @foreach (RuntimeRow item in data.Items)
+        @if (sort != data.AppliedSort)
         {
-            <tr>
-                @switch (source)
-                {
-                    case InventorySource.HostProcesses:
-                        <td data-label="@T("程序", "进程", "Process")">@item.Name</td><td data-label="PID">@item.Pid</td><td data-label="@T("開始時間", "开始时间", "Started")">@LocalTime.Format(item.StartedAt)</td>
-                        <td data-label="@StateLabel"><span class="badge good">@T("快照時執行中", "快照时运行中", "Running at capture")</span></td> break;
-                    case InventorySource.HostServices:
-                        <td data-label="@T("服務", "服务", "Service")">@item.Name</td><td data-label="@StateLabel"><span class="badge @ServiceTone(item.State)">@ServiceState(item.State)</span></td><td data-label="@T("啟動類型", "启动类型", "Startup type")">@item.Startup</td> break;
-                    default:
-                        <td data-label="@T("協定", "协议", "Protocol")">@item.Protocol?.ToUpperInvariant()</td><td data-label="@T("本機端點", "本地端点", "Local endpoint")">@Endpoint(item)</td><td data-label="@T("程序", "进程", "Process")"><span><span>@(item.Name.Length > 0 ? item.Name : "—")</span>@if (item.Pid.HasValue) { <small> PID @item.Pid</small> }</span></td> break;
-                }
-            </tr>
+            <p class="warn" role="status">@T("伺服器未套用排序，依快照原始順序顯示。", "服务器未应用排序，按快照原始顺序显示。", "Sorting unavailable. Showing the original snapshot order.")</p>
         }
-        </tbody></table></div>
+        <div class="runtime-table">
+            <table aria-label="@Title(source)">
+                <thead><tr>
+                    @foreach ((string key, string label) in Columns)
+                    {
+                        @if (sort == data.AppliedSort)
+                        {
+                            <SortHeading Field="@key" Label="@label" Sort="@data.AppliedSort" Link="SortLink" />
+                        }
+                        else { <th scope="col">@label</th> }
+                    }
+                </tr></thead>
+                <tbody>
+                @foreach (RuntimeRow item in data.Items)
+                {
+                    bool process = source == InventorySource.HostProcesses;
+                    bool listener = source == InventorySource.HostListeners;
+                    bool expandable = process || listener && item.Name.Length > 0 && item.StartedAt.HasValue;
+                    string key = DetailKey(item);
+                    <tr class="runtime-row">
+                        @if (process || listener)
+                        {
+                            <td data-label="@(process ? ProcessLabel : PortLabel)">
+                                @if (expandable)
+                                {
+                                    <details data-live-detail="@key">
+                                        <summary aria-controls="@key"><strong>@(process ? item.Name : item.Port?.ToString())</strong></summary>
+                                    </details>
+                                }
+                                else { <strong class="runtime-unmatched">@item.Port</strong> }
+                            </td>
+                            @if (listener)
+                            {
+                                <td data-label="@ProtocolLabel">@item.Protocol?.ToUpperInvariant()</td>
+                                <td data-label="@AddressLabel">@item.Address</td>
+                                <td data-label="@ProcessLabel">@(item.Name.Length > 0 ? item.Name : T("未能確認", "未能确认", "Unconfirmed"))</td>
+                            }
+                            <td data-label="PID">@(item.Pid?.ToString() ?? "—")</td>
+                            <td data-label="@AccountLabel">@Account(item)</td>
+                            @if (process)
+                            {
+                                <td class="runtime-number" data-label="CPU">@(item.Usage?.CpuPercent is double cpu ? $"{cpu:N1} %" : "—")</td>
+                                <td class="runtime-number" data-label="@MemoryLabel">@Memory(item.Usage?.WorkingSetBytes)</td>
+                                <td data-label="@StartedLabel">@LocalTime.Format(item.StartedAt, "MM/dd HH:mm:ss")</td>
+                            }
+                        }
+                        else
+                        {
+                            <td data-label="@ServiceLabel">@item.Name</td>
+                            <td data-label="@StateLabel"><span class="badge @ServiceTone(item.State)">@ServiceState(item.State)</span></td>
+                            <td data-label="@StartupLabel">@(item.Startup ?? "—")</td>
+                        }
+                    </tr>
+                    @if (expandable)
+                    {
+                        <tr id="@key" class="runtime-detail"><td colspan="6">
+                            <RuntimeDetails Row="item" Snapshot="data" Listener="listener" />
+                        </td></tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+        @if (pages > 1)
+        {
+            <nav class="actions runtime-pages" aria-label="@T("快照分頁", "快照分页", "Snapshot pages")">
+                @if (page > 1) { <a class="button" href="@Link(source, page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                <small>@(page) / @pages</small>
+                @if (page < pages) { <a class="button" href="@Link(source, page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
     }
 </section>
-
-@code {
-    [Parameter] public Guid Id { get; set; }
-    [Parameter] public Guid? Group { get; set; }
-    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    private static readonly InventorySource[] Sources = [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners];
-    private RuntimePage? data;
-    private InventorySource source;
-    private string? search, protocol, state;
-    private int? port;
-    private int page;
-    private bool failed, invalid;
-    private bool Filtered => search != null || state != null || protocol != null || port.HasValue;
-    private string DevicePath => $"/devices/{Id:D}";
-    private static string StateLabel => T("狀態", "状态", "State");
-    private string SearchLabel => source switch
-    {
-        InventorySource.HostServices => T("搜尋服務名稱", "搜索服务名称", "Search service name"),
-        InventorySource.HostListeners => T("程序、PID 或位址", "进程、PID 或地址", "Process, PID or address"),
-        _ => T("程序名稱或 PID", "进程名称或 PID", "Process name or PID")
-    };
-
-    protected override async Task OnParametersSetAsync()
-    {
-        CancellationToken token = HttpContext.RequestAborted;
-        IQueryCollection query = HttpContext.Request.Query;
-        if (!Enum.TryParse(query["source"], out source) || !Sources.Contains(source)) source = InventorySource.HostProcesses;
-        bool listeners = source == InventorySource.HostListeners;
-        search = query["search"].ToString().Trim() is { Length: > 0 } term ? term : null;
-        state = source == InventorySource.HostServices ? query["state"].ToString() switch
-        { "running" or "stopped" or "failed" or "other" => query["state"].ToString(), _ => null } : null;
-        protocol = listeners && query["protocol"].ToString() is "tcp" or "udp" ? query["protocol"].ToString() : null;
-        port = listeners && int.TryParse(query["port"], out int value) && value is >= 1 and <= 65535 ? value : null;
-        page = int.TryParse(query["sectionPage"], out int number) && number is >= 1 and <= InventoryChunkCodec.MaximumSnapshotItems / RuntimePage.PageSize ? number : 1;
-        data = null;
-        failed = false;
-        invalid = search?.Length > 200 || listeners && !string.IsNullOrEmpty(query["port"]) && port == null;
-        if (invalid) return;
-        try
-        {
-            DeviceInventoryView? inventory = await Host.GetInventoryAsync(Id, token);
-            if (inventory?.AgentId is Guid agent)
-                data = await Inventory.GetRuntimeAsync(Id, agent, source, search, state, protocol, port, page, token);
-        }
-        catch (Exception error) when (!token.IsCancellationRequested)
-        {
-            Logger.LogWarning(error, "Could not load runtime snapshot for {Device}", Id);
-            failed = true;
-        }
-    }
-
-    private static string Endpoint(RuntimeRow item) => item.Address?.Contains(':') == true ? $"[{item.Address}]:{item.Port}" : $"{item.Address}:{item.Port}";
-    private string Link(InventorySource target, int? number = null) => InventoryContext.Read(HttpContext.Request.Query).Detail(
-        QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
-        {
-            ["tab"] = "processes", ["group"] = Group?.ToString("D"), ["source"] = target.ToString(), ["sectionPage"] = number?.ToString(),
-            ["search"] = number.HasValue ? search : null, ["state"] = number.HasValue ? state : null,
-            ["protocol"] = number.HasValue ? protocol : null, ["port"] = number.HasValue ? port?.ToString() : null
-        }));
-    private static string ServiceTone(string? state) => state?.ToUpperInvariant() switch
-    { "RUNNING" or "ACTIVE" => "good", "STOPPED" or "INACTIVE" => "warn", "FAILED" => "bad", _ => "neutral" };
-    private static string ServiceState(string? state) => state?.ToUpperInvariant() switch
-    {
-        "RUNNING" or "ACTIVE" => T("執行中", "运行中", "Running"),
-        "STOPPED" or "INACTIVE" => T("已停止", "已停止", "Stopped"),
-        "FAILED" => T("失敗", "失败", "Failed"),
-        _ => state ?? "—"
-    };
-    private static string Title(InventorySource source) => source switch
-    {
-        InventorySource.HostProcesses => T("程序快照", "进程快照", "Process snapshot"),
-        InventorySource.HostServices => T("OS 服務", "OS 服务", "OS services"),
-        _ => T("監聽連線", "侦听连接", "Listening endpoints")
-    };
-}

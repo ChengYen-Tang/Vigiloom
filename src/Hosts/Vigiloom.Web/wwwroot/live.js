@@ -108,6 +108,7 @@ Blazor.addEventListener("enhancednavigationend", () => {
         for (const panel of document.querySelectorAll("details[data-live-detail]")) {
             const open = disclosures.get(panel.dataset.liveDetail);
             if (open !== undefined) panel.open = open;
+            else if (panel.dataset.liveDetail.startsWith("runtime-")) panel.open = false;
         }
     } else {
         disclosures.clear();

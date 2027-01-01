@@ -321,9 +321,9 @@ inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, Invento
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/runtime", async (Guid deviceId, Guid agentId, InventorySource source, string? search,
-    string? state, string? protocol, int? port, int page, RuntimeQuery query, CancellationToken token) =>
+    string? state, string? protocol, int? port, int page, string? sort, RuntimeQuery query, CancellationToken token) =>
 {
-    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token)); }
+    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token, sort)); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/software", async (Guid deviceId, Guid agentId, InventorySource? source, string? search, int? page, InventoryQuery query, CancellationToken token) =>

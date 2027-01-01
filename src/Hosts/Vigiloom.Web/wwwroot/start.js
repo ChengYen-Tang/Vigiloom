@@ -113,7 +113,7 @@ retry.addEventListener("click", async () => {
     }
 });
 
-async function copyInstallCommand(command) {
+async function copyCode(command) {
     if (navigator.clipboard?.writeText) {
         try {
             await navigator.clipboard.writeText(command.textContent);
@@ -137,14 +137,14 @@ async function copyInstallCommand(command) {
 }
 
 document.addEventListener("click", async ({ target }) => {
-    const button = target instanceof Element ? target.closest("[data-copy-install]") : null;
+    const button = target instanceof Element ? target.closest("[data-copy-code]") : null;
     if (!button) return;
-    const block = button.closest(".install-command");
+    const block = button.closest("[data-copy-block]");
     const command = block?.querySelector("code");
     const feedback = block?.querySelector("[data-copy-feedback]");
     if (!command || !feedback) return;
     feedback.textContent = "";
-    const copied = await copyInstallCommand(command);
+    const copied = await copyCode(command);
     feedback.textContent = copied ? feedback.dataset.success : feedback.dataset.manual;
 });
 

@@ -1,0 +1,69 @@
+.runtime-panel { container-type: inline-size; }
+.runtime-panel > .heading { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.runtime-panel .runtime-filters { margin-block: 12px; padding: 0; align-items: center; gap: 8px; }
+.runtime-count { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.runtime-filters input[type=search] { flex: 0 1 24rem; }
+.runtime-filters input[type=number] { width: 7em; }
+.runtime-table { font-size: .9375rem; }
+.runtime-table :is(td, th) { padding: 10px 12px; vertical-align: middle; overflow-wrap: anywhere; }
+.runtime-table th a {
+    display: inline-flex; gap: 8px; align-items: center; min-height: 24px;
+    color: inherit; text-decoration: none; white-space: nowrap;
+}
+.runtime-table th a span { font-size: 1rem; font-weight: 400; }
+.runtime-table th[aria-sort] a span, .runtime-table th a:hover, .runtime-table summary:hover { color: var(--accent); }
+.runtime-table .runtime-number { text-align: end; white-space: nowrap; }
+.runtime-row:hover, .runtime-row:focus-within { background: #b9e5ff0a; }
+.runtime-row summary { display: flex; align-items: center; gap: 16px; min-height: 24px; }
+.runtime-row summary::-webkit-details-marker { display: none; }
+.runtime-row summary::before {
+    content: ""; flex: none; width: 8px; height: 8px; margin-inline: 4px;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg);
+}
+.runtime-row details[open] summary::before { transform: rotate(45deg); color: var(--accent); }
+.runtime-unmatched { padding-inline-start: 32px; }
+.runtime-row details:not([open]) strong { font-weight: 500; }
+.runtime-row:has(details[open]) { background: #49e5cb20; }
+.runtime-row:has(details[open]) td { border-bottom-color: #78f5e052; }
+.runtime-detail { display: none; }
+.runtime-row:has(details[open]) + .runtime-detail { display: table-row; }
+.runtime-detail > td { padding: 0; }
+.runtime-inspect {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    padding: 16px 24px; border-inline-start: 4px solid var(--accent);
+    background: #49e5cb0b; gap: 24px;
+}
+.runtime-inspect > div { min-width: 0; display: grid; gap: 4px; align-content: start; }
+.runtime-inspect > div + div { border-inline-start: 1px solid var(--border); padding-inline-start: 24px; }
+.runtime-inspect > div > span { color: var(--muted); font-size: .875rem; }
+.runtime-inspect > div > span:not(:first-child) { margin-top: 8px; }
+.runtime-path code { font: .875rem/1.6 Consolas, monospace; white-space: pre-wrap; }
+.runtime-path button { background: none; color: var(--accent); padding: 2px 6px; border: 0; font-size: .875rem; }
+.runtime-path button:hover { text-decoration: underline; }
+.runtime-pages { margin-top: 16px; justify-content: flex-end; }
+@container (max-width: 55rem) {
+    .runtime-table :is(table, thead, tbody) { display: block; min-width: 0; }
+    .runtime-table thead tr { display: flex; gap: 4px; flex-wrap: wrap; padding-block: 8px; }
+    .runtime-table th { display: block; padding: 0; border: none; background: none; }
+    .runtime-table th a { gap: 4px; font-size: .875rem; padding: 6px 8px; }
+    .runtime-table th[aria-sort] { color: var(--accent); }
+    .runtime-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px; gap: 8px; border-top: 1px solid var(--border); }
+    .runtime-row td { display: grid; padding: 0; border: 0; gap: 2px; text-align: start; }
+    .runtime-row td:first-child { grid-column: 1 / -1; font-weight: 600; }
+    .runtime-row td:not(:first-child)::before { content: attr(data-label); color: var(--muted); font-size: .8125rem; }
+    .runtime-row td.runtime-number { text-align: start; white-space: normal; }
+    .runtime-row summary { min-height: 36px; gap: 8px; }
+    .runtime-unmatched { padding-inline-start: 24px; }
+    .runtime-row:has(details[open]) + .runtime-detail, .runtime-detail > td { display: block; }
+    .runtime-inspect { padding: 12px; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+    .runtime-inspect > div + div { border: none; padding: 0; }
+    .runtime-filters input[type=search] { flex: 1 1 12rem; }
+}
+@container (max-width: 36rem) {
+    .runtime-count, .runtime-filters input[type=search] { flex-basis: 100%; }
+    .runtime-filters:not(:has(select)) input[type=search] { flex: 1 1 10rem; }
+    .runtime-filters select { flex: 1 1 8.75rem; }
+    .runtime-filters input[type=number] { flex: 1 1 5.5rem; }
+    .runtime-panel > .heading .tabs { gap: 0; }
+    .runtime-panel > .heading .tabs a { padding-inline: 8px; }
+}

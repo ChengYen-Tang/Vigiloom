@@ -299,7 +299,7 @@ public sealed class InventoryPublicationTests
 
             RuntimeQuery query = new(new TestFactory(options));
             Task<RuntimePage> Read(InventorySource source, string? search = null, string? state = null, string? protocol = null,
-                int? port = null, int page = 1) => query.ReadAsync(owner.DeviceId, owner.AgentId, source, search, state, protocol, port, page, token);
+                int? port = null, int page = 1, string? sort = null) => query.ReadAsync(owner.DeviceId, owner.AgentId, source, search, state, protocol, port, page, token, sort);
             Assert.AreEqual(21, (await Read(InventorySource.HostProcesses)).Total);
             RuntimePage second = await Read(InventorySource.HostProcesses, page: 2);
             RuntimeRow row = Assert.ContainsSingle(second.Items);
@@ -313,6 +313,28 @@ public sealed class InventoryPublicationTests
             Assert.AreEqual(now, second.ListenersObservedAt);
             Assert.IsTrue(second.ListenersPartial);
             Assert.HasCount(2, row.Listeners!);
+            foreach (string order in new[] { "cpu", "-cpu", "-pid", "-memory", "account", "-started", "-name" })
+            {
+                RuntimePage sorted = await Read(InventorySource.HostProcesses, sort: order);
+                Assert.AreEqual(order, sorted.AppliedSort);
+                Assert.AreEqual(21, sorted.Total);
+                Assert.AreEqual("Worker", sorted.Items[0].Name);
+                Assert.HasCount(2, sorted.Items[0].Listeners!);
+            }
+            Assert.AreEqual(20u, Assert.ContainsSingle((await Read(InventorySource.HostProcesses, page: 2, sort: "-cpu")).Items).Pid);
+            RuntimePage endpoints = await Read(InventorySource.HostListeners, protocol: "tcp", sort: "-account");
+            Assert.AreEqual(now, endpoints.ProcessesObservedAt);
+            Assert.AreEqual(2, endpoints.Total);
+            Assert.AreEqual("alice", endpoints.Items[0].AccountName);
+            Assert.AreEqual("/opt/worker", endpoints.Items[0].ExecutablePath);
+            Assert.AreEqual("agent", endpoints.Items[0].ParentName);
+            Assert.AreEqual(42u, endpoints.Items[1].Pid);
+            Assert.AreEqual("", endpoints.Items[1].Name);
+            Assert.AreEqual(now.AddTicks(-1), endpoints.Items[1].StartedAt);
+            Assert.IsNull(endpoints.Items[1].ExecutablePath);
+            Assert.IsNull(endpoints.Items[1].RunAs);
+            Assert.AreEqual("pending", (await Read(InventorySource.HostServices, state: "other", sort: "-name")).Items[0].Name);
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => Read(InventorySource.HostServices, sort: "cpu"));
             Assert.AreEqual(1, (await Read(InventorySource.HostProcesses, "42")).Total);
             Assert.AreEqual("web", Assert.ContainsSingle((await Read(InventorySource.HostServices, state: "running")).Items).Name);
             Assert.AreEqual(2, (await Read(InventorySource.HostServices, state: "stopped")).Total);
