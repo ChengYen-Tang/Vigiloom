@@ -11,6 +11,12 @@ Page through `list_applications`. Match display name, namespace, service key and
 3. Use `query_application_health.get_application_health_history` for the incident interval. Report availability with coverage. Never treat unknown time as successful observation. Use `query_application_health.list_application_incidents` for recorded stability episodes. Check the evidence window around each episode.
 4. Administrators can compare `read_health_checks.list_health_targets` with `read_health_checks.list_latest_health_checks` and `read_health_checks.get_health_target`. HTTP probes require a reachable configured destination. Push targets depend on reports. A telemetry sender behind NAT need not be reachable at its observed address.
 
+For the latest check per target, omit both time bounds. To page through individual checks call `query_application_health` with the input below. Use UTC intervals of at most seven days, following hasMore with the same bounds. For dependencies inspect checkedAt and dependenciesStale on the instance. Never describe a stale or missing dependency check as current.
+
+```json
+{"list_health_observations":{"id":"<application-id>","from":"<start-utc>","to":"<end-utc>","page":1}}
+```
+
 ## Follow a slow or failing request
 
 Use `query_application_telemetry.get_application_metrics` with actual UTC times. The end argument here is `to`, while monitoring exports use `until`.

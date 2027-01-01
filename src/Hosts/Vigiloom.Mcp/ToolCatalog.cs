@@ -24,7 +24,7 @@ internal static class ToolCatalog
         Combine("query_devices", "get_device", "list_device_groups", "get_device_agent", "get_agent_status", "get_agent_version");
         Combine("query_groups", "get_group", "list_group_devices", "list_group_services", "get_group_latency");
         Combine("query_host_logs", "get_host_log_status", "list_host_logs", "get_host_log");
-        Combine("query_host_metrics", "list_host_metrics", "list_host_metric_series", "get_host_metric_trend");
+        Combine("query_host_metrics", "list_host_metrics", "list_host_metric_series", "get_host_metric_trend", "list_host_network");
         Combine("query_host_inventory", "get_host_inventory", "list_host_software", "list_host_runtime", "list_inventory_changes", "get_inventory_chunk", "get_pending_updates");
         Combine("query_vulnerabilities", "list_vulnerabilities", "get_vulnerability_history", "get_device_baseline");
         Combine("query_detections", "list_sigma_events", "list_sigma_gaps", "list_ioc_detections");
