@@ -16,22 +16,24 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
             port is < 1 or > 65535) throw new ArgumentException("Invalid runtime query.");
 
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
-        // Read the process chunks first. PID alone cannot identify a process after PID reuse.
+        // Account sources precede processes, then listeners. PID alone is unsafe after PID reuse.
         // An unreadable account or executable path does not invalidate the observed processes.
         // Keep CurrentGeneration as the complete baseline for change detection.
         IQueryable<byte[]> payloads = from current in db.InventorySources.AsNoTracking()
             where current.DeviceId == deviceId && current.AgentId == agentId &&
-                (current.Source == source || source == InventorySource.HostListeners && current.Source == InventorySource.HostProcesses)
-            let generation = current.Source == InventorySource.HostProcesses &&
+                (current.Source == source || source == InventorySource.HostListeners && current.Source == InventorySource.HostProcesses ||
+                    source == InventorySource.HostProcesses && (current.Source == InventorySource.HostListeners ||
+                        current.Source == InventorySource.WindowsAccounts || current.Source == InventorySource.LinuxAccounts))
+            let generation = (current.Source == InventorySource.HostProcesses || current.Source == InventorySource.HostListeners) &&
                 current.LastStatus == InventorySnapshotStatus.Partial && current.LastOutcome == InventoryOutcome.Partial
                 ? current.LastAttemptGeneration : current.CurrentGeneration
             join chunk in db.InventoryChunks.AsNoTracking() on
                 new { current.AgentId, current.Source, generation } equals
                 new { chunk.AgentId, chunk.Source, generation = (long?)chunk.Generation }
-            orderby current.Source == InventorySource.HostProcesses descending, chunk.ChunkIndex
+            orderby current.Source, chunk.ChunkIndex
             select chunk.Payload;
 
-        Dictionary<(uint Pid, long StartedUtcTicks), string> processes = [];
+        RuntimeIdentities identities = new();
         List<RuntimeRow> items = new(RuntimePage.PageSize);
         int total = 0, skip = (page - 1) * RuntimePage.PageSize;
         DateTimeOffset? observed = null;
@@ -42,15 +44,22 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
         {
             if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
                 throw new InvalidDataException("Invalid runtime snapshot.");
-            if (chunk.Source != source)
+            if (chunk.Source is InventorySource.WindowsAccounts or InventorySource.LinuxAccounts)
             {
-                if (source != InventorySource.HostListeners || chunk.Source != InventorySource.HostProcesses)
-                    throw new InvalidDataException("Unexpected runtime source.");
-                foreach (InventoryEntry process in chunk.Items)
-                    if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset start })
-                        processes.TryAdd((id, start.UtcTicks), process.Name);
+                identities.AddAccounts(chunk);
                 continue;
             }
+            if (chunk.Source == InventorySource.HostProcesses)
+            {
+                identities.AddProcesses(chunk);
+                if (source == InventorySource.HostListeners) continue;
+            }
+            if (source == InventorySource.HostProcesses && chunk.Source == InventorySource.HostListeners)
+            {
+                identities.AddListeners(chunk);
+                continue;
+            }
+            if (chunk.Source != source) throw new InvalidDataException("Unexpected runtime source.");
 
             observed ??= chunk.ObservedAt;
             partial = chunk.Outcome == InventoryOutcome.Partial;
@@ -69,19 +78,25 @@ internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                 if (source == InventorySource.HostListeners)
                 {
                     processId = (uint?)entry.OwningProcessId;
-                    name = processId is > 0 && entry.OwningProcessStartedAt is DateTimeOffset started
-                        ? processes.GetValueOrDefault((processId.Value, started.UtcTicks), "") : "";
+                    name = identities.OwnerName(entry) ?? "";
                 }
                 if (!string.IsNullOrEmpty(search) && !name.Contains(search, StringComparison.OrdinalIgnoreCase) &&
                     !(byPid && processId == pid) && entry.Address?.Contains(search, StringComparison.OrdinalIgnoreCase) != true) continue;
 
                 if (total++ < skip || items.Count == RuntimePage.PageSize) continue;
-                items.Add(new(name, processId, entry.ProcessStartedAt, entry.ServiceStatus, entry.StartupMode,
+                if (source == InventorySource.HostProcesses)
+                {
+                    items.Add(identities.ProcessRow(entry));
+                    continue;
+                }
+                items.Add(new(name, processId, entry.OwningProcessStartedAt, entry.ServiceStatus, entry.StartupMode,
                     entry.Protocol, entry.Address, entry.Port));
                 if (!filtered && items.Count == RuntimePage.PageSize) return new(items, chunk.TotalItems, observed) { IsPartial = partial };
             }
         }
-        return new(items, total, observed) { IsPartial = partial };
+        if (source == InventorySource.HostProcesses) identities.ResolveParents(items);
+        return new(items, total, observed) { IsPartial = partial, ListenersObservedAt = identities.ListenersAt,
+            ListenersPartial = identities.ListenersPartial };
     }
 
     private static string ServiceState(string? state)

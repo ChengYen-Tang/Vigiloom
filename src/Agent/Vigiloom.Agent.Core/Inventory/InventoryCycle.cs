@@ -9,7 +9,8 @@ public enum InventoryCycleKind { Queued, QueuedFailure, Waiting, Complete, Rejec
 public sealed record InventoryCycleResult(InventoryCycleKind Kind, InventorySource Source);
 
 /// <summary>Coordinates one source generation; the caller must hold the inventory producer lease.</summary>
-public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvider clock)
+public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvider clock,
+    Action<AgentSettingsOwner, bool>? processUsageSupport = null)
 {
     internal static InventoryReadResult<InventoryEntry> WithoutRpmUpdates(InventoryReadResult<InventoryEntry> read) =>
         read.Items.Any(x => x.RpmUpdates is not null)
@@ -28,6 +29,7 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
             return new(status.Kind == InventoryStatusResultKind.OwnerChanged ? InventoryCycleKind.OwnerChanged : InventoryCycleKind.Unavailable, source);
         if (expectedOwner is not null && status.Owner != expectedOwner) return new(InventoryCycleKind.OwnerChanged, source);
         AgentSettingsOwner owner = status.Owner;
+        processUsageSupport?.Invoke(owner, status.SupportsProcessUsage);
         DurableBatchQueue queue = new(vault, owner.AgentId);
         InventoryOutstanding? pending = await queue.ReadOutstandingInventoryAsync(owner, token);
         if (pending is not null)
@@ -54,6 +56,8 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
         if (afterRead.Kind != InventoryStatusResultKind.Success || afterRead.Owner != owner || afterRead.Sources is null)
             return new(afterRead.Kind == InventoryStatusResultKind.OwnerChanged || afterRead.Owner is not null && afterRead.Owner != owner
                 ? InventoryCycleKind.OwnerChanged : InventoryCycleKind.Unavailable, source);
+        if (afterRead.SupportsProcessUsage != status.SupportsProcessUsage)
+            processUsageSupport?.Invoke(owner, afterRead.SupportsProcessUsage);
         if (afterRead.Sources.Any(x => x.ActiveGeneration is not null)) return new(InventoryCycleKind.Waiting, source);
         if (source > InventorySource.HostVolumes && !afterRead.SupportsProcessSources)
             return new(InventoryCycleKind.ServerUnsupported, source);
@@ -65,6 +69,8 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
         if (source == InventorySource.HostSystem && !afterRead.SupportsWindowsUpdate && read.Items.Any(x => x.WindowsInstallationType is not null))
             read = read with { Items = read.Items.Select(x => x with { WindowsInstallationType = null }).ToArray() };
         // Only downgrade newly collected evidence; never rewrite a durable queued batch.
+        if (source == InventorySource.HostProcesses && !afterRead.SupportsProcessUsage && read.Items.Any(x => x.Usage is not null))
+            read = read with { Items = read.Items.Select(x => x with { Usage = null }).ToArray() };
         if (source == InventorySource.LinuxRpm && !afterRead.SupportsRpmUpdates)
             read = WithoutRpmUpdates(read);
         if (source == InventorySource.LinuxDpkg && !afterRead.SupportsDpkgSource &&

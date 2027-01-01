@@ -253,7 +253,8 @@ public sealed class InventoryPublicationTests
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             DateTimeOffset now = DateTimeOffset.UtcNow;
 
-            async Task Publish(InventorySource source, InventoryEntry[][] chunks)
+            async Task Publish(InventorySource source, InventoryEntry[][] chunks, long generation = 1,
+                InventoryOutcome outcome = InventoryOutcome.Complete)
             {
                 Guid snapshot = Guid.CreateVersion7();
                 (int Bytes, byte[] Digest)[] sizes = chunks.Select(items => InventoryDigest.MeasureChunk(items)).ToArray();
@@ -261,8 +262,14 @@ public sealed class InventoryPublicationTests
                 await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 for (int index = 0; index < chunks.Length; index++)
                 {
-                    InventoryChunk chunk = new(InventoryChunkCodec.ProcessSchemaVersion, Guid.CreateVersion7(), now, snapshot,
-                        1, source, now, InventoryOutcome.Complete, index, chunks.Length, chunks.Sum(items => items.Length),
+                    int schema = source switch
+                    {
+                        InventorySource.HostProcesses => InventoryChunkCodec.ProcessUsageSchemaVersion,
+                        InventorySource.LinuxAccounts => InventoryChunkCodec.SchemaVersion,
+                        _ => InventoryChunkCodec.ProcessSchemaVersion
+                    };
+                    InventoryChunk chunk = new(schema, Guid.CreateVersion7(), now, snapshot,
+                        generation, source, now, outcome, index, chunks.Length, chunks.Sum(items => items.Length),
                         sizes.Sum(size => size.Bytes), digest, chunks[index]);
                     InventoryStaging.Result staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
                     if (index == chunks.Length - 1)
@@ -275,13 +282,17 @@ public sealed class InventoryPublicationTests
                 db.ChangeTracker.Clear();
             }
 
-            await Publish(InventorySource.HostProcesses, [Enumerable.Range(1, RuntimePage.PageSize)
-                .Select(id => new InventoryEntry($"p{id:D2}", "agent", NumericId: (uint)id, ProcessStartedAt: now)).ToArray(),
-                [new("p42", "Worker", NumericId: 42, ProcessStartedAt: now)]]);
+            await Publish(InventorySource.LinuxAccounts, [[new("alice", "alice", NumericId: 500, PrimaryGroupId: 10)]]);
+            InventoryEntry[] firstPage = Enumerable.Range(1, RuntimePage.PageSize)
+                .Select(id => new InventoryEntry($"p{id:D2}", "agent", NumericId: (uint)id, ProcessStartedAt: now.AddMinutes(-1))).ToArray();
+            InventoryEntry worker = new("p42", "Worker", NumericId: 42, ProcessStartedAt: now, ParentProcessId: 1,
+                RunAs: "uid:500", ExecutablePath: "/opt/worker", Usage: new(now, 4096, 120, 0, 50));
+            await Publish(InventorySource.HostProcesses, [firstPage, [worker]]);
             await Publish(InventorySource.HostListeners, [[
                 new("a", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now),
                 new("b", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now.AddTicks(-1)),
-                new("c", "udp", Protocol: "udp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now)]]);
+                new("c", "udp", Protocol: "udp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now)]],
+                outcome: InventoryOutcome.Partial);
             await Publish(InventorySource.HostServices, [[new("a", "web", ServiceStatus: "Active"),
                 new("b", "worker", ServiceStatus: "Inactive"), new("c", "legacy", ServiceStatus: "ſtopped"),
                 new("d", "pending", ServiceStatus: "StartPending")]]);
@@ -290,7 +301,18 @@ public sealed class InventoryPublicationTests
             Task<RuntimePage> Read(InventorySource source, string? search = null, string? state = null, string? protocol = null,
                 int? port = null, int page = 1) => query.ReadAsync(owner.DeviceId, owner.AgentId, source, search, state, protocol, port, page, token);
             Assert.AreEqual(21, (await Read(InventorySource.HostProcesses)).Total);
-            Assert.AreEqual("Worker", Assert.ContainsSingle((await Read(InventorySource.HostProcesses, page: 2)).Items).Name);
+            RuntimePage second = await Read(InventorySource.HostProcesses, page: 2);
+            RuntimeRow row = Assert.ContainsSingle(second.Items);
+            Assert.AreEqual("Worker", row.Name);
+            Assert.AreEqual("agent", row.ParentName);
+            Assert.AreEqual(1, row.ParentProcessId);
+            Assert.AreEqual("uid:500", row.RunAs);
+            Assert.AreEqual("alice", row.AccountName);
+            Assert.AreEqual("/opt/worker", row.ExecutablePath);
+            Assert.AreEqual(worker.Usage, row.Usage);
+            Assert.AreEqual(now, second.ListenersObservedAt);
+            Assert.IsTrue(second.ListenersPartial);
+            Assert.HasCount(2, row.Listeners!);
             Assert.AreEqual(1, (await Read(InventorySource.HostProcesses, "42")).Total);
             Assert.AreEqual("web", Assert.ContainsSingle((await Read(InventorySource.HostServices, state: "running")).Items).Name);
             Assert.AreEqual(2, (await Read(InventorySource.HostServices, state: "stopped")).Total);
@@ -299,6 +321,13 @@ public sealed class InventoryPublicationTests
             Assert.AreEqual(0, (await Read(InventorySource.HostListeners, port: 8080)).Total);
             Assert.AreEqual(0, (await query.ReadAsync(Guid.CreateVersion7(), owner.AgentId, InventorySource.HostProcesses,
                 null, null, null, null, 1, token)).Total);
+            await Publish(InventorySource.HostProcesses, [firstPage, [worker with { Usage = new(now, 8192, 0) }]], 2);
+            Assert.IsFalse(await db.InventoryChanges.AnyAsync(token));
+            Assert.AreEqual(8192, Assert.ContainsSingle((await Read(InventorySource.HostProcesses, "42")).Items).Usage!.WorkingSetBytes);
+            await Publish(InventorySource.HostProcesses, [firstPage], 3);
+            Assert.AreEqual(1, await db.InventoryChunks.CountAsync(x => x.Source == InventorySource.HostProcesses, token));
+            Assert.DoesNotContain("Usage", (await db.InventoryChanges.SingleAsync(token)).BeforeJson!);
+            Assert.AreEqual(0, (await Read(InventorySource.HostListeners, "worker")).Total);
         }, TestContext.CancellationToken);
 
     [TestMethod]

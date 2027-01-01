@@ -31,7 +31,9 @@ internal interface IHostMetricCollector : IDisposable
 }
 
 /// <summary>Collects host metrics without sharing counter state across Agent instances.</summary>
-internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricCollector
+internal sealed class HostMetricCollector(TimeProvider clock,
+    Func<DateTimeOffset, IReadOnlyList<ProcessRate>, bool>? captureSnapshot = null,
+    Func<bool>? inventoryEnabled = null) : IHostMetricCollector
 {
     private readonly NetworkSampler network = new(clock);
     private readonly ProcessRateTracker processes = new(clock);
@@ -260,6 +262,12 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
 
     private void CollectProcesses(List<AgentMetricPoint> points, List<string> unavailable, Dictionary<string, string> failureSources, TimeSpan maximumInterval, CancellationToken token, TimeSpan? collectionBudget = null)
     {
+        if (inventoryEnabled?.Invoke() == false)
+        {
+            processes.Reset();
+            captureSnapshot?.Invoke(clock.GetUtcNow(), []);
+            return;
+        }
         try
         {
             TimeSpan budget = collectionBudget ?? TimeSpan.FromSeconds(2);
@@ -269,6 +277,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             if (sample.BudgetExhausted) unavailable.Add("process_budget");
             if (sample.Truncated || sample.UnavailableProcesses > 0 || sample.Processes.Count == 0 && !sample.BudgetExhausted) unavailable.Add("process");
             DateTimeOffset observedAt = clock.GetUtcNow();
+            // New platforms receive these values once in the inventory snapshot, not in metric history.
+            if (captureSnapshot?.Invoke(observedAt, sample.Processes) == true) return;
             foreach (ProcessRate? item in sample.Processes)
             {
                 string dimension = $"{item.Counters.Id}:{item.Counters.StartedUtcTicks}";
@@ -280,6 +290,7 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         catch (Exception ex) when (ex is Win32Exception or PlatformNotSupportedException or IOException or UnauthorizedAccessException)
         {
             processes.Reset();
+            captureSnapshot?.Invoke(clock.GetUtcNow(), []);
             MarkFailure(unavailable, failureSources, "process", ex);
         }
     }

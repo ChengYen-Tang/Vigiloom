@@ -298,6 +298,7 @@ app.MapPost("/internal/v1/agent-inventory-status", async (HttpResponse response,
 {
     if (identity.AgentId.Version != 7 || identity.DeviceId.Version != 7 || identity.DeviceGeneration < 0) return Results.BadRequest();
     response.Headers["Vigiloom-Rpm-Updates"] = "1";
+    response.Headers["Vigiloom-Process-Usage"] = "1";
     try { return Results.Ok(await settings.InventoryStatusAsync(identity, token)); }
     catch (TimeoutException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
 });

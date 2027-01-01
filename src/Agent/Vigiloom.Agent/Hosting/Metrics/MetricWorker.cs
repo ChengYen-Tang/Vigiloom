@@ -11,7 +11,8 @@ namespace Vigiloom.Agent.Hosting.Metrics;
 /// <summary>Runs one owner's metric collection serially and retries pending batches.</summary>
 internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfiguration configuration, TimeProvider clock,
     ILogger<MetricWorker> logger, IMetricResourceMonitor? resourceMonitor = null, SamplingBudgetCoordinator? sharedBudget = null,
-    Func<TimeProvider, IHostMetricCollector>? collectorFactory = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
+    Func<TimeProvider, IHostMetricCollector>? collectorFactory = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null,
+    ProcessSamples? samples = null) : BackgroundService
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
 
@@ -34,6 +35,7 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
             {
                 if (features?.Current.IsEnabled(AgentFeatures.Metrics) == false)
                 {
+                    samples?.Clear();
                     try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                     continue;
@@ -71,7 +73,14 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                             if (owner is not null)
                             {
                                 producerOwnership = vault.AcquireMetricOwnership();
-                                try { cycle = new MetricSamplingCycle(owner, new DurableBatchQueue(vault, owner.AgentId), clock, collectorFactory?.Invoke(clock)); }
+                                try
+                                {
+                                    samples?.Clear();
+                                    IHostMetricCollector collector = collectorFactory?.Invoke(clock) ?? new HostMetricCollector(clock,
+                                        (at, rates) => samples?.Capture(owner, at, rates) == true,
+                                        () => features?.Current.IsEnabled(AgentFeatures.Inventory) != false);
+                                    cycle = new MetricSamplingCycle(owner, new DurableBatchQueue(vault, owner.AgentId), clock, collector, samples);
+                                }
                                 catch { await producerOwnership.DisposeAsync(); producerOwnership = null; throw; }
                             }
                             activeOwner = owner;
