@@ -164,7 +164,8 @@ public sealed class WebHostTests(TestContext testContext)
         using HttpClient client = CreateClient(factory);
 
         using HttpResponseMessage response = await client.GetAsync("/", testContext.CancellationToken);
-        string html = System.Net.WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(testContext.CancellationToken));
+        string source = await response.Content.ReadAsStringAsync(testContext.CancellationToken);
+        string html = System.Net.WebUtility.HtmlDecode(source);
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.IsTrue(response.Headers.CacheControl?.NoStore);
@@ -177,16 +178,24 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.Contains("最新變化", html);
         Assert.Contains("網路測速", html);
         Assert.DoesNotContain("overview-all-events", html);
+        using AngleSharp.Html.Dom.IHtmlDocument page = new HtmlParser().ParseDocument(source);
+        string? chart = page.QuerySelector(".overview-trend vigiloom-chart")?.GetAttribute("data-chart");
         if (hasPeriods)
         {
             Assert.Contains("服務正常", html);
             Assert.DoesNotContain("目前沒有可見的監控對象", html);
             Assert.Contains("1 / 1", html);
-            Assert.Contains("<!--Blazor:", html);
-            Assert.Contains("\"type\":\"auto\"", html);
+            Assert.IsNotNull(chart);
+            using JsonDocument payload = JsonDocument.Parse(chart);
+            JsonElement values = payload.RootElement.GetProperty("values");
+            Assert.AreEqual(24 * 12, values.GetArrayLength());
+            Assert.AreEqual(values.GetArrayLength(), payload.RootElement.GetProperty("times").GetArrayLength());
+            foreach (JsonElement value in values.EnumerateArray())
+                Assert.AreEqual(0, value.GetInt32());
         }
         else
         {
+            Assert.IsNull(chart);
             Assert.Contains("目前沒有可見的監控對象", html);
             Assert.DoesNotContain("0 / 0", html);
         }
