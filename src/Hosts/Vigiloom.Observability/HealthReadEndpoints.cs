@@ -14,6 +14,12 @@ internal static class HealthReadEndpoints
             try { return Results.Ok(await reader.ReadChangesAsync(query, token)); }
             catch (HealthHistoryTooLargeException) { return Results.Problem(statusCode: 422, title: "The requested history is too large."); }
         });
+        app.MapPost("/internal/v1/health/overview", async (MonitoringChangeQuery query, HealthHistoryReader reader, CancellationToken token) =>
+        {
+            if (!query.IsValid()) return Results.BadRequest();
+            try { return Results.Ok(await reader.ReadSummaryAsync(query, token)); }
+            catch (HealthHistoryTooLargeException) { return Results.Problem(statusCode: 422, title: "The requested history is too large."); }
+        });
         RouteGroupBuilder internalApi = app.MapGroup("/internal/v1/health/{id:guid}");
         internalApi.MapGet("/status", StatusAsync);
         internalApi.MapGet("/history", HistoryAsync);

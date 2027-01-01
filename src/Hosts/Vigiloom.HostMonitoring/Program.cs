@@ -97,6 +97,7 @@ builder.Services.AddScoped<HostReplayPolicy>();
 builder.Services.AddScoped<HostMonitoringLogConfiguration>();
 builder.Services.AddScoped<HostAgentMonitoring>();
 builder.Services.AddScoped<HostMetricReader>();
+builder.Services.AddScoped<Vigiloom.HostMonitoring.Application.HostMetrics.HostLoadReader>();
 builder.Services.AddScoped<OutboxWriter>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<HostUpdateResults>();

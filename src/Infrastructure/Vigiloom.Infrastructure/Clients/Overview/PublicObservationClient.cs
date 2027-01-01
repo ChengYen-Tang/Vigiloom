@@ -9,7 +9,15 @@ namespace Vigiloom.Infrastructure.Clients.Overview;
 
 public sealed class PublicObservationClient(HttpClient client)
 {
-    public async Task<MonitoringChange[]> HealthChangesAsync(MonitoringChangeQuery query, CancellationToken token)
+    public async Task<ServiceSummary> SummaryAsync(MonitoringChangeQuery query, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/health/overview", query, token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return new(await HealthChangesAsync(query, token), null);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<ServiceSummary>(token) ?? throw new InvalidOperationException("Missing health summary.");
+    }
+
+    private async Task<MonitoringChange[]> HealthChangesAsync(MonitoringChangeQuery query, CancellationToken token)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/health/changes", query, token);
         response.EnsureSuccessStatusCode();

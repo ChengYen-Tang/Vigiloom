@@ -33,9 +33,14 @@ public sealed record WorkspaceGroup(Guid Id, string Name, int DeviceCount = 0, i
 public sealed record WorkspaceOverview(WorkspaceSection Ping, WorkspaceSection Agents, WorkspaceSection Services,
     IReadOnlyList<WorkspaceGroup> Groups, bool GroupsUnavailable, DateTimeOffset GeneratedAt)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OverviewInsights? Insights { get; init; }
 }
 
 public interface IWorkspaceOverviewClient
 {
     Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null, bool includeGroups = true);
+
+    Task<WorkspaceOverview?> GetDashboardAsync(Guid? groupId, int hours, CancellationToken token) =>
+        GetAsync(token, groupId, includeGroups: false);
 }

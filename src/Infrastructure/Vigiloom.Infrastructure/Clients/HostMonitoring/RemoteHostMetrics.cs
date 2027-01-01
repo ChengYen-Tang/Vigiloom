@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Workspace;
 
 namespace Vigiloom.Infrastructure.Clients.HostMonitoring;
 
@@ -9,6 +10,13 @@ public sealed class RemoteHostMetrics(HttpClient client, ILogger<RemoteHostMetri
 {
     public Task<HostMetricPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
         ReadAsync<HostMetricPage>($"internal/v1/devices/{deviceId:D}/host-metrics?from={Escape(from)}&until={Escape(until)}{(cursor is null ? "" : $"&cursor={Escape(cursor)}")}{(kind is null ? "" : $"&kind={(int)kind}")}", token);
+
+    public async Task<HostLoad[]> ReadLoadsAsync(MonitoringChangeQuery query, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/host-metrics/overview", query, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<HostLoad[]>(token) ?? throw new InvalidOperationException("Missing host loads.");
+    }
 
     public async Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
     {

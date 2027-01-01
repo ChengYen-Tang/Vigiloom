@@ -8,6 +8,7 @@
 @using Vigiloom.Contracts.Publishing
 @using Vigiloom.Web.Events
 @using Vigiloom.Web.Components.Events
+@using Vigiloom.Web.Components.OverviewPanels
 @using Vigiloom.Web.Publishing
 @using Vigiloom.Web.Client.Components.PublicStatus
 @inject IServiceProvider Services
@@ -76,6 +77,17 @@
                 </ul>
             </section>
         </div>
+        @if (canRead && state.Insights is { } insights)
+        {
+            @if (insights.RegisteredHosts > 0 || insights.Hosts is null && !state.Ping.Unavailable)
+            {
+                <HostPressure Data="insights" Group="Group" />
+            }
+            @if (state.Services.Total > 0)
+            {
+                <StabilityGrid Data="insights" Group="Group" Total="state.Services.Total" />
+            }
+        }
         @if (!IsDialogBackground && !showHistory)
         {
             @if (canRead && Detail is "events" or "security")
@@ -155,7 +167,7 @@
                     IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
                     showHistory = (await published.ServiceAsync(requested, token))?.HasPublicHistory == true;
                 }
-                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
+                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetDashboardAsync(Group, Duration, token);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
                 Task<Vigiloom.Contracts.Groups.GroupDetails?> selected = Detail is not null && Group is Guid group
                     ? Services.GetRequiredService<IGroupManagement>().GetAsync(group, token)

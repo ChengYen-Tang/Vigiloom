@@ -53,9 +53,9 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     {
         using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         OnlineAgentStatus? reader = new();
-        OverviewHistory events = new();
-        OverviewGroups groups = new();
         Guid hostId = Guid.CreateVersion7();
+        OverviewHistory events = new(hostId);
+        OverviewGroups groups = new();
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -73,6 +73,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId, suppliesBinding));
                 services.AddHttpClient<Vigiloom.Infrastructure.Clients.Packages.RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
+                services.AddHttpClient<RemoteHostMetrics>().ConfigurePrimaryHttpMessageHandler(() => events);
                 services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => groups);
                 services.AddHttpClient<RemoteNotificationReader>().ConfigurePrimaryHttpMessageHandler(() => events);
@@ -89,7 +90,13 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.AreEqual(1, overview.Agents.Healthy);
         Assert.AreEqual(1, overview.Ping.Healthy);
         Assert.AreEqual(suppliesBinding, reader.ReceivedBinding);
-        if (suppliesBinding)
+        if (!suppliesBinding)
+        {
+            string legacy = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
+            Assert.Contains("暫時無法取得主機效能", legacy);
+            Assert.DoesNotContain("78%", legacy);
+        }
+        else
         {
             int pages = groups.Pages;
             string dashboard = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
@@ -103,6 +110,11 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             Assert.DoesNotContain("Agent · 連線中", dashboard);
             Assert.DoesNotContain("Ping · 可達", dashboard);
             Assert.Contains("尚無事件", dashboard);
+            Assert.Contains("服務穩定性", dashboard);
+            Assert.Contains("7m 0s", dashboard);
+            Assert.Contains("78%", dashboard);
+            Assert.DoesNotContain("outside.metrics", dashboard);
+            Assert.IsNull(summary.Insights);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             reader.History = new(now.AddHours(-3), now.AddMinutes(-5), now.AddMinutes(-1), null);
             events.Rows = [new(hostId, now.AddMinutes(-2), MonitoringChangeKind.PingRecovered, "router.example"),
@@ -121,6 +133,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             reader.History = new(now.AddHours(-3), null, null, null);
             string hour = WebUtility.HtmlDecode(await client.GetStringAsync("/?hours=1", token));
             Assert.DoesNotContain("Agent · 首次上線", hour);
+            Assert.Contains("healthHours=1#checks", hour);
+            Assert.Contains("minutes=60", hour);
             Assert.Contains("服務 · 異常", hour);
             Assert.Contains("Agent · 首次上線", WebUtility.HtmlDecode(await client.GetStringAsync("/", token)));
             reader.LastBeforeOutage = now.AddMinutes(-6);
@@ -131,6 +145,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             events.Fail = true;
             string partial = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
             Assert.Contains("部分變化紀錄暫時無法取得", partial);
+            Assert.Contains("暫時無法取得主機效能", partial);
+            Assert.Contains("服務穩定性", partial);
             Assert.Contains("card alert heading", partial);
             Assert.Contains("Agent · 心跳中斷", partial);
             using HttpClient admin = PingTestSite.Client(factory);
@@ -149,7 +165,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.IsFalse(unavailable.Ping.Unavailable);
     }, context.CancellationToken);
 
-    private sealed class OverviewHistory : HttpMessageHandler
+    private sealed class OverviewHistory(Guid hostId) : HttpMessageHandler
     {
         public Guid Service { get; } = Guid.CreateVersion7();
         public MonitoringChange[] Rows { get; set; } = [];
@@ -163,7 +179,13 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 "/internal/v1/public-observation/statuses" => JsonContent.Create(new Dictionary<Guid, PublicHealthOverview>
                     { [Service] = new(new(ServiceHealthState.Healthy, 1, 0, ServiceHealthUnknownReason.None), DateTimeOffset.UtcNow, false) }),
                 "/internal/v1/history/ping-changes" when !Fail => JsonContent.Create(Rows.Where(x => x.Id != Service).ToArray()),
-                "/internal/v1/health/changes" => JsonContent.Create(Rows.Where(x => x.Id == Service).ToArray()),
+                "/internal/v1/host-metrics/overview" when !Fail => JsonContent.Create(new HostLoad[]
+                {
+                    new(hostId, 78, DateTimeOffset.UtcNow, null, null, null, null, null, null),
+                    new(Guid.CreateVersion7(), 100, DateTimeOffset.UtcNow, null, null, null, null, null, null, "outside.metrics")
+                }),
+                "/internal/v1/health/overview" => JsonContent.Create(new ServiceSummary(Rows.Where(x => x.Id == Service).ToArray(),
+                    [new(Service, [ServiceHealthState.Unhealthy], TimeSpan.FromMinutes(7), TimeSpan.FromHours(1))])),
                 _ => null
             };
             return Task.FromResult(content is null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
@@ -277,7 +299,17 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 { Healthy = 1, Affected = 1, RecentChanges = [new(deviceId, now.AddMinutes(-1), MonitoringChangeKind.PingOffline, "127.0.0.1", "Loopback router")] },
             new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]) { Healthy = 0, Affected = 1 },
             new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]) { Healthy = 0, Affected = 0 },
-            [new(Guid.CreateVersion7(), "Taipei")], false, now);
+            [new(Guid.CreateVersion7(), "Taipei")], false, now)
+        {
+            Insights = new(now.AddDays(-1), now, 6, Enumerable.Range(0, 6).Select(index =>
+                new HostLoad(index == 0 ? hostId : Guid.CreateVersion7(), 87 - index * 14, now, 28 + index * 11, now,
+                    62 + index * 6, now, "D:", 12345678900, index == 0 ? "Taipei database" : $"Edge-{index:00}")).ToArray(),
+                [new(serviceId, Enumerable.Range(0, 24).Select(i => i switch
+                {
+                    0 => ServiceHealthState.Unknown, 8 => ServiceHealthState.Degraded, 12 => ServiceHealthState.Unhealthy,
+                    _ => ServiceHealthState.Healthy
+                }).ToArray(), TimeSpan.FromMinutes(27), TimeSpan.FromHours(23), "Orders")])
+        };
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
@@ -299,6 +331,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         IPage page = await browserContext.NewPageAsync();
         string url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
         await page.GotoAsync(url + "/workspace");
+        await Assertions.Expect(page.Locator(".host-pressure, .stability-grid")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -324,6 +357,22 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.AreEqual(0, await page.Locator(".rail a[href='/settings']").CountAsync());
         Assert.IsGreaterThan(0, await page.Locator(".rail a[href='/services']").CountAsync());
         await page.Locator(".group-filter summary").WaitForAsync();
+        await Assertions.Expect(page.Locator(".load-point")).ToHaveCountAsync(6);
+        await Assertions.Expect(page.Locator(".pressure-row:visible").First).ToContainTextAsync("Taipei database");
+        await page.Locator(".pressure-picker label").Last.ClickAsync();
+        await Assertions.Expect(page.Locator(".pressure-row:visible").First).ToContainTextAsync("Edge-05");
+        await Assertions.Expect(page.Locator(".pressure-row:visible").First).ToContainTextAsync("D:");
+        await page.Locator(".pressure-ranking:visible summary").ClickAsync();
+        await Assertions.Expect(page.Locator(".pressure-row:visible")).ToHaveCountAsync(6);
+        await page.RunAndWaitForResponseAsync(() => page.EvaluateAsync("document.dispatchEvent(new Event('visibilitychange'))"),
+            response => response.Url.Contains("_live=1", StringComparison.Ordinal), new() { Timeout = 20000 });
+        await page.WaitForFunctionAsync("!document.documentElement.hasAttribute('data-live-refresh')");
+        await Assertions.Expect(page.Locator(".pressure-picker input:checked")).ToHaveValueAsync("Disk");
+        await Assertions.Expect(page.Locator(".pressure-row:visible")).ToHaveCountAsync(6);
+        await page.Locator(".pressure-picker label").First.ClickAsync();
+        await Assertions.Expect(page.Locator(".stability-cells .Unhealthy")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".stability-row")).ToHaveAttributeAsync("href", $"/services/{serviceId:D}/health?healthHours=24#checks");
+        await Assertions.Expect(page.Locator(".pressure-row:visible").First).ToHaveAttributeAsync("href", $"/devices/{hostId:D}?tab=performance&minutes=1440");
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
         {
             Directory.CreateDirectory(evidence);

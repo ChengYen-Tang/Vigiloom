@@ -12,15 +12,49 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
 {
     private const int MaximumIntervals = 20000;
 
-    public async Task<MonitoringChange[]> ReadChangesAsync(MonitoringChangeQuery query, CancellationToken token)
+    public async Task<MonitoringChange[]> ReadChangesAsync(MonitoringChangeQuery query, CancellationToken token) =>
+        (await ReadSummaryAsync(query, token, includeStability: false)).Changes;
+
+    public async Task<ServiceSummary> ReadSummaryAsync(MonitoringChangeQuery query, CancellationToken token, bool includeStability = true)
     {
         // Include the state immediately before the window. Clipping an existing outage is not a transition.
         DateTimeOffset start = query.From.ToUniversalTime().AddTicks(-1);
         DateTimeOffset end = query.Until.ToUniversalTime();
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         Dictionary<Guid, HealthTimelineResult> timelines = await ReadTimelinesAsync(db, query.Ids, start, end, token);
-        return timelines.SelectMany(pair => Changes(pair.Key, pair.Value.Segments))
+        MonitoringChange[] changes = timelines.SelectMany(pair => Changes(pair.Key, pair.Value.Segments))
             .OrderByDescending(x => x.At).ThenBy(x => x.Id).Take(3).ToArray();
+        return new(changes, includeStability ? timelines.Select(pair =>
+            Summarize(pair.Key, pair.Value.Segments, query.From, end)).ToArray() : null);
+    }
+
+    internal static ServiceStability Summarize(Guid id, IReadOnlyList<HealthTimelineSegment> segments, DateTimeOffset from, DateTimeOffset until)
+    {
+        int count = until - from <= TimeSpan.FromHours(1) ? 30 : 24;
+        ServiceHealthState[] cells = new ServiceHealthState[count];
+        long[] known = new long[count];
+        long ticks = (until - from).Ticks;
+        long affected = 0;
+        foreach (HealthTimelineSegment segment in segments)
+        {
+            if (segment.State == EvaluatedHealth.Unknown) continue;
+            long start = Math.Max(0, (segment.Start - from).Ticks);
+            long end = Math.Min(ticks, (segment.End - from).Ticks);
+            if (end <= start) continue;
+            if (segment.State is EvaluatedHealth.Degraded or EvaluatedHealth.Unhealthy) affected += end - start;
+            for (int i = (int)(start * count / ticks); i < count && i * ticks / count < end; i++)
+            {
+                long overlap = Math.Min(end, (i + 1) * ticks / count) - Math.Max(start, i * ticks / count);
+                if (overlap <= 0) continue;
+                known[i] += overlap;
+                if ((int)segment.State > (int)cells[i]) cells[i] = (ServiceHealthState)segment.State;
+            }
+        }
+        // A partially observed interval may show an incident, but cannot certify a healthy cell.
+        for (int i = 0; i < count; i++)
+            if (cells[i] == ServiceHealthState.Healthy && known[i] < (i + 1) * ticks / count - i * ticks / count)
+                cells[i] = ServiceHealthState.Unknown;
+        return new(id, cells, TimeSpan.FromTicks(affected), TimeSpan.FromTicks(known.Sum()));
     }
 
     internal static IEnumerable<MonitoringChange> Changes(Guid id, IReadOnlyList<HealthTimelineSegment> segments)
