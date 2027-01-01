@@ -1,0 +1,63 @@
+@using Vigiloom.Contracts.Vulnerabilities
+
+<section class="advisory-summary" data-advisory="@Finding.AdvisoryId"
+         data-advisory-url="@($"/api/v1/devices/{DeviceId:D}/vulnerabilities/{Finding.Id:D}/advisory")">
+    <div aria-live="polite">
+        <p class="muted" data-loading>@T("正在讀取公告…", "正在读取公告…", "Loading advisory…")</p>
+        <p hidden data-error class="warn">@T("公告暫時無法載入，重新開啟明細可再試一次。", "公告暂时无法加载，重新打开明细可重试。", "Advisory unavailable. Reopen these details to retry.")</p>
+        <h3 hidden data-field="title"></h3>
+        <p hidden data-field="description"></p>
+        <p hidden data-empty class="muted">@T("已同步的情報中沒有這則公告的說明。", "已同步的情报中没有这则公告的说明。", "No description is available in the synced sources.")</p>
+        <small hidden data-field="source"></small>
+        <small hidden data-imported class="warn">@T("KEV 由管理員匯入，來源未驗證", "KEV 由管理员导入，来源未验证", "Administrator-imported KEV, source unverified")</small>
+    </div>
+    <dl class="advisory-risk">
+        <div><dt>@T("官方嚴重度", "官方严重程度", "Vendor severity")</dt><dd>@Severity</dd></div>
+        @if (Finding.Fedora is null)
+        {
+            <div><dt>CVSS</dt><dd data-score>—</dd></div>
+            <div><dt>@T("利用機率 · EPSS", "利用概率 · EPSS", "EPSS probability")</dt><dd>@(Finding.EpssProbability?.ToString("P2") ?? "—")</dd></div>
+            <div><dt>@T("已知遭利用 · KEV", "已知遭利用 · KEV", "CISA KEV listing")</dt><dd class="@(Finding.KnownExploited is true ? "warn" : null)">@(Finding.KnownExploited switch
+            {
+                true => T("已列入", "已列入", "Listed"),
+                false => T("未列入", "未列入", "Not listed"),
+                null => "—"
+            })</dd></div>
+        }
+    </dl>
+    <div hidden data-guidance>
+        <strong>@T("公告建議", "公告建议", "Advisory guidance")</strong>
+        <span data-field="product" hidden></span>
+        <p data-field="action" hidden></p>
+    </div>
+    <div class="advisory-links">
+        @if (AdvisoryOverview.CveFor(Finding.AdvisoryId) is string id)
+        {
+            <a href="@($"https://www.cve.org/CVERecord?id={id}")" target="_blank" rel="noreferrer">@id ↗</a>
+            @if (Windows)
+            {
+                <a href="@($"https://msrc.microsoft.com/update-guide/vulnerability/{id}")" target="_blank" rel="noreferrer">Microsoft ↗</a>
+            }
+            else if (Finding.AdvisoryId.StartsWith("UBUNTU-", StringComparison.Ordinal))
+            {
+                <a href="@($"https://ubuntu.com/security/{id}")" target="_blank" rel="noreferrer">Ubuntu ↗</a>
+            }
+            else if (Debian)
+            {
+                <a href="@($"https://security-tracker.debian.org/tracker/{id}")" target="_blank" rel="noreferrer">Debian ↗</a>
+            }
+        }
+        @if (Finding.Fedora is not null && Finding.AdvisoryId.StartsWith("FEDORA-", StringComparison.Ordinal))
+        {
+            <a href="@($"https://bodhi.fedoraproject.org/updates/{Uri.EscapeDataString(Finding.AdvisoryId)}")" target="_blank" rel="noreferrer">@T("Fedora 公告", "Fedora 公告", "Fedora advisory") ↗</a>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid DeviceId { get; set; }
+    [Parameter, EditorRequired] public CurrentVulnerability Finding { get; set; } = default!;
+    [Parameter, EditorRequired] public string Severity { get; set; } = "";
+    [Parameter] public bool Windows { get; set; }
+    [Parameter] public bool Debian { get; set; }
+}

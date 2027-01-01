@@ -55,12 +55,7 @@ internal static class UbuntuCandidates
             if (document.OriginalLength is <= 0 or > 8 * 1024 * 1024) throw new InvalidDataException("Invalid Ubuntu document length.");
             if (records.Count == maximumDocuments || document.OriginalLength > MaximumExpandedBytes - expanded)
                 return new(false, records[^1].Id, records);
-            byte[]? bytes = GC.AllocateUninitializedArray<byte>(document.OriginalLength);
-            using MemoryStream compressed = new(document.Compressed, writable: false);
-            await using BrotliStream decompressor = new(compressed, CompressionMode.Decompress);
-            await decompressor.ReadExactlyAsync(bytes, token);
-            if (await decompressor.ReadAsync(new byte[1], token) != 0 || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), document.Digest))
-                throw new InvalidDataException("Ubuntu document failed its integrity check.");
+            byte[] bytes = await ExpandAsync(document.Compressed, document.OriginalLength, document.Digest, token);
             UbuntuOsvRecord record = UbuntuOsvReader.Read(bytes, document.OriginalLength);
             UbuntuOsvAdvisory[] matches = record.Packages.Where(x => x.Ecosystem == ecosystem && x.SourcePackage == package).ToArray();
             if (record.Id != document.AdvisoryId || matches.Length == 0) throw new InvalidDataException("Ubuntu document index does not match its contents.");
@@ -68,5 +63,17 @@ internal static class UbuntuCandidates
             expanded += document.OriginalLength;
         }
         return new(true, null, records);
+    }
+
+    internal static async Task<byte[]> ExpandAsync(byte[] content, int length, byte[] digest, CancellationToken token)
+    {
+        if (length is <= 0 or > 8 * 1024 * 1024) throw new InvalidDataException("Invalid Ubuntu document length.");
+        byte[] bytes = GC.AllocateUninitializedArray<byte>(length);
+        using MemoryStream compressed = new(content, writable: false);
+        await using BrotliStream decompressor = new(compressed, CompressionMode.Decompress);
+        await decompressor.ReadExactlyAsync(bytes, token);
+        if (await decompressor.ReadAsync(new byte[1], token) != 0 || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), digest))
+            throw new InvalidDataException("Ubuntu document failed its integrity check.");
+        return bytes;
     }
 }

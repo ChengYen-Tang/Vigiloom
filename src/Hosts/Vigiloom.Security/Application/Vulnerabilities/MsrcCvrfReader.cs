@@ -8,13 +8,13 @@ internal sealed record MsrcRemediation(string ProductId, string? Description, st
 internal readonly record struct MsrcProductStatus(string ProductId, int Type);
 internal readonly record struct MsrcSeverity(string ProductId, string Value);
 internal sealed record MsrcAdvisory(string Cve, bool HasUnscopedStatus, IReadOnlyList<MsrcProductStatus> ProductStatuses, IReadOnlyList<MsrcRemediation> Remediations, bool HasCustomerActionNotice = false,
-    IReadOnlyList<MsrcSeverity>? Severities = null);
+    IReadOnlyList<MsrcSeverity>? Severities = null, AdvisoryText? Overview = null);
 internal sealed record MsrcDocument(string Id, DateTimeOffset ModifiedAt, bool HasVulnerabilitySection, IReadOnlyDictionary<string, string> Products, IReadOnlySet<string> AmbiguousProductIds, IReadOnlySet<string> DuplicateAdvisoryIds, IReadOnlyList<MsrcAdvisory> Advisories);
 
 /// <summary>Reads bounded MSRC CVRF vendor-fix evidence; this does not determine local applicability or update installation.</summary>
 internal static class MsrcCvrfReader
 {
-    internal static MsrcDocument Read(ReadOnlyMemory<byte> json, int maximumBytes, int maximumRecords)
+    internal static MsrcDocument Read(ReadOnlyMemory<byte> json, int maximumBytes, int maximumRecords, string? overviewFor = null)
     {
         if (maximumBytes <= 0 || maximumRecords <= 0 || json.Length == 0 || json.Length > maximumBytes)
             throw new InvalidDataException("MSRC document exceeds its configured bounds.");
@@ -128,7 +128,8 @@ internal static class MsrcCvrfReader
                         }
                     }
                 if (++count > maximumRecords) throw Invalid();
-                advisories.Add(new(cve, unscoped, statuses, fixes, actionNotice, severities));
+                advisories.Add(new(cve, unscoped, statuses, fixes, actionNotice, severities,
+                    cve == overviewFor ? AdvisoryText.Microsoft(vulnerability) : null));
             }
             return new(id, modified, hasVulnerabilities, products, ambiguous, duplicates, advisories);
         }

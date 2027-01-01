@@ -237,6 +237,19 @@ public sealed class HostDetailsSnapshotBrowserTests
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IPage page = await browser.NewPageAsync();
         string destination = $"/devices/{deviceId:D}/vulnerabilities?search=WIN-";
+        int requests = 0;
+        await page.RouteAsync($"**/api/v1/devices/{deviceId:D}/vulnerabilities/*/advisory", route =>
+        {
+            int number = Interlocked.Increment(ref requests);
+            return number == 2 ? route.FulfillAsync(new() { Status = 503 }) :
+                route.FulfillAsync(new() { Json = new
+                {
+                    advisoryId = number == 1 ? "CVE-2025-1234" : "WIN-2",
+                    title = "Example component",
+                    description = number == 1 ? "The service may become unavailable when it processes an invalid document." : "<em>Example</em>",
+                    action = "Apply the vendor update.", source = "Microsoft · CISA KEV", cvss = 6.5
+                } });
+        });
         await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -245,9 +258,20 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("KB5143582");
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("已修補");
         await Assertions.Expect(findings.Locator("tbody tr").Last).ToContainTextAsync("需要人工確認");
+        Assert.AreEqual(0, requests);
         await findings.Locator("[data-detail-open]").First.ClickAsync();
         ILocator detail = findings.Locator("dialog[open]");
         await Assertions.Expect(detail).ToContainTextAsync("KB5143582 取代 KB5066586");
+        await Assertions.Expect(detail).ToContainTextAsync("Example component");
+        await Assertions.Expect(detail).ToContainTextAsync("The service may become unavailable");
+        await Assertions.Expect(detail.Locator("[data-score]")).ToHaveTextAsync("6.5");
+        await Assertions.Expect(detail.Locator("[data-guidance]")).ToContainTextAsync("Apply the vendor update.");
+        await Assertions.Expect(detail.Locator(".advisory-links a")).ToHaveCountAsync(2);
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await detail.EvaluateAsync<bool>("d => d.scrollWidth <= d.clientWidth + 1"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } mobile)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(mobile, "advisory-phone.png") });
+        await page.SetViewportSizeAsync(1280, 800);
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
             await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "windows-kb.png"), Animations = ScreenshotAnimations.Disabled });
         await detail.Locator("[data-detail-close]").First.ClickAsync();
@@ -255,6 +279,13 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("WIN-2");
         await findings.Locator("[data-detail-open]").First.ClickAsync();
         await Assertions.Expect(detail).ToContainTextAsync("更新要求重新啟動");
+        await Assertions.Expect(detail.Locator("[data-error]")).ToBeVisibleAsync();
+        await detail.Locator("[data-detail-close]").First.ClickAsync();
+        await findings.Locator("[data-detail-open]").First.ClickAsync();
+        await Assertions.Expect(detail).ToContainTextAsync("Example component");
+        await Assertions.Expect(detail).ToContainTextAsync("<em>Example</em>");
+        await Assertions.Expect(detail.Locator("[data-field=description] em")).ToHaveCountAsync(0);
+        Assert.AreEqual(3, requests);
     }, TestContext.CancellationToken);
 
     [TestMethod]
@@ -307,6 +338,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IPage page = await browser.NewPageAsync();
         string destination = $"/devices/{deviceId:D}/vulnerabilities?search=CVE-2025-7039";
+        await page.RouteAsync($"**/api/v1/devices/{deviceId:D}/vulnerabilities/*/advisory",
+            route => route.FulfillAsync(new() { Json = new { advisoryId = "FEDORA-2025-16acfe9927" } }));
         await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/account/login?ReturnUrl={Uri.EscapeDataString(destination)}").ToString());
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -323,6 +356,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator detail = findings.Locator("dialog[open]");
         await Assertions.Expect(detail).ToContainTextAsync("CVE-2025-7039");
         await Assertions.Expect(detail).ToContainTextAsync("未逐一驗證 CVE");
+        await Assertions.Expect(detail.Locator("[data-empty]")).ToBeVisibleAsync();
+        await Assertions.Expect(detail.Locator(".advisory-links a")).ToHaveAttributeAsync("href", "https://bodhi.fedoraproject.org/updates/FEDORA-2025-16acfe9927");
         await detail.Locator("[data-detail-close]").First.ClickAsync();
         await findings.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
         await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("glib2-devel.x86_64");
@@ -592,8 +627,8 @@ public sealed class HostDetailsSnapshotBrowserTests
                 WindowsFindingDetails details = new([], true, page == 2, false, true, ["5143582"],
                     [new("5143582", "5066586", Guid.CreateVersion7(), DateTimeOffset.UtcNow)], MicrosoftSeverity: "Important");
                 return Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
-                    [new(Guid.CreateVersion7(), "Windows Server 2019", $"WIN-{page}", page == 1 ? 1 : 3, 0, 3,
-                        DateTimeOffset.UtcNow, null, WindowsDetails: details),
+                    [new(Guid.CreateVersion7(), "Windows Server 2019", page == 1 ? "CVE-2025-1234" : $"WIN-{page}", page == 1 ? 1 : 3, 0, 3,
+                        DateTimeOffset.UtcNow, null, KnownExploited: true, EpssProbability: 0.023m, WindowsDetails: details),
                      new(Guid.CreateVersion7(), "Windows Server 2019", "WIN-MANUAL", 3, 0, 3, DateTimeOffset.UtcNow, null,
                          WindowsDetails: new([], true, false, false, true))], page, page == 1,
                     Windows: new(DateTimeOffset.UtcNow, false, "Ready", [], 1, false, false),
