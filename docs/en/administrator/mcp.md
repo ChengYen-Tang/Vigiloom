@@ -42,9 +42,16 @@ Pass arguments directly to standalone tools. For grouped tools, choose one opera
 | Task | Tool | Arguments |
 | --- | --- | --- |
 | Inspect a group | `query_groups` | `{"get_group":{"id":"<group-id>"}}` |
+| Rank the latest processes by CPU | `query_host_inventory` | `{"list_host_runtime":{"deviceId":"<device-id>","agentId":"<agent-id>","source":"HostProcesses","sort":"-cpu"}}` |
+| Inspect adapters and rates | `query_host_metrics` | `{"list_host_network":{"deviceId":"<device-id>"}}` |
+| List individual health checks | `query_application_health` | `{"list_health_observations":{"id":"<application-id>","from":"<start-utc>","to":"<end-utc>"}}` |
+| Find powered-off VMs | `query_virtualization` | `{"list_virtual_machines":{"deviceId":"<host-device-id>","power":"Off"}}` |
+| Inspect standalone ESXi storage and services | `query_virtualization` | `{"get_esxi_host":{"deviceId":"<host-device-id>"}}` |
 | Check an Agent version assignment | `query_devices` | `{"get_agent_version":{"agentId":"<agent-id>"}}` |
 | Check a YARA scan | `query_yara_scans` | `{"get_yara_scan":{"deviceId":"<device-id>","scanId":"<scan-id>"}}` |
 | List schedules (Administrator) | `read_schedules` | `{"list_schedules":{}}` |
+
+For Hyper-V, KVM and standalone ESXi, read `vigiloom://guides/virtualization`. Confirm the host and snapshot time after a VM migration. A stale or inaccessible snapshot cannot confirm that a VM disappeared.
 
 ## Download data
 

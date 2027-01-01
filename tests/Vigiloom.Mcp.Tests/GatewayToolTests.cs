@@ -134,11 +134,17 @@ public sealed class GatewayToolTests(TestContext context)
                 : [tool.Name];
         Assert.IsLessThan(tools.Length / 2, all.Count);
         Assert.AreSequenceEqual(tools.Select(ToolName).Order(StringComparer.Ordinal), all.SelectMany(Operations).Order(StringComparer.Ordinal));
+        string[] map = await File.ReadAllLinesAsync(Path.Combine(AppContext.BaseDirectory, "mcp-coverage.md"), token);
+        string[][] roleRows = map.SkipWhile(row => !row.StartsWith("| Family / API |", StringComparison.Ordinal))
+            .Skip(2).TakeWhile(row => row.StartsWith('|')).Select(row => row.Split('|')).ToArray();
         foreach (McpClientTool tool in all)
         foreach (string operation in Operations(tool))
         {
             string name = tool.Name == operation ? operation : $"{tool.Name}.{operation}";
             Assert.IsTrue(guidance.Contains($"`{name}`", StringComparison.Ordinal), $"Missing guidance for {name}");
+            int column = visible.Any(item => item.Name == tool.Name) ? 2 : 3;
+            Assert.Contains(row => row[column].Contains($"`{tool.Name}`", StringComparison.Ordinal)
+                && row[column].Contains($"`{operation}`", StringComparison.Ordinal), roleRows, $"Check the role and API map for {name}");
         }
         Assert.AreSequenceEqual(tools.Where(method => !method.IsDefined(typeof(AuthorizeAttribute))).Select(ToolName).Order(StringComparer.Ordinal),
             visible.SelectMany(Operations).Order(StringComparer.Ordinal));

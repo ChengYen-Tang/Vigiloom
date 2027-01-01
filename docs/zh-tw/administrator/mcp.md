@@ -42,9 +42,16 @@ Vigiloom MCP 不會代管 GitHub 憑證。確認內容並明確同意送出後�
 | 目的 | 工具 | 參數 |
 | --- | --- | --- |
 | 查看群組詳情 | `query_groups` | `{"get_group":{"id":"<群組 ID>"}}` |
+| 依 CPU 使用率排序最新程序快照 | `query_host_inventory` | `{"list_host_runtime":{"deviceId":"<設備 ID>","agentId":"<Agent ID>","source":"HostProcesses","sort":"-cpu"}}` |
+| 查詢網卡與流量 | `query_host_metrics` | `{"list_host_network":{"deviceId":"<設備 ID>"}}` |
+| 查詢逐筆健康檢查 | `query_application_health` | `{"list_health_observations":{"id":"<應用 ID>","from":"<開始 UTC>","to":"<結束 UTC>"}}` |
+| 查詢已關機的 VM | `query_virtualization` | `{"list_virtual_machines":{"deviceId":"<主機設備 ID>","power":"Off"}}` |
+| 查看獨立 ESXi 的儲存空間與系統服務 | `query_virtualization` | `{"get_esxi_host":{"deviceId":"<主機設備 ID>"}}` |
 | 查看 Agent 版本指派進度 | `query_devices` | `{"get_agent_version":{"agentId":"<Agent ID>"}}` |
 | 查看 YARA 掃描結果 | `query_yara_scans` | `{"get_yara_scan":{"deviceId":"<設備 ID>","scanId":"<掃描 ID>"}}` |
 | 列出排程（管理員） | `read_schedules` | `{"list_schedules":{}}` |
+
+查詢 Hyper-V、KVM 或獨立 ESXi 時，先讀取 `vigiloom://guides/virtualization`。VM 移轉後，請比對主機及快照時間。快照過期或無法讀取時，不能判定 VM 已消失。
 
 ## 下載資料
 
