@@ -42,6 +42,7 @@ Pass arguments directly to standalone tools. For grouped tools, choose one opera
 | Task | Tool | Arguments |
 | --- | --- | --- |
 | Inspect a group | `query_groups` | `{"get_group":{"id":"<group-id>"}}` |
+| Compare latest disk usage and service stability over 24 hours | `get_workspace` | `{"groupId":"<group-id>","hours":24,"rankBy":"Disk"}` |
 | Rank the latest processes by CPU | `query_host_inventory` | `{"list_host_runtime":{"deviceId":"<device-id>","agentId":"<agent-id>","source":"HostProcesses","sort":"-cpu"}}` |
 | Inspect adapters and rates | `query_host_metrics` | `{"list_host_network":{"deviceId":"<device-id>"}}` |
 | List individual health checks | `query_application_health` | `{"list_health_observations":{"id":"<application-id>","from":"<start-utc>","to":"<end-utc>"}}` |

@@ -53,6 +53,7 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 
 | Web task | MCP equivalent | Interpretation |
 | --- | --- | --- |
+| Compare host load and service stability | `get_workspace` with hours 1 or 24 | Latest CPU, memory or disk usage and affected service duration. Each ranking returns up to ten rows. Omitting groupId excludes Self. |
 | Rank processes or resolve a listener | `query_host_inventory.list_host_runtime` | Check appliedSort, collection times and partial flags before comparing snapshots. |
 | Compare adapter rates | `query_host_metrics.list_host_network` and `get_host_metric_trend` | Match by adapter ID. Rates are bytes/s or errors/s. |
 | Check service dependencies and probes | `query_applications.list_application_instances` and `query_application_health.list_health_observations` | Omit bounds for latest checks or pass both from and to for up to seven days per request. |

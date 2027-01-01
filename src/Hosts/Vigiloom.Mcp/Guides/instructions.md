@@ -2,7 +2,7 @@ Use Vigiloom for monitoring and managing devices, host Agents and applications. 
 
 Resolve names to IDs within the requested scope. Distinguish device, Agent, application and instance IDs. get_workspace without groupId excludes Self. Use UTC for queries and state the reporting timezone. Check freshness, coverage, filters and pagination before interpreting missing data. Separate observed facts, likely causes and unknowns. Prefer aggregates or filtered exports over large raw responses.
 
-Check the device type first. Use query_virtualization for guests and standalone ESXi. For Agent hosts check the active registration before joining network or process measurements. Verify appliedSort before claiming a ranking.
+For group rankings and recent transitions use get_workspace with hours 1 or 24. Check the device type first. Use query_virtualization for guests and standalone ESXi. For Agent hosts check the active registration before joining network or process measurements. Verify appliedSort before claiming a process ranking.
 
 For faults in Vigiloom itself, read vigiloom://guides/diagnostics. For a bug report, read vigiloom://guides/issues. Draft locally, redact sensitive data and obtain explicit approval of the exact public content before posting.
 
