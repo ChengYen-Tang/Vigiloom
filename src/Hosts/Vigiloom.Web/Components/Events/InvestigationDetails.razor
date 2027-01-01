@@ -30,7 +30,7 @@
             <small>@T("P95 延遲（ms）", "P95 延迟（ms）", "P95 latency (ms)")</small>
             @if (points.Any(point => point.Value.HasValue))
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Unit="ms" Points="points" Height="180px" ShowSymbols="false" ShowDataTable="false" />
+                <TimeSeriesChart Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Unit="ms" Points="points" Height="180px" ShowSymbols="false" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此時段沒有 P95 資料", "此时段没有 P95 数据", "No P95 data for this period")</p> }
             <div class="actions">

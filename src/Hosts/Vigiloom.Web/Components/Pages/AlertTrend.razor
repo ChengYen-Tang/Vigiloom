@@ -27,7 +27,7 @@
     }
     else
     {
-        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points"
+        <TimeSeriesChart Title="@Title" Points="points"
                          ValueLabel="@(PublicServices is null ? DeviceLabel : ServiceLabel)" ComparisonLabel="@(PublicServices is null ? ServiceLabel : null)"
                          ValueColor="@(PublicServices is null ? "#f6c776" : "#ff9b9f")" ComparisonColor="#ff9b9f"
                          ShowSymbols="false" ShowLegend="false" Height="205px" ShowDataTable="false" />
