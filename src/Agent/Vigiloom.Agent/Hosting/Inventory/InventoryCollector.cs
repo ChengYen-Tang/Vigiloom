@@ -13,17 +13,18 @@ namespace Vigiloom.Agent.Hosting.Inventory;
 /// <summary>Maps source-native observations to the common bounded inventory contract.</summary>
 internal sealed class InventoryCollector(TimeProvider clock)
 {
-    internal static InventoryReadResult<ProcessObservation> ReadProcesses(CancellationToken token, bool includeExecutablePath = false) =>
-        OperatingSystem.IsWindows() ? Platforms.Windows.Processes.WindowsProcessReader.Read(token, includeExecutablePath)
-            : OperatingSystem.IsLinux() ? ProcessReader.ReadLinux(token, includeExecutablePath)
+    private static InventoryReadResult<ProcessObservation> ReadProcesses(CancellationToken token) =>
+        OperatingSystem.IsWindows() ? Platforms.Windows.Processes.WindowsProcessReader.Read(token, includeExecutablePath: true)
+            : OperatingSystem.IsLinux() ? ProcessReader.ReadLinux(token, includeExecutablePath: true)
             : new(InventoryReadStatus.Unsupported, []);
 
-    internal async Task<InventoryReadResult<InventoryEntry>> ReadAsync(InventorySource source, CancellationToken token, bool collectCommandLine = false)
+    internal async Task<InventoryReadResult<InventoryEntry>> ReadAsync(InventorySource source, CancellationToken token,
+        IReadOnlyDictionary<(int, long), ProcessUsage>? usage = null)
     {
         token.ThrowIfCancellationRequested();
         if (source == InventorySource.HostProcesses)
         {
-            InventoryReadResult<ProcessObservation> processes = ReadProcesses(token, collectCommandLine);
+            InventoryReadResult<ProcessObservation> processes = ReadProcesses(token);
             List<InventoryEntry> entries = new(processes.Items.Count);
             foreach (ProcessObservation process in processes.Items)
             {
@@ -31,7 +32,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                 entries.Add(new InventoryEntry(process.StableKey, process.Name,
                     NumericId: checked((uint)process.ProcessId), ProcessStartedAt: process.StartedAt,
                     ParentProcessId: process.ParentProcessId, RunAs: process.RunAs, ExecutablePath: process.ExecutablePath,
-                    CommandLine: process.ExecutablePath is null ? null : process.ExecutablePath + InventoryChunkCodec.MaskedArgumentsSuffix));
+                    Usage: usage?.GetValueOrDefault((process.ProcessId, process.StartedAt.UtcTicks))));
             }
             return new(processes.Status, entries, processes.PartialReason);
         }
@@ -47,7 +48,8 @@ internal sealed class InventoryCollector(TimeProvider clock)
         }
         if (source == InventorySource.HostListeners)
         {
-            InventoryReadResult<Vigiloom.Agent.Core.Processes.ListenerObservation> listeners;
+            DateTimeOffset beforeRead = clock.GetUtcNow();
+            InventoryReadResult<ListenerObservation> listeners;
             if (OperatingSystem.IsWindows()) listeners = Vigiloom.Agent.Platforms.Windows.Processes.ListenerReader.Read(token);
             else if (OperatingSystem.IsLinux()) listeners = await Vigiloom.Agent.Platforms.Linux.Processes.ListenerReader.ReadAsync(token);
             else return new(InventoryReadStatus.Unsupported, []);
@@ -59,11 +61,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                     listeners = listeners with { PartialReason = InventoryPartialReason.OwnerUnavailable |
                         (originalStatus == InventoryReadStatus.Unsupported ? InventoryPartialReason.ToolUnavailable : InventoryPartialReason.Other) };
             }
-            return new(listeners.Status, listeners.Items.Distinct().Select(x => new InventoryEntry(
-                $"listener:{x.Protocol}:{x.Address.Length}:{x.Address}:{x.Port}:{x.OwningProcessId?.ToString() ?? "unknown"}",
-                $"{x.Protocol.ToUpperInvariant()} {x.Port}", Address: x.Address,
-                Protocol: x.Protocol, Port: x.Port, OwningProcessId: x.OwningProcessId)).ToArray(),
-                listeners.Status == InventoryReadStatus.Partial ? listeners.PartialReason ?? InventoryPartialReason.Other : null);
+            return ListenerOwners.Map(listeners, beforeRead, token);
         }
         if (source == InventorySource.HostNetwork) return HostHardwareReader.ReadNetwork(token);
         if (source == InventorySource.HostVolumes)

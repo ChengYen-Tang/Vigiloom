@@ -28,6 +28,7 @@ public sealed partial class DurableBatchQueue
             CREATE TABLE IF NOT EXISTS inventory_retained_v9 (batch_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS inventory_retained_v10 (batch_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS inventory_retained_v11 (batch_id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS inventory_retained_v12 (batch_id TEXT PRIMARY KEY);
             """;
         command.ExecuteNonQuery();
     }
@@ -136,8 +137,8 @@ public sealed partial class DurableBatchQueue
         command.Transaction = transaction;
         command.CommandText = "PRAGMA user_version";
         long version = Convert.ToInt64(command.ExecuteScalar());
-        // Formats 7–11 protect the queue from older Agents until all associated batches drain.
-        while (version is >= 7 and <= 11)
+        // Protect the queue from older Agents until all associated batches drain.
+        while (version is >= 7 and <= 12)
         {
             command.CommandText = $"""
                 DELETE FROM inventory_retained_v{version}

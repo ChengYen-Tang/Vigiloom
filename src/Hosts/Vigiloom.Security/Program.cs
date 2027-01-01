@@ -298,6 +298,7 @@ app.MapPost("/internal/v1/agent-inventory-status", async (HttpResponse response,
 {
     if (identity.AgentId.Version != 7 || identity.DeviceId.Version != 7 || identity.DeviceGeneration < 0) return Results.BadRequest();
     response.Headers["Vigiloom-Rpm-Updates"] = "1";
+    response.Headers["Vigiloom-Process-Usage"] = "1";
     try { return Results.Ok(await settings.InventoryStatusAsync(identity, token)); }
     catch (TimeoutException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
 });
@@ -320,9 +321,9 @@ inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, Invento
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/runtime", async (Guid deviceId, Guid agentId, InventorySource source, string? search,
-    string? state, string? protocol, int? port, int page, RuntimeQuery query, CancellationToken token) =>
+    string? state, string? protocol, int? port, int page, string? sort, RuntimeQuery query, CancellationToken token) =>
 {
-    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token)); }
+    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token, sort)); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/software", async (Guid deviceId, Guid agentId, InventorySource? source, string? search, int? page, InventoryQuery query, CancellationToken token) =>

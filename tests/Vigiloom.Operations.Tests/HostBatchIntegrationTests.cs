@@ -292,9 +292,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 }
             }
             await PublishInventoryAsync(next);
-            InventoryEntry[] processItems = [new("linux:boot:42:1", "worker", NumericId: 42, ProcessStartedAt: nowUtc)];
+            InventoryEntry[] processItems = [new("linux:boot:42:1", "worker", NumericId: 42, ProcessStartedAt: nowUtc.AddMinutes(-1),
+                ExecutablePath: "/opt/worker", Usage: new(nowUtc, 1024, 30, 20, 50))];
             (int Bytes, byte[] Digest) processMeasured = InventoryDigest.MeasureChunk(processItems);
-            InventoryChunk process = new(5, Guid.CreateVersion7(), nowUtc, Guid.CreateVersion7(), 1, InventorySource.HostProcesses,
+            InventoryChunk process = new(InventoryChunkCodec.ProcessUsageSchemaVersion, Guid.CreateVersion7(), nowUtc, Guid.CreateVersion7(), 1, InventorySource.HostProcesses,
                 nowUtc, InventoryOutcome.Complete, 0, 1, 1, processMeasured.Bytes, InventoryDigest.Combine([processMeasured.Digest]), processItems);
             await PublishInventoryAsync(process);
             string agentStatePath = Path.Combine(AppContext.BaseDirectory, "inventory-cycle-" + Guid.CreateVersion7().ToString("N"));
@@ -305,7 +306,9 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 IdentityVault vault = new(agentStatePath);
                 await using (IdentityVault.Session session = vault.Acquire())
                     await session.WriteAsync(new IdentityState { AgentId = identity.AgentId, Server = server.AbsoluteUri, MachineSecret = machineSecret }, token);
-                InventoryCycle cycle = new(new InventoryStatusClient(client, TimeProvider.System), TimeProvider.System);
+                InventoryStatusClient statusClient = new(client, TimeProvider.System);
+                Assert.IsTrue((await statusClient.ReadAsync(vault, server, token)).SupportsProcessUsage);
+                InventoryCycle cycle = new(statusClient, TimeProvider.System);
                 Task<InventoryReadResult<InventoryEntry>> Collect(InventorySource source, CancellationToken cancellation) =>
                     Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [
                         new("interface:eth0", "Adapter", ResourceType: "interface", MacAddress: "00:11:22:33:44:55"),
@@ -451,6 +454,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual("1.0", currentChunk.Items[0].SourcePackageVersion);
                 InventorySnapshotChunkView? processChunk = await securityApi.GetFromJsonAsync<InventorySnapshotChunkView>($"/api/v1/devices/{identity.DeviceId:D}/inventory/{(int)process.Source}/snapshots/{process.SnapshotId:D}/chunks/0", token);
                 Assert.AreEqual(42U, processChunk!.Items.Single().NumericId);
+                Assert.AreEqual(processItems[0].Usage, processChunk.Items.Single().Usage);
+                Assert.AreEqual("/opt/worker", processChunk.Items.Single().ExecutablePath);
                 using (HttpResponseMessage stale = await securityApi.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/inventory/{(int)chunk.Source}/snapshots/{chunk.SnapshotId:D}/chunks/0", token))
                     Assert.AreEqual(HttpStatusCode.NotFound, stale.StatusCode);
                 using (HttpResponseMessage vulnerability = await securityApi.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/vulnerabilities", token))

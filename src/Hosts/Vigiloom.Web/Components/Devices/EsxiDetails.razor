@@ -1,3 +1,4 @@
+@using Vigiloom.Web.Components.Devices.Runtime
 @if (Tab == "logs")
 {
     <section class="card esxi-details">
@@ -31,29 +32,7 @@ else if (Overview?.Inventory is { } inventory)
 {
     @if (Tab == "processes")
     {
-        <section class="card">
-            <h2>@T("系統服務", "系统服务", "System services")</h2>
-            @if (inventory.Services is not { Length: > 0 } services)
-            {
-                <p>@T("沒有可用的服務資料", "没有可用的服务数据", "Service data unavailable")</p>
-            }
-            else
-            {
-                <ul class="list">
-                    @foreach (EsxiService service in services.OrderBy(item => item.Label))
-                    {
-                        <li class="heading"><span>@service.Label <small>@service.Key</small></span>
-                            <span class="badge @(service.Running == true ? "good" : "")">@(service.Running switch
-                            {
-                                true => T("執行中", "运行中", "Running"),
-                                false => T("已停止", "已停止", "Stopped"),
-                                _ => T("未知", "未知", "Unknown")
-                            })</span>
-                        </li>
-                    }
-                </ul>
-            }
-        </section>
+        <EsxiServices Services="@inventory.Services" />
     }
     else
     {

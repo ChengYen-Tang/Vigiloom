@@ -22,11 +22,11 @@ internal static class Endpoints
             }
             catch (CryptographicException) { return Results.BadRequest(); }
         });
-        group.MapGet("/{id:guid}", async (Guid id, bool? machines, bool? logs, EsxiStore store, IHttpClientFactory clients,
+        group.MapGet("/{id:guid}", async (Guid id, bool? machines, bool? logs, bool? runtime, EsxiStore store, IHttpClientFactory clients,
             CancellationToken token) =>
         {
             if (!await ExistsAsync(clients, id, token)) return Results.NotFound();
-            EsxiOverview? view = await store.ReadAsync(id, machines == true, logs == true, token);
+            EsxiOverview? view = await store.ReadAsync(id, machines == true, logs == true, token, runtime == true);
             return view is null ? Results.NotFound() : Results.Ok(view);
         });
         group.MapGet("/{id:guid}/performance", async (Guid id, DateTimeOffset from, DateTimeOffset until, EsxiStore store,

@@ -226,7 +226,12 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 versionCommand.Transaction = transaction;
                 versionCommand.CommandText = "PRAGMA user_version";
                 int currentVersion = Convert.ToInt32(versionCommand.ExecuteScalar());
-                int requiredVersion = inventory.SchemaVersion == InventoryChunkCodec.RpmUpdateSchemaVersion ? 11 : inventory.SchemaVersion;
+                int requiredVersion = inventory.SchemaVersion switch
+                {
+                    InventoryChunkCodec.RpmUpdateSchemaVersion => 11,
+                    InventoryChunkCodec.ProcessUsageSchemaVersion => 12,
+                    _ => inventory.SchemaVersion
+                };
                 // A format-7 queue must retain the format-6 integrity tables even when
                 // no integrity batch has been queued yet, so missing tables fail closed.
                 if (requiredVersion >= 7) EnsureIntegrityOutstandingTable(connection, transaction);
@@ -251,6 +256,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                     9 => "INSERT INTO inventory_retained_v9(batch_id) VALUES ($id)",
                     10 => "INSERT INTO inventory_retained_v10(batch_id) VALUES ($id)",
                     11 => "INSERT INTO inventory_retained_v11(batch_id) VALUES ($id)",
+                    12 => "INSERT INTO inventory_retained_v12(batch_id) VALUES ($id)",
                     _ => null
                 };
                 if (retainedVersionSql is not null)
@@ -581,7 +587,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
             long version = (long)command.ExecuteScalar()!;
-            if (version is < 0 or > 11) throw new InvalidDataException("The Agent transport database format is not supported by this version.");
+            if (version is < 0 or > 12) throw new InvalidDataException("The Agent transport database format is not supported by this version.");
             if (version >= 4)
             {
                 command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('inventory_outstanding', 'inventory_outstanding_batches', 'inventory_retained_batches')";
@@ -647,9 +653,14 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 if (!reader.Read()) return false;
                 if (isVersion)
                 {
-                    if (reader.TokenType == JsonTokenType.Number) return reader.TryGetInt32(out int version) && version is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or InventoryChunkCodec.RpmUpdateSchemaVersion or IntegrityChunkCodec.SchemaVersion;
-                    return reader.TokenType == JsonTokenType.String &&
-                        int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or InventoryChunkCodec.RpmUpdateSchemaVersion or IntegrityChunkCodec.SchemaVersion;
+                    int version;
+                    if (reader.TokenType == JsonTokenType.Number)
+                    {
+                        if (!reader.TryGetInt32(out version)) return false;
+                    }
+                    else if (reader.TokenType != JsonTokenType.String ||
+                        !int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out version)) return false;
+                    return InventoryChunkCodec.SupportsVersion(version) || version == IntegrityChunkCodec.SchemaVersion;
                 }
                 reader.Skip();
             }

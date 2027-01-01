@@ -52,12 +52,14 @@ internal sealed class Collector(IHttpClientFactory clients, IDataProtectionProvi
                 diagnostics = new(Status(error), []);
             }
             partial |= diagnostics.Status != EsxiStatus.Connected;
+            string hostId = objects.Single(row => row.Type == "HostSystem").Id;
+            snapshot = snapshot with { Runtime = await RuntimeReader.ReadAsync(session, hostId, snapshot.Sample.Time, token) };
             return new(partial ? EsxiStatus.Partial : EsxiStatus.Connected, snapshot, diagnostics);
         }
         catch (Exception error) when (Expected(error)) { return new(Status(error)); }
     }
 
-    private static bool Expected(Exception error) => error is HostException or HttpRequestException or OperationCanceledException or
+    internal static bool Expected(Exception error) => error is HostException or HttpRequestException or OperationCanceledException or
         XmlException or CookieException or CryptographicException or InvalidDataException or ArgumentException;
 
     internal static EsxiStatus Status(Exception error) => error switch

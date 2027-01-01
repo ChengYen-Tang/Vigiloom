@@ -15,6 +15,7 @@ internal sealed class EsxiState
     public byte[]? Inventory { get; set; }
     public byte[]? Machines { get; set; }
     public byte[]? Diagnostics { get; set; }
+    public byte[]? Runtime { get; set; }
 }
 
 internal sealed class EsxiReading

@@ -25,11 +25,13 @@ public static class InventoryChunkBuilder
         bool hasWindowsRelease = false;
         bool hasWindowsInstallationType = false;
         bool hasWindowsRelationships = false;
+        bool hasProcessUsage = false;
         foreach (InventoryEntry? item in entries)
         {
             if (item is null || string.IsNullOrWhiteSpace(item.Key) || !keys.Add(item.Key))
                 throw new ArgumentException("Inventory keys must be present and unique within the source.", nameof(entries));
             hasSourcePackage |= item.SourcePackageName is not null || item.SourcePackageVersion is not null;
+            hasProcessUsage |= item.Usage is not null;
             hasWindowsRelease |= item.WindowsEdition is not null || item.WindowsRelease is not null || item.WindowsBuild is not null || item.WindowsRevision is not null;
             hasWindowsInstallationType |= item.WindowsInstallationType is not null;
             hasWindowsRelationships |= item.UpdateServerSelection is not null || item.UpdateServiceId is not null || item.UpdateSupersededIds is not null;
@@ -68,6 +70,7 @@ public static class InventoryChunkBuilder
                 source == InventorySource.WindowsUpdate || source == InventorySource.HostSystem && hasWindowsInstallationType ? InventoryChunkCodec.WindowsUpdateSchemaVersion :
                 source == InventorySource.LinuxDpkg && hasSourcePackage ? InventoryChunkCodec.DpkgSourceSchemaVersion :
                 source == InventorySource.HostSystem && hasWindowsRelease ? InventoryChunkCodec.WindowsReleaseSchemaVersion :
+                source == InventorySource.HostProcesses && hasProcessUsage ? InventoryChunkCodec.ProcessUsageSchemaVersion :
                 source > InventorySource.HostVolumes ? InventoryChunkCodec.ProcessSchemaVersion : InventoryChunkCodec.SchemaVersion;
             InventoryChunk chunk = new(schema, batchId, enqueuedAt, snapshotId, generation, source,
                 observedAt, outcome, index, chunks.Count, entries.Count, totalBytes, digest, chunks[index], partialReason);
