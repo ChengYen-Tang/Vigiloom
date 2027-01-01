@@ -158,7 +158,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     {
         if (!OperatingSystem.IsWindows()) return;
         SecurityIdentifier sid = new(settings.AgentSid!);
-        await Task.WhenAll(ServeAsync("Windows Update", WindowsInventoryListener.RunAsync),
+        await Task.WhenAll(ServeAsync("Windows Update", (agent, ct) => WindowsInventoryListener.RunAsync(agent, ct,
+                failure => logger.LogWarning("Windows Update inventory failed. {Diagnostic}", failure))),
             ServeAsync("Performance counters", WindowsInventoryListener.RunPerformanceAsync),
             ServeAsync("Hyper-V", WindowsInventoryListener.RunHyperVAsync));
 

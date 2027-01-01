@@ -11,7 +11,7 @@ using Windows = Vigiloom.Agent.Platforms.Windows.Inventory;
 namespace Vigiloom.Agent.Hosting.Inventory;
 
 /// <summary>Maps source-native observations to the common bounded inventory contract.</summary>
-internal sealed class InventoryCollector(TimeProvider clock)
+internal sealed class InventoryCollector(TimeProvider clock, Action<WindowsUpdateFailure>? reportUpdateFailure = null)
 {
     internal static InventoryReadResult<ProcessObservation> ReadProcesses(CancellationToken token, bool includeExecutablePath = false) =>
         OperatingSystem.IsWindows() ? Platforms.Windows.Processes.WindowsProcessReader.Read(token, includeExecutablePath)
@@ -151,8 +151,9 @@ internal sealed class InventoryCollector(TimeProvider clock)
             SourcePackageName: x.SourcePackageName is not null && x.SourcePackageVersion is not null ? x.SourcePackageName : null,
             SourcePackageVersion: x.SourcePackageName is not null && x.SourcePackageVersion is not null ? x.SourcePackageVersion : null)).ToArray());
 
-    internal static InventoryReadResult<InventoryEntry> WindowsUpdates(WindowsUpdateScan source)
+    internal InventoryReadResult<InventoryEntry> WindowsUpdates(WindowsUpdateScan source)
     {
+        if (source.Failure is { } failure) reportUpdateFailure?.Invoke(failure);
         if (source.Status != WindowsScanStatus.Partial)
             return new(source.Status == WindowsScanStatus.PermissionDenied ? InventoryReadStatus.PermissionDenied : InventoryReadStatus.Error, []);
         HashSet<string>? keys = new(StringComparer.Ordinal);

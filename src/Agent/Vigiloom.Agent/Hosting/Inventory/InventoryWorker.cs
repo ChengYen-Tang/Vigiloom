@@ -25,7 +25,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
         using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
-        InventoryCollector collector = new(clock);
+        InventoryCollector collector = new(clock, failure => logger.LogWarning("Windows Update inventory failed. {Diagnostic}", failure));
         InventoryCycle cycle = new(statusClient, clock);
         int networkRevision = 0;
         int queuedRevision = 0;
