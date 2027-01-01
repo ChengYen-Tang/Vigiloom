@@ -629,7 +629,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         private readonly Guid guest = Guid.CreateVersion7();
         public bool Failed { get; set; }
         public Task<EsxiStatus> TestAsync(string address, EsxiLogin login, CancellationToken token) => Task.FromResult(EsxiStatus.Connected);
-        public Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token)
+        public Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token, bool includeRuntime = false)
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
             EsxiInventory inventory = new("esx01", "VMware ESXi 8.0", "Test", "Server", "CPU", 16, 64L << 30, 8000,

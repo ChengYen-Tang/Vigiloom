@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261228095112_EsxiState";
+        public override string LastMigrationId => "20270101163806_EsxiRuntime";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -643,6 +643,9 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     b.Property<DateTimeOffset?>("ObservedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Runtime")
+                        .HasColumnType("varbinary(max)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
