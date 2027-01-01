@@ -65,6 +65,7 @@ internal sealed class HostTools(IAgentStatusReader agents,
      Description("Match current Agent network adapters by ID with the latest traffic and error rates in the last 24 hours. Rates are bytes or errors per second. Empty readings mean unknown.")]
     public async Task<Page<AdapterTraffic>> ListHostNetwork(CancellationToken token, Guid deviceId, int page = 1)
     {
+        Page<AdapterTraffic>.Validate(page);
         DeviceDetails device = await devices.GetAsync(deviceId, token) ?? throw new McpException("Device not found.");
         if (device.IsEsxi) throw new McpException("This device uses ESXi monitoring, not Agent metrics.");
         DateTimeOffset until = clock.GetUtcNow();

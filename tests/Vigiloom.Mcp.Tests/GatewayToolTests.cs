@@ -42,6 +42,8 @@ public sealed class GatewayToolTests(TestContext context)
         await using WebApplication upstream = builder.Build();
         MonitoringQueries monitoring = new();
         monitoring.Map(upstream);
+        VirtualizationQueries virtualization = new();
+        virtualization.Map(upstream);
         upstream.MapPost("/internal/identity/mcp-credentials/validate", (VerifyApiCredentialRequest request) =>
             request.Value == adminKey && !revoked ? Results.Ok(new VerifiedApiCredentialResponse(adminId, "administrator", true))
             : request.Value == readerKey ? Results.Ok(new VerifiedApiCredentialResponse(readerId, "reader", false)) : Results.Unauthorized());
@@ -111,6 +113,7 @@ public sealed class GatewayToolTests(TestContext context)
             new Dictionary<string, object?> { ["search"] = "A & B", ["page"] = 2 }, cancellationToken: token);
         Assert.AreEqual(2, found.StructuredContent!.Value.GetProperty("page").GetInt32());
         await monitoring.VerifyAsync(reader, token);
+        await virtualization.VerifyAsync(reader, token);
         Dictionary<string, object?> input = new() { ["create_group"] = new { input = new GroupInput("QA", "Test") } };
         McpProtocolException forbidden = await Assert.ThrowsExactlyAsync<McpProtocolException>(
             () => reader.CallToolAsync("add_monitoring_target", input, cancellationToken: token).AsTask());
