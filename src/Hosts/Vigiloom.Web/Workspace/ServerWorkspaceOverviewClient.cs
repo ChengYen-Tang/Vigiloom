@@ -12,6 +12,6 @@ internal sealed class ServerWorkspaceOverviewClient(AuthenticationStateProvider 
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, cancellationToken) is null) return null;
-        return await overview.ReadAsync(cancellationToken, groupId, includeGroups);
+        return await overview.ReadAsync(cancellationToken, groupId, includeGroups, includeChanges: true);
     }
 }

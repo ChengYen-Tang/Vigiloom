@@ -1,10 +1,35 @@
 using Vigiloom.Observability.Application.Health;
+using Vigiloom.Contracts.Workspace;
 
 namespace Vigiloom.Observability.Tests.Health;
 
 [TestClass]
 public sealed class HealthTimelineTests
 {
+    [TestMethod]
+    public void ChangesRequireAnAggregateTransitionAndOnlyRecoverAfterAnOutage()
+    {
+        Guid service = Guid.CreateVersion7(), a = Guid.CreateVersion7(), b = Guid.CreateVersion7();
+        DateTimeOffset start = DateTimeOffset.UtcNow, end = start.AddHours(1);
+        HealthTimelineResult timeline = HealthTimeline.Aggregate(start, end,
+        [
+            new(a, EvaluatedHealth.Healthy, start.AddMinutes(1), start.AddMinutes(5)),
+            new(a, EvaluatedHealth.Unhealthy, start.AddMinutes(5), start.AddMinutes(20)),
+            new(a, EvaluatedHealth.Healthy, start.AddMinutes(20), end),
+            new(b, EvaluatedHealth.Healthy, start.AddMinutes(1), start.AddMinutes(10)),
+            new(b, EvaluatedHealth.Unhealthy, start.AddMinutes(10), start.AddMinutes(25)),
+            new(b, EvaluatedHealth.Healthy, start.AddMinutes(25), end)
+        ]);
+        MonitoringChange[] changes = HealthHistoryReader.Changes(service, timeline.Segments).ToArray();
+        Assert.HasCount(4, changes);
+        Assert.AreEqual(MonitoringChangeKind.ServiceDegraded, changes[0].Kind);
+        Assert.AreEqual(MonitoringChangeKind.ServiceUnhealthy, changes[1].Kind);
+        Assert.AreEqual(new MonitoringChange(service, start.AddMinutes(20), MonitoringChangeKind.ServiceDegraded), changes[2]);
+        Assert.AreEqual(new MonitoringChange(service, start.AddMinutes(25), MonitoringChangeKind.ServiceRecovered), changes[3]);
+        Assert.IsEmpty(HealthHistoryReader.Changes(service, HealthTimeline.Aggregate(start, end,
+            [new(a, EvaluatedHealth.Unhealthy, start.AddHours(-1), end)]).Segments));
+    }
+
     [TestMethod]
     public void Aggregate_UsesDurationsAndUnknownCoverageInsteadOfCountingChecks()
     {

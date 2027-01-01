@@ -1,4 +1,5 @@
 using Vigiloom.Contracts.Notifications;
+using Vigiloom.Contracts.Workspace;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Application.Retention;
@@ -10,6 +11,8 @@ internal static class HistoryEndpoints
     internal static void MapHistoryEndpoints(this WebApplication app)
     {
         RouteGroupBuilder history = app.MapGroup("/internal/v1/history");
+        history.MapPost("/ping-changes", async (MonitoringChangeQuery query, NotificationReader reader, CancellationToken token) =>
+            query.IsValid() ? Results.Ok(await reader.GetPingChangesAsync(query, token)) : Results.BadRequest());
         history.MapGet("/devices/{deviceId:guid}/baseline-exceptions", (Guid deviceId, BaselineExceptionReader reader, CancellationToken token) =>
             reader.GetRecentAsync(deviceId, token));
         history.MapGet("/notifications", async (int? page, string? source, DateOnly? start, DateOnly? end, NotificationReader reader, CancellationToken token) =>

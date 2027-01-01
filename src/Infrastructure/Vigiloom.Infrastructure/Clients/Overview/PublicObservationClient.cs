@@ -3,11 +3,19 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Contracts.Workspace;
 
 namespace Vigiloom.Infrastructure.Clients.Overview;
 
 public sealed class PublicObservationClient(HttpClient client)
 {
+    public async Task<MonitoringChange[]> HealthChangesAsync(MonitoringChangeQuery query, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/health/changes", query, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<MonitoringChange[]>(token) ?? throw new InvalidOperationException("Missing service changes.");
+    }
+
     public async Task<Dictionary<Guid, PublicObservationVersions>> VersionsAsync(Guid[] ids, CancellationToken token)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/public-observation/versions", ids, token);

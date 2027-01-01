@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Devices;
 
 namespace Vigiloom.HostMonitoring.Domain;
 
@@ -7,6 +8,11 @@ namespace Vigiloom.HostMonitoring.Domain;
 public abstract class AgentStatus
 {
     public DateTimeOffset? LastHeartbeatAt { get; private set; }
+    // One outage and its adjacent online transitions suffice for the three latest changes.
+    public DateTimeOffset? FirstHeartbeatAt { get; private set; }
+    public DateTimeOffset? LastInterruptedAt { get; private set; }
+    public DateTimeOffset? LastRecoveredAt { get; private set; }
+    public DateTimeOffset? PreviousRecoveredAt { get; private set; }
     public int HeartbeatSafetyIntervalSeconds { get; private set; } = 30;
     public DateTimeOffset? QueueReportedAt { get; private set; }
     public Guid? QueueReportEpoch { get; private set; }
@@ -74,7 +80,20 @@ public abstract class AgentStatus
     public void RecordHeartbeat(DateTimeOffset now)
     {
         DateTimeOffset utc = now.ToUniversalTime();
-        if (LastHeartbeatAt is null || utc > LastHeartbeatAt) LastHeartbeatAt = utc;
+        if (LastHeartbeatAt is not DateTimeOffset last)
+            FirstHeartbeatAt = utc;
+        else
+        {
+            if (utc <= last) return;
+            int timeout = AgentConnectionStatus.TimeoutSeconds(HeartbeatSafetyIntervalSeconds);
+            if (utc - last >= TimeSpan.FromSeconds(timeout))
+            {
+                LastInterruptedAt = last.AddSeconds(timeout);
+                PreviousRecoveredAt = LastRecoveredAt;
+                LastRecoveredAt = utc;
+            }
+        }
+        LastHeartbeatAt = utc;
     }
     public void WidenHeartbeatSafety(int intervalSeconds)
     {

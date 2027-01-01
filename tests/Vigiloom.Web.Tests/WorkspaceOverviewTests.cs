@@ -3,6 +3,7 @@ extern alias NetworkHost;
 extern alias HostMonitoring;
 extern alias ObservabilityHost;
 using Vigiloom.Infrastructure.Clients.Overview;
+using Vigiloom.Infrastructure.Clients.Platform;
 using Vigiloom.Infrastructure.Clients.HostMonitoring;
 
 using System.Net;
@@ -52,6 +53,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     {
         using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         OnlineAgentStatus? reader = new();
+        OverviewHistory events = new();
         OverviewGroups groups = new();
         Guid hostId = Guid.CreateVersion7();
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -59,6 +61,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://resources");
             builder.UseSetting("Services:Network:Url", "http://network");
+            builder.UseSetting("Services:Operations:Url", "http://operations");
             builder.UseSetting("Services:HostMonitoring:Url", "http://host-monitoring");
             builder.UseSetting("Services:Observability:Url", "http://observability");
             builder.UseSetting("Hangfire:Enabled", "false");
@@ -72,7 +75,9 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new RecentHosts(hostId));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => groups);
-                services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
+                services.AddHttpClient<RemoteNotificationReader>().ConfigurePrimaryHttpMessageHandler(() => events);
+                services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => events);
+                services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => events);
             });
         });
         using HttpClient client = PingTestSite.Client(factory);
@@ -95,8 +100,39 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             Assert.IsNotNull(summary);
             Assert.IsEmpty(summary.Groups);
             Assert.AreEqual(pages, groups.Pages);
-            Assert.Contains("Agent · 連線中", dashboard);
-            Assert.Contains("Ping · 可達", dashboard);
+            Assert.DoesNotContain("Agent · 連線中", dashboard);
+            Assert.DoesNotContain("Ping · 可達", dashboard);
+            Assert.Contains("尚無事件", dashboard);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            reader.History = new(now.AddHours(-3), now.AddMinutes(-5), now.AddMinutes(-1), null);
+            events.Rows = [new(hostId, now.AddMinutes(-2), MonitoringChangeKind.PingRecovered, "router.example"),
+                new(events.Service, now.AddMinutes(-8), MonitoringChangeKind.ServiceUnhealthy),
+                new(Guid.CreateVersion7(), now.AddSeconds(-1), MonitoringChangeKind.PingOffline, "outside.scope")];
+            string changed = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
+            Assert.Contains("Agent · 已恢復", changed);
+            Assert.Contains("Ping · 已恢復", changed);
+            Assert.Contains("Agent · 心跳中斷", changed);
+            Assert.IsLessThan(changed.IndexOf("Ping · 已恢復", StringComparison.Ordinal), changed.IndexOf("Agent · 已恢復", StringComparison.Ordinal));
+            Assert.IsLessThan(changed.IndexOf("Agent · 心跳中斷", StringComparison.Ordinal), changed.IndexOf("Ping · 已恢復", StringComparison.Ordinal));
+            Assert.DoesNotContain("服務 · 異常", changed);
+            Assert.DoesNotContain("outside.scope", changed);
+            Assert.DoesNotContain("Agent · 首次上線", changed);
+            Assert.DoesNotContain("card alert heading", changed);
+            reader.History = new(now.AddHours(-3), null, null, null);
+            string hour = WebUtility.HtmlDecode(await client.GetStringAsync("/?hours=1", token));
+            Assert.DoesNotContain("Agent · 首次上線", hour);
+            Assert.Contains("服務 · 異常", hour);
+            Assert.Contains("Agent · 首次上線", WebUtility.HtmlDecode(await client.GetStringAsync("/", token)));
+            reader.LastBeforeOutage = now.AddMinutes(-6);
+            WorkspaceOverview? interrupted = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
+            Assert.IsNotNull(interrupted);
+            Assert.AreEqual(now.AddMinutes(-6).AddSeconds(90), interrupted.Agents.RecentChanges.First().At);
+            Assert.AreEqual(MonitoringChangeKind.AgentInterrupted, interrupted.Agents.RecentChanges.First().Kind);
+            events.Fail = true;
+            string partial = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
+            Assert.Contains("部分變化紀錄暫時無法取得", partial);
+            Assert.Contains("card alert heading", partial);
+            Assert.Contains("Agent · 心跳中斷", partial);
             using HttpClient admin = PingTestSite.Client(factory);
             await PingTestSite.LoginAsync(admin, "admin", token);
             string recent = WebUtility.HtmlDecode(await admin.GetStringAsync("/devices/agent-install?view=status", token));
@@ -112,6 +148,28 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.IsNull(unavailable.Agents.Healthy);
         Assert.IsFalse(unavailable.Ping.Unavailable);
     }, context.CancellationToken);
+
+    private sealed class OverviewHistory : HttpMessageHandler
+    {
+        public Guid Service { get; } = Guid.CreateVersion7();
+        public MonitoringChange[] Rows { get; set; } = [];
+        public bool Fail { get; set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            JsonContent? content = request.RequestUri!.AbsolutePath switch
+            {
+                string path when path.EndsWith("/services", StringComparison.Ordinal) =>
+                    JsonContent.Create(new GroupServiceOverviewPage([new(Service, "API", "prod", true)], 1, 50, false)),
+                "/internal/v1/public-observation/statuses" => JsonContent.Create(new Dictionary<Guid, PublicHealthOverview>
+                    { [Service] = new(new(ServiceHealthState.Healthy, 1, 0, ServiceHealthUnknownReason.None), DateTimeOffset.UtcNow, false) }),
+                "/internal/v1/history/ping-changes" when !Fail => JsonContent.Create(Rows.Where(x => x.Id != Service).ToArray()),
+                "/internal/v1/health/changes" => JsonContent.Create(Rows.Where(x => x.Id == Service).ToArray()),
+                _ => null
+            };
+            return Task.FromResult(content is null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
 
     private sealed class OverviewGroups : HttpMessageHandler
     {
@@ -176,10 +234,6 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 [new(id, "Remote monitored host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))], 1, 50, 1)) });
         }
     }
-    private sealed class OverviewUnavailable : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-    }
     private sealed class OverviewPing : IPingStatusReader
     {
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) =>
@@ -191,6 +245,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
 
     private sealed class OnlineAgentStatus : IAgentOverviewReader
     {
+        public HeartbeatChanges? History { get; set; }
+        public DateTimeOffset? LastBeforeOutage { get; set; }
         public bool Fail { get; set; }
         internal bool ReceivedBinding { get; private set; }
 
@@ -204,8 +260,9 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token) =>
             Fail ? throw new HttpRequestException("Host service unavailable") :
                 Task.FromResult<IReadOnlyDictionary<Guid, AgentConnectionStatus>>(deviceIds.ToDictionary(id => id,
-                    id => new AgentConnectionStatus(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)
-                        { RuntimeVersion = "0.1.0-preview.10", FailedModuleCount = 1 }));
+                    id => new AgentConnectionStatus(id, LastBeforeOutage.HasValue ? AgentConnectionState.Offline : AgentConnectionState.Online,
+                        LastBeforeOutage ?? DateTimeOffset.UtcNow, 90)
+                        { RuntimeVersion = "0.1.0-preview.10", FailedModuleCount = 1, Changes = History }));
     }
     [TestMethod]
     [TestCategory("Browser")]
@@ -216,7 +273,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Guid deviceId = Guid.CreateVersion7(); Guid hostId = Guid.CreateVersion7(); Guid serviceId = Guid.CreateVersion7();
         DateTimeOffset now = DateTimeOffset.UtcNow;
         WorkspaceOverview overview = new(
-            new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)]) { Healthy = 1, Affected = 1 },
+            new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)])
+                { Healthy = 1, Affected = 1, RecentChanges = [new(deviceId, now.AddMinutes(-1), MonitoringChangeKind.PingOffline, "127.0.0.1", "Loopback router")] },
             new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]) { Healthy = 0, Affected = 1 },
             new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]) { Healthy = 0, Affected = 0 },
             [new(Guid.CreateVersion7(), "Taipei")], false, now);
@@ -261,6 +319,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             await Assertions.Expect(page.Locator(".overview-cards .stat")).ToHaveCountAsync(4);
         }
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
+        await Assertions.Expect(page.Locator(".monitoring-overview .list")).ToContainTextAsync("Ping · 離線");
+        await Assertions.Expect(page.Locator(".monitoring-overview .list")).Not.ToContainTextAsync("Taipei database");
         Assert.AreEqual(0, await page.Locator(".rail a[href='/settings']").CountAsync());
         Assert.IsGreaterThan(0, await page.Locator(".rail a[href='/services']").CountAsync());
         await page.Locator(".group-filter summary").WaitForAsync();

@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20270101163806_EsxiRuntime";
+        public override string LastMigrationId => "20270101172538_HeartbeatChanges";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -733,6 +733,18 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     b.Property<long?>("InventoryConfigurationSequence")
                         .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("FirstHeartbeatAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("LastInterruptedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("LastRecoveredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("PreviousRecoveredAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("LastHeartbeatAt")
                         .HasColumnType("datetimeoffset");

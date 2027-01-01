@@ -495,6 +495,10 @@ public sealed class HealthRunnerTests(TestContext context)
                 DateTimeOffset start = await verify.HealthStateIntervals.MinAsync(x => x.StartedAt, token);
                 DateTimeOffset end = await new HealthStore(factory).NowAsync(token);
                 ServiceHealthHistory? history = await new HealthHistoryReader(factory).ReadAsync(serviceId, start, end, token);
+                Vigiloom.Contracts.Workspace.MonitoringChange[] changes = await new HealthHistoryReader(factory)
+                    .ReadChangesAsync(new([serviceId], start, end), token);
+                Assert.AreEqual(Vigiloom.Contracts.Workspace.MonitoringChangeKind.ServiceDegraded, changes.First().Kind);
+                Assert.IsEmpty(await new HealthHistoryReader(factory).ReadChangesAsync(new([Guid.CreateVersion7()], start, end), token));
                 Assert.IsNotNull(history);
                 Assert.AreEqual(Vigiloom.Contracts.Services.ServiceHealthState.Degraded, history.Intervals[^1].State);
                 ServiceHealthInterval last = history.Intervals[^1];
@@ -507,6 +511,24 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(clippedStart, interval.Start);
                 Assert.AreEqual(clippedEnd, interval.End);
                 Assert.AreEqual(Vigiloom.Contracts.Services.ServiceHealthState.Degraded, interval.State);
+
+                // A second target recovers while the first one's open Healthy interval has stale evidence.
+                HealthStateInterval degraded = await verify.HealthStateIntervals.SingleAsync(x =>
+                    x.TargetId == degradedTarget && x.EndedAt == null, token);
+                degraded.Close(end);
+                verify.HealthStateIntervals.Add(new HealthStateInterval(degradedTarget, (byte)EvaluatedHealth.Healthy, 0, end));
+                await verify.SaveChangesAsync(token);
+                DateTimeOffset until = await new HealthStore(factory).NowAsync(token);
+                HealthHistoryReader reader = new(factory);
+                Assert.AreEqual(Vigiloom.Contracts.Workspace.MonitoringChangeKind.ServiceRecovered,
+                    (await reader.ReadChangesAsync(new([serviceId], start, until), token)).First().Kind);
+                await verify.HealthSchedules.Where(x => x.TargetId == healthyTarget)
+                    .ExecuteUpdateAsync(update => update.SetProperty(x => x.EvidenceAt, start.AddHours(-1)), token);
+                ServiceHealthHistory? stale = await reader.ReadAsync(serviceId, start, until, token);
+                Assert.IsNotNull(stale);
+                Assert.AreEqual(ServiceHealthState.Unknown, stale.Intervals[^1].State);
+                Assert.DoesNotContain(x => x.Kind == Vigiloom.Contracts.Workspace.MonitoringChangeKind.ServiceRecovered,
+                    await reader.ReadChangesAsync(new([serviceId], start, until), token));
             }
             finally
             {

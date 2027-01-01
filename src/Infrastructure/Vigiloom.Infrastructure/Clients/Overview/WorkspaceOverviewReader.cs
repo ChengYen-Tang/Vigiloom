@@ -8,23 +8,37 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Infrastructure.Clients.Resources;
+using Vigiloom.Infrastructure.Clients.Platform;
 
 namespace Vigiloom.Infrastructure.Clients.Overview;
 
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
-    PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
+    PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger, RemoteNotificationReader notifications)
 {
     private const int DisplayLimit = 10;
 
-    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null, bool includeGroups = true)
+    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null, bool includeGroups = true, bool includeChanges = false)
     {
-        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> deviceSections = ReadDeviceSectionsAsync(token, groupId, includeHighlights: true);
-        Task<WorkspaceSection> applicationSection = ReadApplicationSectionAsync(token, groupId, includeHighlights: true);
+        DateTimeOffset until = clock.GetUtcNow();
+        Dictionary<Guid, string>? deviceNames = includeChanges ? [] : null;
+        Dictionary<Guid, string>? serviceNames = includeChanges ? [] : null;
+        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> deviceSections = ReadDeviceSectionsAsync(token, groupId, includeHighlights: true,
+            collect: deviceNames is null ? null : (device, _) => deviceNames[device.Id] = device.Name);
+        Task<WorkspaceSection> applicationSection = ReadApplicationSectionAsync(token, groupId, includeHighlights: true,
+            collect: serviceNames is null ? null : (service, _) => serviceNames[service.Id] = service.Name);
         await Task.WhenAll(deviceSections, applicationSection);
         (WorkspaceSection pingSection, WorkspaceSection agentSection) = await deviceSections;
         WorkspaceSection serviceSection = await applicationSection;
+        if (deviceNames is not null && serviceNames is not null)
+        {
+            Task<WorkspaceSection> pingHistory = WithChangesAsync(pingSection, deviceNames, notifications.PingChangesAsync, until, token);
+            Task<WorkspaceSection> serviceHistory = WithChangesAsync(serviceSection, serviceNames, observation.HealthChangesAsync, until, token);
+            await Task.WhenAll(pingHistory, serviceHistory);
+            pingSection = await pingHistory;
+            serviceSection = await serviceHistory;
+        }
         IReadOnlyList<WorkspaceGroup> groupItems = [];
         bool groupError = false;
         if (groupId.HasValue || !includeGroups) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
@@ -36,6 +50,29 @@ public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStat
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load workspace groups"); groupError = true; }
         return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow());
+    }
+
+    private async Task<WorkspaceSection> WithChangesAsync(WorkspaceSection section, Dictionary<Guid, string> names,
+        Func<MonitoringChangeQuery, CancellationToken, Task<MonitoringChange[]>> read, DateTimeOffset until, CancellationToken token)
+    {
+        if (section.Unavailable) return section with { ChangesUnavailable = true };
+        List<MonitoringChange> recent = new(3);
+        try
+        {
+            foreach (Guid[] batch in names.Keys.Chunk(MonitoringChangeQuery.BatchSize))
+            {
+                MonitoringChange[] changes = await read(new(batch, until.AddDays(-1), until), token);
+                foreach (MonitoringChange change in changes)
+                    if (names.TryGetValue(change.Id, out string? name) && change.At < until)
+                        KeepChange(recent, change with { Name = name });
+            }
+            return section with { RecentChanges = recent };
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Could not read monitoring changes.");
+            return section with { ChangesUnavailable = true };
+        }
     }
 
     public async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDeviceSectionsAsync(CancellationToken token, Guid? groupId = null, bool includeHighlights = false,
@@ -65,6 +102,8 @@ public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStat
     {
         List<WorkspaceItem> pingItems = new();
         List<WorkspaceItem> agentItems = new();
+        List<MonitoringChange> agentChanges = new(3);
+        DateTimeOffset now = clock.GetUtcNow();
         int pingCount = 0; int pingAttention = 0; int agentCount = 0; int agentAttention = 0;
         int pingAffected = 0, agentAffected = 0, pingHealthy = 0, agentHealthy = 0;
         bool agentUnavailable = false;
@@ -110,11 +149,42 @@ public sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStat
                 if (priority < 2) agentAttention++;
                 if (priority == 0) agentAffected++;
                 if (agent.State == AgentConnectionState.Online) agentHealthy++;
-                if (includeHighlights) Keep(agentItems, new(device.Id, device.Name, device.Address, AgentName(agent.State), agent.LastHeartbeatAt, priority));
+                if (!includeHighlights) continue;
+                Keep(agentItems, new(device.Id, device.Name, device.Address, AgentName(agent.State), agent.LastHeartbeatAt, priority));
+                KeepAgentChanges(agentChanges, device, agent, now);
             }
         }
         return (new(pingCount, pingAttention, pingItems) { Affected = pingAffected, Healthy = pingHealthy },
-            agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems) { Affected = agentAffected, Healthy = agentHealthy });
+            agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems)
+            { Affected = agentAffected, Healthy = agentHealthy, RecentChanges = agentChanges });
+    }
+
+    private static void KeepAgentChanges(List<MonitoringChange> recent, DeviceOverviewItem device, AgentConnectionStatus agent, DateTimeOffset now)
+    {
+        if (agent.State is not (AgentConnectionState.Online or AgentConnectionState.Offline)) return;
+        if (agent.State == AgentConnectionState.Offline && agent.LastHeartbeatAt is DateTimeOffset last)
+            Add(last.AddSeconds(agent.OfflineAfterSeconds), MonitoringChangeKind.AgentInterrupted);
+        if (agent.Changes is not { } history) return;
+        Add(history.Recovered, MonitoringChangeKind.AgentRecovered);
+        Add(history.Interrupted, MonitoringChangeKind.AgentInterrupted);
+        Add(history.PreviousRecovery, MonitoringChangeKind.AgentRecovered);
+        Add(history.First, MonitoringChangeKind.AgentFirstOnline);
+
+        void Add(DateTimeOffset? value, MonitoringChangeKind kind)
+        {
+            if (value is not DateTimeOffset at || at < now.AddDays(-1) || at > now) return;
+            KeepChange(recent, new(device.Id, at, kind, device.Address, device.Name));
+        }
+    }
+
+    private static void KeepChange(List<MonitoringChange> recent, MonitoringChange change)
+    {
+        int index = 0;
+        while (index < recent.Count && (recent[index].At > change.At ||
+            recent[index].At == change.At && recent[index].Id.CompareTo(change.Id) <= 0)) index++;
+        if (index >= 3 || recent.Contains(change)) return;
+        if (recent.Count == 3) recent.RemoveAt(2);
+        recent.Insert(index, change);
     }
 
     private async IAsyncEnumerable<DeviceOverviewPage> ReadDevicePagesAsync(Guid? groupId, bool excludeSelf,
