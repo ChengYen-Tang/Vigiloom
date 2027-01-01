@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
+using Vigiloom.Contracts.Workspace;
 
 namespace Vigiloom.HostMonitoring;
 
@@ -8,6 +10,8 @@ internal static class HostMetricEndpoints
 {
     public static void MapHostMetricEndpoints(this WebApplication app)
     {
+        app.MapPost("/internal/v1/host-metrics/overview", async (MonitoringChangeQuery query, HostLoadReader loads, CancellationToken token) =>
+            query.IsValid() ? Results.Ok(await loads.ReadAsync(query, token)) : Results.BadRequest());
         Map(app, "/api/v1/devices/{deviceId:guid}/host-metrics", true);
         Map(app, "/internal/v1/devices/{deviceId:guid}/host-metrics", false);
     }

@@ -63,6 +63,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        ILocator cpuMarker = host.GetByRole(AriaRole.Img, new() { Name = "CPU 使用率", Exact = true })
+            .Locator("svg > g path[fill]:not([fill='none'])");
+        await Assertions.Expect(cpuMarker).ToBeVisibleAsync();
         ILocator disks = host.GetByRole(AriaRole.Table, new() { Name = "磁碟空間" }).Locator("tbody tr");
         await Assertions.Expect(disks.Locator("th")).ToHaveTextAsync(new[] { "/", "/boot", "/data", "/mnt/long-volume-name-without-a-matching-sample" });
         await Assertions.Expect(disks.First.Locator("meter")).ToHaveAttributeAsync("value", "20");
@@ -110,6 +113,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(2);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
+        await Assertions.Expect(cpuMarker).ToBeVisibleAsync();
         await Assertions.Expect(traffic.Locator("summary")).ToHaveTextAsync("Wi-Fi");
         data.ReceiveUnavailable = true;
         await page.ReloadAsync();

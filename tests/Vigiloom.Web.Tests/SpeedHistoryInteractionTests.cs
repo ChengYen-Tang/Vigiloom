@@ -33,7 +33,19 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync(new() { TimezoneId = "Asia/Taipei" });
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
+        // A cold visit must not need a SignalR circuit or a cached WASM runtime to plot a month of samples.
+        await page.RouteAsync("**/_blazor/**", route => route.AbortAsync());
+        await using (AutoRenderGate gate = await AutoRenderGate.HoldAsync(page))
+        {
+            await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests?hours=720");
+            await AssertMonthAsync(page);
+            await page.GetByRole(AriaRole.Link, new() { Name = "過去 24 小時" }).ClickAsync();
+            await AssertSpeedChartAsync(page, canReadDetails: false);
+            await page.GetByRole(AriaRole.Link, new() { Name = "過去 30 天" }).ClickAsync();
+            await AssertMonthAsync(page);
+        }
+        await page.UnrouteAsync("**/_blazor/**");
+        await page.GetByRole(AriaRole.Link, new() { Name = "過去 24 小時" }).ClickAsync();
         await Assertions.Expect(page.Locator(".run-history tbody tr")).ToHaveCountAsync(2);
         await Assertions.Expect(page.Locator(".run-history tbody a")).ToHaveCountAsync(0);
         await AssertSpeedChartAsync(page, canReadDetails: false);
@@ -58,7 +70,22 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await Assertions.Expect(fallback.GetByRole(AriaRole.Status)).ToHaveTextAsync("圖表暫時無法顯示", new() { Timeout = 30000 });
         await fallback.Locator("summary").ClickAsync();
         await Assertions.Expect(fallback.Locator("tbody tr")).ToHaveCountAsync(4);
+        await Assertions.Expect(fallback.Locator("tbody tr").First).ToContainTextAsync("2027-01-01 02:09:57");
+        await Assertions.Expect(fallback.Locator("tbody tr").Nth(2).Locator("td").Last).ToHaveTextAsync("無資料");
     }, context.CancellationToken);
+
+    private static async Task AssertMonthAsync(IPage page)
+    {
+        await Assertions.Expect(page.Locator(".time-series-chart svg")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const plot = document.querySelector('vigiloom-chart > div');
+                const series = plot && window.echarts?.getInstanceByDom(plot)?.getOption().series;
+                return series?.length === 2 && series.every(line => line.data.length === 720)
+                    && series[0].data[719][1] === 719 && series[1].data[0][1] === 20;
+            }
+            """);
+    }
 
     private static async Task AssertSpeedChartAsync(IPage page, bool canReadDetails = true)
     {
@@ -70,13 +97,14 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
+        await Assertions.Expect(page.Locator(".time-series-chart svg")).ToBeVisibleAsync();
         await page.WaitForFunctionAsync("""
             () => {
                 const el = document.querySelector('.time-series-chart [role=img] > div');
                 const options = el && window.echarts?.getInstanceByDom(el)?.getOption();
                 if (!options || options.series.length !== 2) return false;
                 const [download, upload] = options.series;
-                return !options.useUTC && options.xAxis.length === 1 && options.yAxis.length === 1
+                return download.data.length === 4 && !options.useUTC && options.xAxis.length === 1 && options.yAxis.length === 1
                     && download.name === '下載' && upload.name === '上傳'
                     && download.data.every((point, i) => point[0] === upload.data[i][0])
                     && download.data[0][1] === 80 && upload.data[0][1] === 20
@@ -97,6 +125,11 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                 new(Guid.CreateVersion7(), now.AddMinutes(1), now, now, true, SpeedTestState.NoServer, "central", "speedtest.example", null, null, null, null, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 50, null, 4, 1024, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Partial, "central", "speedtest.example", 70, 30, 4, 1024, false)];
+            if (query.To - query.From == TimeSpan.FromDays(30))
+                items = Enumerable.Range(0, 720).Select(hour => items[0] with
+                {
+                    Id = Guid.CreateVersion7(), CompletedAt = query.From.AddHours(hour), DownloadMbps = hour
+                }).ToArray();
             SpeedRunSummary[] selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
             return Task.FromResult(new SpeedHistoryPage(selected.Skip((query.Page - 1) * 2).Take(2).ToArray(), selected.Length, query.Page, 2, selected, false, now));
         }

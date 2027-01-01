@@ -92,6 +92,8 @@ public sealed class HostObservationMigrationTests(TestContext context)
             await Assert.ThrowsAsync<InvalidOperationException>(() => monitor.GetQueueCapacityStatusAsync(other, registration, token));
             AgentConnectionStatus status = await monitor.GetAsync(device, registration, token);
             AgentConnectionStatus summary = (await monitor.GetConnectionsAsync([new(device, registration)], token))[identity.DeviceId];
+            Assert.IsNotNull(saved.FirstHeartbeatAt);
+            Assert.AreEqual(new HeartbeatChanges(saved.FirstHeartbeatAt, null, null, null), summary.Changes);
             Assert.AreEqual(runtime.Version, summary.RuntimeVersion);
             AgentVersionObservation? observation = await new HostUpdateResults(factory, new TargetReader(
                 new(Guid.CreateVersion7(), identity.AgentId, Guid.CreateVersion7(), "0.1.0", runtime.RuntimeIdentifier, new string('a', 64), DateTimeOffset.UtcNow)),
@@ -105,6 +107,12 @@ public sealed class HostObservationMigrationTests(TestContext context)
                 return Task.FromResult<DeviceAgentOverview[]>([new(device, registration)]);
             }, token));
             Assert.AreEqual(summary, recent);
+            // Existing registrations have a last heartbeat but no transition history after migration.
+            await db.AgentStatuses.Where(x => x.Id == identity.AgentId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.FirstHeartbeatAt, (DateTimeOffset?)null), token);
+            Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, null, token));
+            AgentConnectionStatus upgraded = (await monitor.GetConnectionsAsync([new(device, registration)], token))[identity.DeviceId];
+            Assert.IsNull(upgraded.Changes);
             Assert.IsEmpty(await monitor.GetRecentAsync(_ => Task.FromResult<DeviceAgentOverview[]>(
                 [new(device, registration with { Id = Guid.CreateVersion7() })]), token));
             Assert.AreEqual(AgentConnectionState.Online, status.State);

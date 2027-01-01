@@ -8,6 +8,7 @@
 @using Vigiloom.Contracts.Publishing
 @using Vigiloom.Web.Events
 @using Vigiloom.Web.Components.Events
+@using Vigiloom.Web.Components.OverviewPanels
 @using Vigiloom.Web.Publishing
 @using Vigiloom.Web.Client.Components.PublicStatus
 @inject IServiceProvider Services
@@ -26,7 +27,7 @@
     </div>
     @if (overview is { } state)
     {
-        @if (changes.FirstOrDefault(entry => entry.Item.Priority == 0) is { Item: { } incident } highlighted)
+        @if (currentIncident is { Item: { } incident } highlighted)
         {
             <section class="card alert heading">
                 <div>
@@ -59,7 +60,8 @@
                     <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
                     @if (canRead) { <a class="button overview-all-events" href="@Panel("events")">@T("全部事件", "全部事件", "All events")</a> }
                 </div>
-                @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
+                @if (partialHistory) { <p class="muted">@T("部分變化紀錄暫時無法取得", "部分变化记录暂时无法获取", "Some changes are temporarily unavailable")</p> }
+                else if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
                 <ul class="list">
                     @foreach (Change change in changes)
                     {
@@ -69,12 +71,23 @@
                                 else { <strong>@change.Item.Name</strong> }
                                 <br /><small>@ChangeDetail(change.Item)</small>
                             </div>
-                            <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">@change.Source · @Labels[change.Item.State]</span>
+                            <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">@change.Source · @(canRead ? change.Item.State : Labels[change.Item.State].Value)</span>
                         </li>
                     }
                 </ul>
             </section>
         </div>
+        @if (canRead && state.Insights is { } insights)
+        {
+            @if (insights.RegisteredHosts > 0 || insights.Hosts is null && !state.Ping.Unavailable)
+            {
+                <HostPressure Data="insights" Group="Group" />
+            }
+            @if (state.Services.Total > 0)
+            {
+                <StabilityGrid Data="insights" Group="Group" Total="state.Services.Total" />
+            }
+        }
         @if (!IsDialogBackground && !showHistory)
         {
             @if (canRead && Detail is "events" or "security")
@@ -117,6 +130,8 @@
     private PublicService[] publishedServices = [];
     private PublicDevice[] publishedDevices = [];
     private IReadOnlyList<Change> changes = [];
+    private Change? currentIncident;
+    private bool partialHistory;
     private string securityCount = "—";
     private int Duration => Hours == 1 ? 1 : 24;
     private string RangeLabel => Duration == 1 ? T("過去 1 小時", "过去 1 小时", "Last hour") : T("過去 24 小時", "过去 24 小时", "Last 24 hours");
@@ -138,6 +153,8 @@
         overview = null;
         showHistory = false;
         changes = [];
+        currentIncident = null;
+        partialHistory = false;
         publishedDevices = [];
         publishedServices = [];
         failed = false;
@@ -150,7 +167,7 @@
                     IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
                     showHistory = (await published.ServiceAsync(requested, token))?.HasPublicHistory == true;
                 }
-                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
+                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetDashboardAsync(Group, Duration, token);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
                 Task<Vigiloom.Contracts.Groups.GroupDetails?> selected = Detail is not null && Group is Guid group
                     ? Services.GetRequiredService<IGroupManagement>().GetAsync(group, token)
@@ -162,11 +179,15 @@
                 groupName = (await selected)?.Name;
                 if (overview is { } data)
                 {
-                    changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping"))
+                    currentIncident = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping"))
                         .Concat(data.Agents.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}?tab=agent"), AgentLabel, "Agent")))
                         .Concat(data.Services.Items.Select(item => new Change(item, QueryHelpers.AddQueryString(Panel("services")!, "service", item.Id.ToString("D")), ServiceLabel, T("服務", "服务", "Service"))))
-                        .Where(change => change.Item.ObservedAt >= from)
-                        .OrderBy(change => change.Item.Priority).ThenByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
+                        .Where(change => change.Item.Priority == 0)
+                        .MaxBy(change => change.Item.ObservedAt);
+                    partialHistory = data.Ping.ChangesUnavailable || data.Services.ChangesUnavailable || data.Agents.Unavailable;
+                    changes = data.Agents.RecentChanges.Concat(data.Ping.RecentChanges).Concat(data.Services.RecentChanges)
+                        .Where(change => change.At >= from && change.At <= data.GeneratedAt && Enum.IsDefined(change.Kind))
+                        .OrderByDescending(change => change.At).Take(3).Select(ToChange).ToArray();
                 }
             }
             else
@@ -199,6 +220,7 @@
                         new(item.Id, item.Name, T("Ping 無回應", "Ping 无响应", "No Ping response"), "離線", item.ObservedAt, 0),
                         Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping")))
                     .OrderByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
+                currentIncident = changes.FirstOrDefault();
             }
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
@@ -206,6 +228,29 @@
             Logger.LogWarning(exception, "Could not read the monitoring overview.");
             failed = true;
         }
+    }
+
+    private Change ToChange(MonitoringChange entry)
+    {
+        (string badge, int priority) = entry.Kind switch
+        {
+            MonitoringChangeKind.AgentFirstOnline => (T("首次上線", "首次上线", "First online"), 2),
+            MonitoringChangeKind.AgentInterrupted => (T("心跳中斷", "心跳中断", "Heartbeat lost"), 0),
+            MonitoringChangeKind.PingOffline => (T("離線", "离线", "Offline"), 0),
+            MonitoringChangeKind.ServiceDegraded => (T("降級", "降级", "Degraded"), 1),
+            MonitoringChangeKind.ServiceUnhealthy => (T("異常", "异常", "Unhealthy"), 0),
+            _ => (T("已恢復", "已恢复", "Recovered"), 2)
+        };
+        WorkspaceItem item = new(entry.Id, entry.Name, entry.Detail, badge, entry.At, priority);
+        return entry.Kind switch
+        {
+            MonitoringChangeKind.AgentFirstOnline or MonitoringChangeKind.AgentInterrupted or MonitoringChangeKind.AgentRecovered =>
+                new(item, Link($"/devices/{entry.Id:D}?tab=agent"), AgentLabel, "Agent"),
+            MonitoringChangeKind.PingOffline or MonitoringChangeKind.PingRecovered =>
+                new(item, Link($"/devices/{entry.Id:D}"), DeviceLabel, "Ping"),
+            _ => new(item, QueryHelpers.AddQueryString(Panel("services")!, "service", entry.Id.ToString("D")),
+                ServiceLabel, T("服務", "服务", "Service"))
+        };
     }
 
     private async Task<string> ReadSecurityCountAsync(DateTimeOffset from, DateTimeOffset until, CancellationToken token)
@@ -229,7 +274,8 @@
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });
-    private string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{LocalTime.Format(item.ObservedAt, "MM/dd HH:mm")} {LocalTime.Label} · {item.Detail}";
+    private string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail :
+        $"{LocalTime.Format(item.ObservedAt, "MM/dd HH:mm")} {LocalTime.Label}" + (item.Detail.Length == 0 ? "" : $" · {item.Detail}");
     private static string Ratio(WorkspaceSection section) => section.Unavailable ? "—" : ConsoleText.HealthRatio(section.Healthy, section.Total);
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";

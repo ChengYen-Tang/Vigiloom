@@ -663,6 +663,8 @@ h1[tabindex="-1"]:focus { outline: none; }
 .comparison-panel .comparison { margin-top: 14px; }
 .comparison-panel > small.warn, .compare-row > div > small.warn, .directory-page .heading small.warn { display: block; margin-top: 4px; }
 .time-series-chart { min-width: 0; margin: 0; }
+vigiloom-chart { display: block; }
+vigiloom-chart:has(+ [data-chart-fallback]:not(:empty)) { display: none; }
 .trend-rank { margin: .75rem 0; }
 .trend-rank meter { width: 100%; accent-color: var(--bad); }
 .trend-rank meter::-webkit-meter-bar { background: var(--border); border: 0; }

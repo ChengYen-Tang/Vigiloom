@@ -131,7 +131,7 @@
                         }
                         @if (workspace.Metrics?.Buckets.Any(bucket => bucket.P95Milliseconds.HasValue) == true)
                         {
-                            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                            <TimeSeriesChart Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                         }
                     </section>
                 }
@@ -167,7 +167,7 @@
             {
                 <section class="card">
                     <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · @LocalTime.Label</small></div>
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                    <TimeSeriesChart Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                 </section>
             }
             <section class="card health-history" id="checks">

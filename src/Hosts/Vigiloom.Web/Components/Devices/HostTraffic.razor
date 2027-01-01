@@ -71,7 +71,7 @@
                 @if (incomplete) { <small role="status" class="warn">@Unavailable</small> }
                 @if (points.Length > 0)
                 {
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Unit="@unit" Points="points"
+                    <TimeSeriesChart Title="@Title" Unit="@unit" Points="points"
                                      ValueLabel="@Receive" ComparisonLabel="@Send" ValueColor="#78f5e0" ComparisonColor="#ffb570"
                                      ShowSymbols="@(rx.Values.Count is > 0 and <= 60 || tx.Values.Count is > 0 and <= 60)" Height="208px" ShowDataTable="false" />
                 }
