@@ -11,8 +11,8 @@ Group=vigiloom-agent
 EnvironmentFile=/etc/vigiloom/agent.env
 WorkingDirectory=/opt/vigiloom/agent/current
 ExecStart=/opt/vigiloom/agent/current/Vigiloom.Agent
-Restart=on-failure
-RestartSec=5
+# The Updater owns bounded recovery. Do not run a second restart loop.
+Restart=no
 TimeoutStopSec=40
 
 [Install]

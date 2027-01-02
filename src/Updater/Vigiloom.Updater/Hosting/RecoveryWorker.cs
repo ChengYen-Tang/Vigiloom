@@ -7,6 +7,8 @@ using Vigiloom.UpdateSecurity;
 using Vigiloom.Updater.Core.Packages;
 using Vigiloom.Updater.Core.Transport;
 using Vigiloom.Updater.Core.Updates;
+using Vigiloom.Updater.Core.Watchdog;
+using Vigiloom.Contracts.Agent.Diagnostics;
 using NuGet.Versioning;
 
 namespace Vigiloom.Updater.Hosting;
@@ -35,7 +37,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
             lifetime.StopApplication();
             return;
         }
-        IAgentUpdateRuntime runtime;
+        IAgentServiceProbe runtime;
         if (OperatingSystem.IsWindows()) runtime = new WindowsAgentRuntime(root!);
         else if (OperatingSystem.IsLinux()) runtime = new SystemdAgentRuntime(root!);
         else { logger.LogError("Updater is not supported on this operating system."); lifetime.StopApplication(); return; }
@@ -134,6 +136,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 using CancellationTokenSource pollStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 Task polling = PollAsync(credentialStore, central, options.Server, options.DeviceId, HandleAsync, logger, pollStop.Token);
                 Task inventory = ServeWindowsInventoryAsync(options, pollStop.Token);
+                Task watchdog = MonitorAsync(new(stateDirectory!, runtime, journal, serial, clock), pollStop.Token);
                 try
                 {
                     await RunListenerAsync(listener, HandleAsync, (_, _) => Task.FromResult(true), logger, stoppingToken);
@@ -141,7 +144,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 finally
                 {
                     await pollStop.CancelAsync();
-                    await Task.WhenAll(polling, inventory);
+                    await Task.WhenAll(polling, inventory, watchdog);
                 }
                 if (!stoppingToken.IsCancellationRequested) lifetime.StopApplication();
             }
@@ -152,6 +155,38 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 lifetime.StopApplication();
             }
         }
+    }
+
+    private async Task MonitorAsync(AgentWatchdog watchdog, CancellationToken token)
+    {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(10));
+        (AgentCondition Condition, bool Paused)? previous = null;
+        bool unavailable = false;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                try
+                {
+                    Observation observation = await watchdog.CheckAsync(token);
+                    if (observation.RestartRequested)
+                        logger.LogWarning("Agent recovery attempted: {Condition}, attempt {Attempt}.", observation.Condition, observation.Attempts);
+                    if (observation.Paused && previous?.Paused != true)
+                        logger.LogError("Automatic Agent recovery paused after repeated failures.");
+                    if (previous?.Condition != observation.Condition && observation.Condition != AgentCondition.Maintenance)
+                        logger.LogInformation("Agent service observation: {Condition}.", observation.Condition);
+                    previous = (observation.Condition, observation.Paused);
+                    unavailable = false;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception error)
+                {
+                    if (!unavailable) logger.LogWarning("Agent watchdog unavailable: {Type}.", error.GetType().Name);
+                    unavailable = true;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async Task ServeWindowsInventoryAsync(Settings settings, CancellationToken token)

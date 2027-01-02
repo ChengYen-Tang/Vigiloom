@@ -11,7 +11,7 @@ namespace Vigiloom.Updater.Core.Updates;
 /// <remarks>The installer must protect the installation root and service configuration.
 /// The caller must verify the selected package and current assignment before switching.</remarks>
 [SupportedOSPlatform("windows")]
-public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgentUpdateRuntime
+public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgentServiceProbe
 {
     private const string ServiceName = "Vigiloom Agent";
     private const uint NoChange = 0xffffffff;
@@ -19,6 +19,57 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
     private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan StableDuration = TimeSpan.FromSeconds(10);
     private readonly string root = Path.GetFullPath(installationRoot);
+
+    public Task<ServiceObservation> ObserveAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using ServiceController service = new(ServiceName);
+        using SafeHandle handle = service.ServiceHandle;
+        if (QueryServiceStatusEx(handle, 0, out ServiceStatusProcess status, (uint)Marshal.SizeOf<ServiceStatusProcess>(), out _) == 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not query the Agent service.");
+        // 1077 means that the service has not been started since boot.
+        ServiceObservation observation = (ServiceControllerStatus)status.CurrentState switch
+        {
+            ServiceControllerStatus.Running when status.ProcessId > 0 => new(ServiceState.Running, (int)status.ProcessId),
+            ServiceControllerStatus.Stopped when status.Win32ExitCode is 0 or 1077 => new(ServiceState.Stopped),
+            ServiceControllerStatus.Stopped => new(ServiceState.Failed, ExitCode: unchecked((int)(
+                status.Win32ExitCode == 1066 ? status.ServiceSpecificExitCode : status.Win32ExitCode)),
+                OperatingSystemRecovers: HasFailureActions(handle)),
+            _ => new(ServiceState.Transitioning)
+        };
+        return Task.FromResult(observation);
+    }
+
+    private static unsafe bool HasFailureActions(SafeHandle service)
+    {
+        // SERVICE_CONFIG_FAILURE_ACTIONS. If the policy cannot be read, defer to SCM.
+        const uint level = 2;
+        if (QueryServiceConfig2(service, level, 0, 0, out uint size) != 0 ||
+            Marshal.GetLastPInvokeError() != 122 || size < Marshal.SizeOf<FailureActions>()) return true;
+        nint buffer = Marshal.AllocHGlobal(checked((int)size));
+        try
+        {
+            if (QueryServiceConfig2(service, level, buffer, size, out _) == 0) return true;
+            FailureActions policy = Marshal.PtrToStructure<FailureActions>(buffer);
+            if (policy.Count == 0) return false;
+            long offset = policy.Actions - buffer;
+            if (offset < 0 || offset + policy.Count * 8L > size) return true;
+            return RecoveryActions.Configured(new ReadOnlySpan<uint>((void*)policy.Actions, checked((int)policy.Count * 2)));
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FailureActions
+    {
+        public uint ResetPeriod;
+        public nint RebootMessage, Command;
+        public uint Count;
+        public nint Actions;
+    }
+
+    [LibraryImport("advapi32.dll", EntryPoint = "QueryServiceConfig2W", SetLastError = true)]
+    private static partial int QueryServiceConfig2(SafeHandle service, uint level, nint buffer, uint size, out uint needed);
 
     public Task<string> GetSelectedDirectoryAsync(CancellationToken token)
     {
