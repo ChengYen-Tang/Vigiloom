@@ -26,11 +26,19 @@ Each row in the volume table represents a volume reported by the Agent. Compare 
 
 For the connection speed at the platform’s network exit, see [Network speed](speed.md). The adapter chart measures actual traffic on the monitored host.
 
-## Check processes and listening endpoints
+<a id="runtime"></a>
 
-Open **Processes & connections** and check the snapshot time. Search **Process snapshot** by name or PID. Look up that PID in **Listening endpoints** to check the address and protocol. Use **OS services** to filter system services by name and state.
+## Find busy processes and listening ports
 
-A **Partial snapshot** can still list processes with missing details such as start times. Compare timestamps across snapshots because a PID may be reused.
+Open **Processes & connections** and check the snapshot time. If the spike predates the snapshot, cross-check the [host logs](#logs) from that time.
+
+- **Start with high load.** In **Process snapshot**, select the **CPU** or **Memory** heading until the arrow points down. Expand the process name to inspect its executable path, parent process, listening endpoints and available disk read/write rates. Use **Copy path** to compare file locations.
+- **Start with a port.** In **Listening ports**, select TCP or UDP, enter the port number and search. Read the process name, PID and account on the same row. If the port expands, check the process start time and process snapshot time.
+- **Start with a service name.** In **OS services**, filter by name and state, then check the startup type.
+
+**Unconfirmed** means Vigiloom could not establish which process owns a port. PIDs can be reused, so a matching PID in another snapshot is insufficient. A **Partial snapshot** or a dash can indicate missing data. Neither establishes zero usage or the absence of listening endpoints.
+
+<a id="vms"></a>
 
 ## Check virtual machines on a host
 

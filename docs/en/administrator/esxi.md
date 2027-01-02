@@ -29,3 +29,18 @@ To enable verification, set `Vigiloom__Esxi__VerifyCertificate=true` on every Ho
 - **System services** and **Logs** depend on host support and permissions. ESXi requires [Global.Diagnostics](https://developer.broadcom.com/xapis/vsphere-web-services-api/latest/vim.DiagnosticManager.html) to read logs. Each supported diagnostic source shows up to 100 recent lines. Each snapshot replaces the previous one. The remaining data stays available if one source fails.
 
 Agent management, integrity checks and vulnerability assessments are disabled on ESXi. Publishing a device exposes only the usual public Ping information. Disabling or archiving stops collection. Permanent deletion removes the device's monitoring data and preserves the operation audit.
+
+<a id="mcp"></a>
+
+## Investigate ESXi load with MCP
+
+**System services** in the console lists service states. To inspect CPU usage and listening ports for ESXi execution units (worlds), [connect an MCP client](mcp.md) and find the ESXi host's device ID with `list_devices`. Call `query_virtualization` once per row, replacing IDs and timestamps.
+
+| Step | Arguments |
+| --- | --- |
+| 1. Check collection time and find the physical or VMkernel adapter ID | `{"get_esxi_host":{"deviceId":"<host-device-id>","page":1}}` |
+| 2. Check CPU, used memory and adapter rates for an interval in the last 24 hours | `{"list_esxi_performance":{"deviceId":"<host-device-id>","from":"<start-utc>","until":"<end-utc>","adapterId":"<adapter-id>","page":1}}` |
+| 3. Inspect the latest worlds ranked by CPU and the listening ports | `{"get_esxi_runtime":{"deviceId":"<host-device-id>","page":1}}` |
+| 4. Search the most recent diagnostic lines | `{"list_esxi_logs":{"deviceId":"<host-device-id>","search":"timeout","page":1}}` |
+
+In step 3, check `processStatus`, `cpuStatus` and `listenerStatus` separately. World IDs apply only to that snapshot. Per-world memory usage is unavailable. If a spike predates the snapshot, current CPU rankings alone cannot establish its cause. Step 4 searches only the retained lines.

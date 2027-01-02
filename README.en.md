@@ -5,7 +5,7 @@
 [![CI](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Vigiloom is an open-source, self-hosted platform for **network monitoring, host performance, application health, and vulnerability tracking**. Group resources by site or system, spot issues in the overview, and inspect logs, software versions, and patch status on individual hosts.
+Vigiloom is an open-source, self-hosted platform for **network monitoring, host performance, application health, and vulnerability tracking**. Group resources by site or system, [compare host load and service stability](docs/en/administrator/overview.md#triage), and inspect logs, software versions, and patch status on individual hosts.
 
 **[Installation and deployment](docs/en/installation/README.md)** · **[Administrator guide](docs/en/administrator/README.md)** · [Download Server and Agent releases](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
@@ -17,7 +17,8 @@ Vigiloom is an open-source, self-hosted platform for **network monitoring, host 
 | --- | --- | --- |
 | Switches, routers, printers, and other network devices | [Add a Ping target](docs/en/administrator/ping.md). No Agent required. | Reachability, round-trip latency, and offline periods |
 | VMware ESXi hosts | [Connect directly to ESXi](docs/en/administrator/esxi.md) without an Agent | Host performance, adapters, datastores, diagnostic logs and the current VM list |
-| Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, [traffic by adapter](docs/en/administrator/hosts.md#traffic), processes, system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
+| Windows and Linux hosts | [Install an Agent](docs/en/administrator/agent.md) | CPU, memory, disks, [traffic by adapter](docs/en/administrator/hosts.md#traffic), [processes and listening ports](docs/en/administrator/hosts.md#runtime), system services, logs, software inventory, and [vulnerability assessments](docs/en/administrator/security.md) |
+| Hyper-V and KVM hosts | [Install an Agent on the virtualization host](docs/en/administrator/hosts.md#vms) | Latest guest list, power states and available resource readings |
 | Websites, APIs, and background services | [Configure health checks and OpenTelemetry](docs/en/administrator/application.md) | Availability, request volume, error rate, P95 latency, logs, and traces |
 
 Devices and applications can belong to multiple groups. Each application has its own identity and can span multiple hosts. Select the **Self** group to [check Vigiloom instances and their dependencies](docs/en/administrator/self.md).
@@ -48,7 +49,7 @@ You can also use the console for routine operations.
 - **File security.** Check file integrity or [scan selected files with YARA rules](docs/en/administrator/yara.md).
 - **Notifications.** [Set up LINE notifications](docs/en/administrator/notifications.md) to group incidents that occur close together into a single message.
 - **Access and sharing.** [Manage accounts and public visibility](docs/en/administrator/accounts.md). Visitors see only public resources and their statistics.
-- **AI and automation.** Use a [personal access token](docs/en/administrator/credentials.md) for the API or an [MCP client](docs/en/administrator/mcp.md) to check health, investigate logs or export reports.
+- **AI and automation.** Use a [personal access token](docs/en/administrator/credentials.md) for the API or an [MCP client](docs/en/administrator/mcp.md) to compare group rankings, inspect VMs, investigate logs or export reports.
 
 ## Quick start
 

@@ -5,7 +5,7 @@
 [![CI](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ChengYen-Tang/Vigiloom/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機效能、應用服務健康與漏洞盤點**。依據點或系統分組，從總覽找出異常，再深入主機查看日誌、軟體版本與修補狀態。
+Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機效能、應用服務健康與漏洞盤點**。依據點或系統分組，從[監控總覽比較主機負載與服務穩定性](docs/zh-tw/administrator/overview.md#triage)，再深入主機查看日誌、軟體版本與修補狀態。
 
 **[安裝與部署](docs/zh-tw/installation/README.md)** · **[管理員操作手冊](docs/zh-tw/administrator/README.md)** · [下載 Server 與 Agent](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
@@ -17,7 +17,8 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 | --- | --- | --- |
 | 交換器、路由器、印表機等網路設備 | [新增 Ping 目標](docs/zh-tw/administrator/ping.md)，免裝 Agent | 連線狀態、往返延遲、離線時段 |
 | VMware ESXi 主機 | [直連主機管理 API](docs/zh-tw/administrator/esxi.md)，免裝 Agent | 主機效能、網卡、Datastore、診斷日誌與目前的虛擬機器清單 |
-| Windows 或 Linux 主機 | [安裝 Agent](docs/zh-tw/administrator/agent.md) | CPU、記憶體、磁碟、[各網卡流量](docs/zh-tw/administrator/hosts.md#traffic)、程序、系統服務、日誌、軟體盤點與[漏洞評估](docs/zh-tw/administrator/security.md) |
+| Windows 或 Linux 主機 | [安裝 Agent](docs/zh-tw/administrator/agent.md) | CPU、記憶體、磁碟、[各網卡流量](docs/zh-tw/administrator/hosts.md#traffic)、[程序與監聽埠](docs/zh-tw/administrator/hosts.md#runtime)、系統服務、日誌、軟體盤點與[漏洞評估](docs/zh-tw/administrator/security.md) |
+| Hyper-V 或 KVM 主機 | [在虛擬化主機上安裝 Agent](docs/zh-tw/administrator/hosts.md#vms) | 最新的虛擬機器清單、電源狀態與可用的資源讀值 |
 | 網站、API 與背景服務 | [設定健康檢查與 OpenTelemetry](docs/zh-tw/administrator/application.md) | 服務可用性、請求量、錯誤率、P95 延遲、日誌與追蹤 |
 
 設備和應用服務都可以加入多個群組。應用服務有獨立身分，不必綁定某台主機。選擇 **Self** 群組，還能[檢查 Vigiloom 各服務實例與依賴項目](docs/zh-tw/administrator/self.md)。
@@ -48,7 +49,7 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 - **檔案安全**　檢查檔案完整性，或用 [YARA 規則掃描指定檔案](docs/zh-tw/administrator/yara.md)。
 - **告警通知**　[設定 LINE 通知](docs/zh-tw/administrator/notifications.md)，把短時間內接連發生的異常彙整成一則訊息。
 - **存取與分享**　[設定帳號與公開範圍](docs/zh-tw/administrator/accounts.md)。訪客只能看到公開項目和相應統計。
-- **AI 與自動化**　用[個人存取權杖](docs/zh-tw/administrator/credentials.md)授權 API 或 [MCP 用戶端](docs/zh-tw/administrator/mcp.md)，讓 AI 助理查詢監控狀態、分析日誌或匯出報表。
+- **AI 與自動化**　用[個人存取權杖](docs/zh-tw/administrator/credentials.md)授權 API 或 [MCP 用戶端](docs/zh-tw/administrator/mcp.md)，讓 AI 助理比對群組排名、查詢虛擬機器、分析日誌或匯出報表。
 
 ## 快速開始
 
