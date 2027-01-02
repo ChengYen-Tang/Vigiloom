@@ -16,6 +16,41 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
     private RecoveryPolicy? policy;
     private RecoveryBudget? saved;
 
+    // Persist an unsuccessful result before touching the service. An interrupted restart must not repeat on replay.
+    public async Task<CommandResult> RestartAsync(Guid id, CancellationToken token)
+    {
+        if (id.Version != 7) throw new ArgumentException("Invalid command.", nameof(id));
+        string path = Path.Combine(stateDirectory, "watchdog-command.json");
+        if (File.Exists(path) && JsonSerializer.Deserialize<CommandResult>(await File.ReadAllBytesAsync(path, token))
+            is { } prior && prior.Id == id) return prior;
+        CommandResult failed = new(id, false);
+        await SaveResultAsync(failed);
+        if (!await updateGate.WaitAsync(0, token)) return failed;
+        try
+        {
+            UpdateState? update = await journal.ReadAsync(token);
+            if (Busy(update)) return failed;
+            ServiceObservation current = await runtime.ObserveAsync(token);
+            if (current.State is ServiceState.Transitioning or ServiceState.Unknown) return failed;
+            if (current.State == ServiceState.Running) await runtime.StopAsync(token);
+            await runtime.StartAsync(token);
+            CommandResult success = new(id, true);
+            await SaveResultAsync(success);
+            return success;
+        }
+        finally { updateGate.Release(); }
+
+        async Task SaveResultAsync(CommandResult result)
+        {
+            await File.WriteAllBytesAsync(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(result), token);
+            File.Move(path + ".tmp", path, true);
+        }
+    }
+
+    private static bool Busy(UpdateState? update) =>
+        update is { Phase: not (UpdatePhase.Succeeded or UpdatePhase.RolledBack or UpdatePhase.Failed) } ||
+        update?.PendingUpdaterDirectory is not null;
+
     public async Task<Observation> CheckAsync(CancellationToken token, Func<Observation, Task>? beforeRecovery = null)
     {
         if (policy is null)
@@ -34,8 +69,7 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
             try
             {
                 UpdateState? update = await journal.ReadAsync(token);
-                if (update is { Phase: not (UpdatePhase.Succeeded or UpdatePhase.RolledBack or UpdatePhase.Failed) } ||
-                    update?.PendingUpdaterDirectory is not null)
+                if (Busy(update))
                     condition = policy.Observe(now, service, pulse, true);
                 else if (await runtime.ObserveAsync(token) == service &&
                     (service.State != ServiceState.Running || await files.PulseAsync(token) == pulse))

@@ -21,6 +21,18 @@ public sealed class AgentWatchdogTests
     }
 
     [TestMethod]
+    public async Task AdminRestartDoesNotRunTwiceAfterLostResponseOrDuringMaintenance()
+    {
+        Guid id = Guid.CreateVersion7();
+        Assert.IsTrue((await Create().RestartAsync(id, CancellationToken.None)).Succeeded);
+        Assert.IsTrue((await Create().RestartAsync(id, CancellationToken.None)).Succeeded);
+        Assert.AreEqual(1, service.Starts);
+        service.Update = new(Guid.CreateVersion7(), "before", "after", UpdatePhase.Verifying, clock.GetUtcNow(), []);
+        Assert.IsFalse((await Create().RestartAsync(Guid.CreateVersion7(), CancellationToken.None)).Succeeded);
+        Assert.AreEqual(1, service.Starts);
+    }
+
+    [TestMethod]
     public async Task FailedStartConsumesBudgetAcrossUpdaterRestarts()
     {
         service.FailStart = true;

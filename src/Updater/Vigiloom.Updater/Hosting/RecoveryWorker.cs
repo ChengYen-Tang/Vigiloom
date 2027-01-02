@@ -137,7 +137,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 Task polling = PollAsync(credentialStore, central, options.Server, options.DeviceId, HandleAsync, logger, pollStop.Token);
                 Task inventory = ServeWindowsInventoryAsync(options, pollStop.Token);
                 Task watchdog = MonitorAsync(new(stateDirectory!, runtime, journal, serial, clock), stateDirectory!,
-                    options.DeviceId, credentialStore, pollStop.Token);
+                    options.DeviceId, credentialStore, new(http, options.Server, options.DeviceId, options.UpdaterVersion), pollStop.Token);
                 try
                 {
                     await RunListenerAsync(listener, HandleAsync, (_, _) => Task.FromResult(true), logger, stoppingToken);
@@ -159,33 +159,9 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     }
 
     private async Task MonitorAsync(AgentWatchdog watchdog, string directory, Guid deviceId,
-        MachineCredentialStore credentials, CancellationToken token)
+        MachineCredentialStore credentials, DiagnosticDelivery delivery, CancellationToken token)
     {
-        Guid owner = default;
-        IncidentSpool? spool = null;
-        bool captureFailed = false;
-        async Task CaptureAsync(Observation observation)
-        {
-            try
-            {
-                MachineCredentialStore.Credentials? saved = await credentials.ReadCandidatesAsync(token);
-                if (!UpdateHandoff.TryGetAgentId(saved?.Current, out Guid id)) return;
-                if (id != owner)
-                {
-                    spool = new(directory, deviceId, id);
-                    owner = id;
-                }
-                await spool!.ObserveAsync(observation, token);
-                captureFailed = false;
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception error)
-            {
-                // A damaged or full diagnostics directory must never disable service recovery.
-                if (!captureFailed) logger.LogWarning("Agent evidence unavailable: {Type}.", error.GetType().Name);
-                captureFailed = true;
-            }
-        }
+        await using WatchdogSession session = new(directory, deviceId, credentials, delivery, logger);
         using PeriodicTimer timer = new(TimeSpan.FromSeconds(10));
         (AgentCondition Condition, bool Paused)? previous = null;
         bool unavailable = false;
@@ -195,8 +171,9 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
             {
                 try
                 {
-                    Observation observation = await watchdog.CheckAsync(token, CaptureAsync);
-                    if (!observation.RestartRequested) await CaptureAsync(observation);
+                    await session.ProcessResponseAsync(watchdog, token);
+                    Observation observation = await watchdog.CheckAsync(token, sample => session.RecordAsync(sample, token));
+                    if (!observation.RestartRequested) await session.RecordAsync(observation, token);
                     if (observation.RestartRequested)
                         logger.LogWarning("Agent recovery attempted: {Condition}, attempt {Attempt}.", observation.Condition, observation.Attempts);
                     if (observation.Paused && previous?.Paused != true)
