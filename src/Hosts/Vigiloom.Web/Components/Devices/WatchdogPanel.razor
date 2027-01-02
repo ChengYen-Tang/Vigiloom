@@ -1,0 +1,163 @@
+@using Vigiloom.Contracts.Agent.Diagnostics
+@using Vigiloom.Contracts.Network
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+<section class="card" id="diagnostics">
+    <div class="heading">
+        <h2>@T("故障診斷", "故障诊断", "Agent diagnostics")</h2>
+        @if (View is { } status)
+        {
+            <small>Updater @status.Version · @Time(status.ReceivedAt)</small>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                <div class="actions">
+                    <form method="post" action="@Action("collect")">
+                        <AntiforgeryToken />
+                        <button class="button" disabled="@(Stale || Pending)">@T("收集診斷", "收集诊断", "Collect diagnostics")</button>
+                    </form>
+                    @if (!Stale && !Pending)
+                    {
+                        <details>
+                            <summary>@T("重啟 Agent", "重启 Agent", "Restart Agent")</summary>
+                            <form method="post" action="@Action("restart")">
+                                <AntiforgeryToken />
+                                <button class="button">@T("確認暫停採集並重啟", "确认暂停采集并重启", "Confirm interruption and restart")</button>
+                            </form>
+                        </details>
+                    }
+                </div>
+            </AuthorizeView>
+        }
+    </div>
+    @if (HttpContext.Request.Query["diagnosticRejected"] == "true")
+    {
+        <p role="alert">@T("狀態已變更，未送出操作。", "状态已更改，未发送操作。", "State changed. No command was queued.")</p>
+    }
+    @if (View is not { } view)
+    {
+        <p class="muted">@(Unavailable ? T("暫時無法讀取診斷資料", "暂时无法读取诊断数据", "Diagnostics temporarily unavailable")
+            : T("尚無 Updater 回報，無法判定服務狀態。", "暂无 Updater 上报，无法判断服务状态。", "No Updater report yet. Service state is unknown."))</p>
+    }
+    else
+    {
+        <div class="diagnostic-signals">
+            <div><small>Ping</small><strong>@(Ping is { Stale: false } p ? DeviceList.PingLabel(p.State, true) : "—")</strong><small>@Time(Ping?.MeasuredAt)</small></div>
+            <div><small>@T("Agent 心跳", "Agent 心跳", "Agent heartbeat")</small><strong>@Heartbeat</strong><small>@Time(Connection?.LastHeartbeatAt)</small></div>
+            <div><small>@T("服務狀態", "服务状态", "Service state")</small>
+                <strong class="badge @(Stale ? "" : Tone(view.Sample.Condition))">@(Stale ? T("回報已過期", "上报已过期", "Report expired") : Label(view.Sample.Condition))</strong>
+                <small>@Time(view.Sample.At)</small></div>
+            <div><small>@T("自動重啟", "自动重启", "Automatic restarts")</small><strong>@(Stale ? "—" : $"{view.Sample.Attempts} / 3")</strong>
+                @if (!Stale && view.Sample.Paused)
+                {
+                    <span role="alert" class="badge bad">@T("重複故障，已暫停", "重复故障，已暂停", "Paused after repeated failures")</span>
+                }
+                else if (!Stale && view.Sample.OperatingSystemRecovers) { <small>@T("由作業系統復原", "由操作系统恢复", "Managed by OS")</small> }
+            </div>
+        </div>
+        @if (view.Sample.Pulse is { } pulse)
+        {
+            <p class="muted actions"><span>@T("最近採集", "最近采集", "Last collection") @Time(pulse.CollectedAt)</span>
+                <span>@T("最近傳送成功", "最近发送成功", "Last delivery") @Time(pulse.DeliveredAt)</span></p>
+        }
+        @if (view.RequestedAt is { } requested)
+        {
+            <p role="status">@Time(requested) · @(view.Restart ? T("重啟", "重启", "Restart") : T("收集診斷", "收集诊断", "Collection")) · @CommandLabel</p>
+        }
+        @if (view.History.Length > 0)
+        {
+            <h3>@T("故障與診斷紀錄", "故障与诊断记录", "Incidents and collections")</h3>
+            <div class="table record-table"><table>
+                <thead><tr><th>@T("最近發生", "最近发生", "Last seen") · @LocalTime.Label</th><th>@T("原因", "原因", "Reason")</th>
+                    <th>@T("次數", "次数", "Occurrences")</th><th>@T("相同故障主機數", "相同故障主机数", "Hosts with same fault")</th><th>@T("證據", "证据", "Evidence")</th></tr></thead>
+                <tbody>
+                    @foreach (IncidentView item in view.History)
+                    {
+                        <tr @key="item.Id">
+                            <td data-label="@T("最近發生", "最近发生", "Last seen")"><div>@LocalTime.Format(item.LastAt)
+                                @if (item.Occurrences > 1) { <small>@T("首次", "首次", "First") @LocalTime.Format(item.FirstAt)</small> }
+                            </div></td>
+                            <td data-label="@T("原因", "原因", "Reason")">@(item.Manual ? T("手動收集", "手动收集", "Manual collection") : Label(item.Condition))</td>
+                            <td data-label="@T("次數", "次数", "Occurrences")">@item.Occurrences</td>
+                            <td data-label="@T("主機", "主机", "Hosts")">@(item.Manual ? "—" : item.AffectedDevices.ToString())</td>
+                            <td data-label="@T("證據", "证据", "Evidence")">
+                                @if (item.PackageBytes > 0)
+                                {
+                                    <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                                        <Authorized>
+                                            <form action="@Action("download", item.Id)" method="post">
+                                                <AntiforgeryToken />
+                                                <button class="button">@T("下載", "下载", "Download") · @Math.Ceiling(item.PackageBytes / 1024d) KiB</button>
+                                            </form>
+                                        </Authorized>
+                                        <NotAuthorized>@T("已保存", "已保存", "Saved")</NotAuthorized>
+                                    </AuthorizeView>
+                                }
+                                else { @(item.SummaryOnly ? T("僅摘要", "仅摘要", "Summary only") : T("待接收", "待接收", "Pending")) }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+        @if (Page > 1 || view.More)
+        {
+            <nav class="actions">
+                @if (Page > 1) { <a href="@PageUrl(Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                <span>@Page</span>
+                @if (view.More) { <a href="@PageUrl(Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Device { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public PingTargetStatus? Ping { get; set; }
+    [Parameter] public AgentConnectionStatus? Connection { get; set; }
+    [Parameter] public WatchdogView? View { get; set; }
+    [Parameter] public bool Unavailable { get; set; }
+    [Parameter] public int Page { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool Stale => View!.ReceivedAt < Clock.GetUtcNow().AddMinutes(-3);
+    private bool Pending => View!.Succeeded is null && View.RequestedAt >= Clock.GetUtcNow().AddMinutes(-10);
+    private string CommandLabel => View!.Succeeded switch
+    {
+        true => T("已執行", "已执行", "Executed"),
+        false => T("未完成", "未完成", "Failed"),
+        _ => Pending ? T("等待 Updater", "等待 Updater", "Waiting for Updater") : T("逾時，結果未知", "超时，结果未知", "Expired, outcome unknown")
+    };
+    private string Heartbeat => Connection?.State switch
+    {
+        AgentConnectionState.Online => T("正常", "正常", "Online"),
+        AgentConnectionState.Offline => T("中斷", "中断", "Lost"),
+        _ => "—"
+    };
+    private string Time(DateTimeOffset? at) => at is null ? "—" : $"{LocalTime.Format(at)} {LocalTime.Label}";
+    private string Action(string action, Guid? incident = null) =>
+        Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            $"/api/v1/agent-management/diagnostics/{Device:D}/{View!.AgentId:D}/{action}",
+            new Dictionary<string, string?> { ["previous"] = View.CommandId?.ToString("D"),
+                ["group"] = Group?.ToString("D"), ["incident"] = incident?.ToString("D") });
+    private string PageUrl(int page) => Navigation.GetUriWithQueryParameter("diagnosticPage", page).Split('#')[0] + "#diagnostics";
+    private static string Tone(AgentCondition condition) => condition switch
+    {
+        AgentCondition.Running => "good",
+        AgentCondition.Failed or AgentCondition.Unresponsive or AgentCondition.HeartbeatStalled => "bad",
+        AgentCondition.GatewayUnavailable => "warn",
+        _ => ""
+    };
+    private static string Label(AgentCondition condition) => condition switch
+    {
+        AgentCondition.Running => T("執行中", "运行中", "Running"),
+        AgentCondition.Stopped => T("已停止", "已停止", "Stopped"),
+        AgentCondition.Failed => T("服務異常結束", "服务异常退出", "Service failed"),
+        AgentCondition.Transitioning => T("切換中", "切换中", "Transitioning"),
+        AgentCondition.Maintenance => T("維護中", "维护中", "Maintenance"),
+        AgentCondition.Unresponsive => T("無回應", "无响应", "Unresponsive"),
+        AgentCondition.HeartbeatStalled => T("心跳工作停滯", "心跳任务停滞", "Heartbeat stalled"),
+        AgentCondition.GatewayUnavailable => T("平台通訊異常", "平台通信异常", "Gateway communication failed"),
+        _ => T("資料不足", "数据不足", "Insufficient evidence")
+    };
+}

@@ -3,6 +3,8 @@
 @using Vigiloom.Infrastructure.Clients.HostMonitoring
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Diagnostics
+@inject IWatchdogReader Diagnostics
 @using Vigiloom.Contracts.Agent.Integrity
 @using Vigiloom.Web.AgentPackages
 @using Vigiloom.Web.AgentVersions
@@ -25,6 +27,7 @@
     <StatCard Title="@T("設定套用", "设置应用", "Settings status")" Value="@SettingsLabel" Tone="@SettingsTone"
               Detail="@(settingsStatus?.AppliedAt is { } applied ? $"{T("上次套用", "上次应用", "Last applied")} {At(applied)}" : null)" />
 </div>
+<WatchdogPanel Device="Id" Group="Group" Ping="Ping" Connection="Connection" View="diagnosticView" Page="diagnosticPage" Unavailable="diagnosticUnavailable" />
 <section class="card">
     <div class="heading">
         <h2>@T("採集能力", "采集能力", "Collection capabilities")</h2>
@@ -78,6 +81,24 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public AgentConnectionStatus? Connection { get; set; }
+    [Parameter] public Vigiloom.Contracts.Network.PingTargetStatus? Ping { get; set; }
+    private WatchdogView? diagnosticView;
+    private int diagnosticPage;
+    private bool diagnosticUnavailable;
+
+    private async Task ReadDiagnosticsAsync(CancellationToken token)
+    {
+        diagnosticPage = int.TryParse(HttpContext.Request.Query["diagnosticPage"], out int page)
+            && page is > 0 and <= int.MaxValue / 10 ? page : 1;
+        diagnosticView = null;
+        diagnosticUnavailable = false;
+        try { diagnosticView = await Diagnostics.ReadAsync(Id, diagnosticPage, token); }
+        catch (Exception error) when (!token.IsCancellationRequested &&
+            error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            diagnosticUnavailable = true;
+        }
+    }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private AgentVersionAssignmentView? assignment;
     private AgentSettingsStatus? settingsStatus;
@@ -102,8 +123,8 @@
         Task<HostLogStatusView?> logs = LogMonitoring.GetAsync(Id, token);
         Task<DeviceIntegrityView?> integrity = Monitoring.GetIntegrityAsync(Id, token);
         Task<AgentSettingsView?> settings = HttpContext.User.IsInRole(WorkspaceAccess.Administrator)
-            ? Settings.GetAsync(Id, token) : Task.FromResult<AgentSettingsView?>(null);
-        await Task.WhenAll(version, apply, logs, integrity, settings);
+            ? ReadOverridesAsync(token) : Task.FromResult<AgentSettingsView?>(null);
+        await Task.WhenAll(version, apply, logs, integrity, settings, ReadDiagnosticsAsync(token));
         loading = false;
         assignment = await version;
         settingsStatus = await apply;
@@ -145,6 +166,17 @@
             Module("YARA", AgentFeatures.Yara, null),
             Row(T("離線佇列", "离线队列", "Offline queue"), Connection?.Queue?.ReportedAt, false, Connection?.Queue?.Snapshot is not null)
         ];
+    }
+
+    private async Task<AgentSettingsView?> ReadOverridesAsync(CancellationToken token)
+    {
+        try { return await Settings.GetAsync(Id, token); }
+        catch (Exception error) when (!token.IsCancellationRequested &&
+            error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            // The optional override count must not prevent inspecting a failed Agent.
+            return null;
+        }
     }
 
     private async Task<AgentVersionAssignmentView?> ReadAssignmentAsync(CancellationToken token)

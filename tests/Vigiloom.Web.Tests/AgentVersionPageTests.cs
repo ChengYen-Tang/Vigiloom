@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Diagnostics;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
@@ -30,6 +31,7 @@ public sealed class AgentVersionPageTests(TestContext context)
         {
             Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Guid package = Guid.CreateVersion7();
             Versions? versions = new(agent, package);
+            Diagnostics diagnostics = new(agent);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -44,6 +46,7 @@ public sealed class AgentVersionPageTests(TestContext context)
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceHandler(device));
                     services.RemoveAll<IAgentRegistration>(); services.AddSingleton<IAgentRegistration>(new Registration(agent));
                     services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new AgentStatus());
+                    services.AddSingleton<IWatchdogReader>(diagnostics);
                     services.RemoveAll<IAgentVersionClient>(); services.AddSingleton<IAgentVersionClient>(versions);
                     services.RemoveAll<IDeviceInventoryAgent>(); services.AddSingleton<IDeviceInventoryAgent>(new InventoryOwner(agent));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new InventoryHandler(device, agent));
@@ -89,7 +92,35 @@ public sealed class AgentVersionPageTests(TestContext context)
             Assert.DoesNotContain("等待回報", html);
             Assert.DoesNotContain("assign-agent-package", html);
             Assert.DoesNotContain(editUrl, html);
+            Assert.Contains("尚無 Updater 回報", html);
+            diagnostics.Enabled = true;
+            string readerView = WebUtility.HtmlDecode(await reader.GetStringAsync(path, token));
+            Assert.Contains("重複故障，已暫停", readerView);
+            Assert.DoesNotContain("agent-management/diagnostics", readerView);
+            string adminView = WebUtility.HtmlDecode(await admin.GetStringAsync(path, token));
+            string actions = $"/api/v1/agent-management/diagnostics/{device:D}/{agent:D}/";
+            Assert.Contains(actions + "restart?group=", adminView);
+            Assert.Contains(actions + "collect?group=", adminView);
+            Assert.Contains(actions + "download?group=", adminView);
+            Assert.Contains("__RequestVerificationToken", adminView);
+            diagnostics.Stale = true;
+            string stale = WebUtility.HtmlDecode(await admin.GetStringAsync(path, token));
+            Assert.Contains("回報已過期", stale);
+            Assert.DoesNotContain(actions + "restart", stale);
         }, context.CancellationToken);
+
+    private sealed class Diagnostics(Guid agent) : IWatchdogReader
+    {
+        public bool Enabled { get; set; }
+        public bool Stale { get; set; }
+        public Task<WatchdogView?> ReadAsync(Guid deviceId, int page, CancellationToken token)
+        {
+            DateTimeOffset at = DateTimeOffset.UtcNow.AddMinutes(Stale ? -5 : 0);
+            return Task.FromResult<WatchdogView?>(Enabled ? new(agent, at, "1.0.0",
+                new(at, AgentCondition.Failed, 0, 1, false, 3, true, false, null), null, null, false, null,
+                [new(Guid.CreateVersion7(), at.AddMinutes(-5), at, AgentCondition.Failed, false, 4, 2, 1234, false)], false) : null);
+        }
+    }
 
     private sealed class UnavailableStatus : HttpMessageHandler
     {
