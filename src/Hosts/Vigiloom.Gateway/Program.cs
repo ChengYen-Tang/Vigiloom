@@ -185,6 +185,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/he
     context.Request.Path.StartsWithSegments("/api/v1/agent/batches") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-session") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update-results") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/diagnostics") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/version-assignment") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update/targets") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update/packages") ||

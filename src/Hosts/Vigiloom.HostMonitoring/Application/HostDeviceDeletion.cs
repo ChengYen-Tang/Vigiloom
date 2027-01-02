@@ -36,6 +36,8 @@ public static class HostDeviceDeletion
             WHERE policy.DeviceId = {device} AND audit.AgentId IS NULL;
 
             DELETE FROM agent.EsxiStates WHERE DeviceId = {device};
+            DELETE FROM agent.DiagnosticIncidents WHERE DeviceId = {device};
+            DELETE FROM agent.Watchdogs WHERE DeviceId = {device};
             DELETE FROM agent.VmInventories WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM agent.HostMetrics WHERE AgentId IN (SELECT Id FROM @agents);
             DELETE FROM agent.HostMetricRollups WHERE AgentId IN (SELECT Id FROM @agents);

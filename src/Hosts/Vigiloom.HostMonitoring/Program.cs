@@ -10,6 +10,7 @@ using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Application;
+using Vigiloom.HostMonitoring.Application.Diagnostics;
 using Vigiloom.HostMonitoring.Application.HostMetrics;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -101,6 +102,8 @@ builder.Services.AddScoped<Vigiloom.HostMonitoring.Application.HostMetrics.HostL
 builder.Services.AddScoped<OutboxWriter>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<HostUpdateResults>();
+builder.Services.AddScoped<DiagnosticStore>();
+builder.Services.AddSingleton<DiagnosticVolume>();
 builder.Services.AddScoped<HostInboxCleanup>();
 builder.Services.AddScoped<HostLogIdentityCleanup>();
 builder.Services.AddScoped<HostWorkRetention>();
@@ -198,6 +201,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/ch
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-session") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-capacity") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update-results") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/diagnostics") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/version-assignment") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update/targets") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update/packages") ||
@@ -248,6 +252,7 @@ app.MapHostInboxEndpoints();
 app.MapGet("/internal/v1/agent-receiver/status", async (HostReceiverMonitoring receiver, CancellationToken token) =>
     Results.Ok(new AgentReceiverSnapshot(await receiver.LastCommittedBatchAsync(token))));
 app.MapHostAgentStatusEndpoints();
+app.MapDiagnostics();
 app.MapHostMetricEndpoints();
 app.MapPost("/api/v1/agent/heartbeat", AgentHeartbeatEndpoint.ReceiveAsync)
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentHeartbeatEndpoint.MaximumBytes))
