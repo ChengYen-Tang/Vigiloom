@@ -48,7 +48,7 @@ internal sealed class WatchdogSession(string directory, Guid deviceId, MachineCr
                 next = default;
             }
             Guid? collect = receipt?.Command is { Restart: false } command ? command.Id : null;
-            await spool!.ObserveAsync(observation, token, collect, receipt?.Acknowledged);
+            await spool!.ObserveAsync(receipt?.ForCapture(observation) ?? observation, token, collect, receipt?.Acknowledged);
             if (collect is Guid request)
             {
                 result = new(request, spool.Pending.Any(i => i.Id == request));

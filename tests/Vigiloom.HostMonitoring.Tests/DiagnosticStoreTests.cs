@@ -177,6 +177,50 @@ public sealed class DiagnosticStoreTests(TestContext context)
     });
 
     [TestMethod]
+    public Task SupersededCollectionCannotBlockNewCommandsOrAutomaticEvidence() => RunAsync(async (db, store, volume, token) =>
+    {
+        Guid actor = Guid.CreateVersion7();
+        await store.ReceiveAsync(identity, Report(identity), token);
+        Assert.IsTrue(await management.RequestAsync(identity.DeviceId, identity.AgentId, actor, null, false, token));
+        Guid previous = (await store.ReceiveAsync(identity, Report(identity), token))!.Command!.Id;
+        DiagnosticIncident old = Incident('A') with { Id = previous, Manual = true };
+        clock.Now = clock.Now.AddMinutes(11);
+        await store.ReceiveAsync(identity, Report(identity), token);
+        Assert.IsTrue(await management.RequestAsync(identity.DeviceId, identity.AgentId, actor, previous, true, token));
+        DiagnosticIncident fault = Incident('B');
+        WatchdogResponse? receipt = await store.ReceiveAsync(identity, Report(identity, old, fault) with
+            { Result = new(previous, true) }, token);
+        Assert.IsNotNull(receipt);
+        Assert.IsTrue(receipt.Command?.Restart);
+        Assert.AreEqual(previous, receipt.Acknowledged.Single());
+        Assert.AreEqual(fault.Id, receipt.Upload);
+        Assert.AreEqual(fault.Id, (await db.Incidents.SingleAsync(token)).Id);
+        Assert.IsFalse(await volume.PublishAsync(identity, old.Id, Package(old), token));
+    });
+
+    [TestMethod]
+    public Task UnresponsiveRequiresBothLocalAndRemoteHeartbeatLoss() => RunAsync(async (db, store, volume, token) =>
+    {
+        DateTimeOffset start = clock.Now.AddMinutes(-6);
+        AgentPulse pulse = new(42, "1.0", start, start, 30, start, start, "Accepted", null, null, null, null, null, false);
+        WatchdogReport Stale() => Report(identity) with
+            { Sample = Sample with { Condition = AgentCondition.Unknown, ProcessId = 42, Pulse = pulse } };
+        Assert.IsFalse((await store.ReceiveAsync(identity, Stale(), token))!.Unresponsive);
+        Domain.HostAgentStatus status = new(identity.AgentId, identity.DeviceId, 1, start);
+        status.RecordHeartbeat(start);
+        db.AgentStatuses.Add(status);
+        await db.SaveChangesAsync(token);
+        clock.Now = clock.Now.AddMinutes(1);
+        Assert.IsTrue((await store.ReceiveAsync(identity, Stale(), token))!.Unresponsive);
+        Assert.AreEqual(AgentCondition.Unresponsive, (await management.GetAsync(identity.DeviceId, identity.AgentId, 1, token))!.Sample.Condition);
+        clock.Now = clock.Now.AddMinutes(1);
+        status.RecordHeartbeat(clock.Now);
+        await db.SaveChangesAsync(token);
+        Assert.IsFalse((await store.ReceiveAsync(identity, Stale(), token))!.Unresponsive);
+        Assert.AreEqual(AgentCondition.Unknown, (await management.GetAsync(identity.DeviceId, identity.AgentId, 1, token))!.Sample.Condition);
+    });
+
+    [TestMethod]
     public Task FullVolumeRetainsOnlySummaryAndRejectsForgedManualCollection() => RunAsync(async (db, store, volume, token) =>
     {
         DiagnosticIncident a = Incident('A');

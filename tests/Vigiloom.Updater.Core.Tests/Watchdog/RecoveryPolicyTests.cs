@@ -14,6 +14,19 @@ public sealed class RecoveryPolicyTests
         "Accepted", Start, Start, "Delivered", 0.1, 1024, false);
 
     [TestMethod]
+    public void ServerConfirmationOnlyCapturesEvidenceForTheSameStalledProcess()
+    {
+        Observation observation = new(Start.AddMinutes(4), AgentCondition.Unknown, Running, Healthy, 0, false, false);
+        DeliveryReceipt receipt = new([], null, IncidentSpool.Sample(observation));
+        Observation confirmed = receipt.ForCapture(observation);
+        Assert.AreEqual(AgentCondition.Unresponsive, confirmed.Condition);
+        Assert.IsFalse(confirmed.RestartRequested);
+        Assert.AreEqual(AgentCondition.Unknown, receipt.ForCapture(observation with { At = observation.At.AddMinutes(1) }).Condition);
+        Assert.AreEqual(AgentCondition.Unknown, receipt.ForCapture(observation with { Pulse = Healthy with { RecordedAt = observation.At } }).Condition);
+        Assert.AreEqual(AgentCondition.Maintenance, receipt.ForCapture(observation with { Condition = AgentCondition.Maintenance }).Condition);
+    }
+
+    [TestMethod]
     public void NoRecoveryForPlannedStopsMissingOrStaleEvidenceAndRemoteErrors()
     {
         RecoveryPolicy policy = new(RecoveryBudget.Empty);

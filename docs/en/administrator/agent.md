@@ -62,6 +62,7 @@ Open the host under **Devices and hosts → Agent → Agent diagnostics**. Compa
 | --- | --- |
 | Ping succeeds, the heartbeat is lost and the service failed | Check the occurrence count and the number of hosts with the same fault. If recovery is paused, download the evidence before deciding whether to restart. |
 | Stopped | Check whether an operator stopped the service. A clean stop does not trigger automatic recovery. |
+| Unresponsive | The Updater still sees the process, but both its previously active local pulse and server heartbeat have expired. This triggers evidence collection only. It cannot trigger an automatic restart on its own. |
 | Gateway communication failed | Check the Gateway, connectivity and registration. Communication failures alone do not trigger a restart. |
 | No report, a report older than 3 minutes or insufficient evidence | Check the Updater version, service and network. Older versions may lack diagnostics. An expired local heartbeat file alone cannot establish that the Agent crashed. |
 

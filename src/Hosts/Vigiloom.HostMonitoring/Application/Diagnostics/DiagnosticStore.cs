@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Diagnostics;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.HostMonitoring.Domain.Diagnostics;
 using Vigiloom.HostMonitoring.Persistence;
 
@@ -25,12 +26,15 @@ internal sealed class DiagnosticStore(IDbContextFactory<HostMonitoringDbContext>
             db.Watchdogs.Add(state);
         }
         if (state.DeviceId != identity.DeviceId) return null;
+        bool unresponsive = false;
         if (state.ObservedAt < report.Sample.At || state.ReceivedAt < now.AddMinutes(-10))
         {
             state.ObservedAt = report.Sample.At;
             state.ReceivedAt = now;
             state.Version = report.UpdaterVersion;
-            state.SampleJson = JsonSerializer.Serialize(report.Sample);
+            unresponsive = await MissingBothSignalsAsync(db, identity, report.Sample, now, token);
+            state.SampleJson = JsonSerializer.Serialize(unresponsive
+                ? report.Sample with { Condition = AgentCondition.Unresponsive } : report.Sample);
         }
         if (report.Result is { } result && state.CommandId == result.Id && state.Succeeded is null)
             state.Succeeded = result.Succeeded;
@@ -51,7 +55,14 @@ internal sealed class DiagnosticStore(IDbContextFactory<HostMonitoringDbContext>
                 }
                 if (!existing.TryGetValue(i.Id, out Incident? row))
                 {
-                    if (i.Manual && (state.CommandId != i.Id || state.Restart)) return null;
+                    if (i.Manual && (state.CommandId != i.Id || state.Restart))
+                    {
+                        // A newer command can supersede a collection while the Updater is offline.
+                        // Discard its payload without granting storage or blocking unrelated reports.
+                        if (state.CommandId is null || state.CommandId == i.Id) return null;
+                        acknowledged.Add(i.Id);
+                        continue;
+                    }
                     row = new()
                     {
                         Id = i.Id, DeviceId = identity.DeviceId, AgentId = identity.AgentId, Manual = i.Manual,
@@ -84,6 +95,23 @@ internal sealed class DiagnosticStore(IDbContextFactory<HostMonitoringDbContext>
         await tx.CommitAsync(token);
         WatchdogCommand? command = state.CommandId is Guid id && state.Succeeded is null &&
             state.RequestedAt >= now.AddMinutes(-10) ? new(id, state.Restart) : null;
-        return new([.. acknowledged], upload, command);
+        return new([.. acknowledged], upload, command, unresponsive);
     }
+
+    private static async Task<bool> MissingBothSignalsAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity,
+        ServiceSample sample, DateTimeOffset now, CancellationToken token)
+    {
+        if (sample is not { Condition: AgentCondition.Unknown, ProcessId: > 0,
+            Pulse: { Stopping: false, HeartbeatSeconds: >= 10 and <= 300, HeartbeatAccepted: { } accepted } pulse } ||
+            pulse.ProcessId != sample.ProcessId || pulse.StartedAt > accepted || accepted > pulse.RecordedAt ||
+            sample.At - pulse.RecordedAt < TimeSpan.FromSeconds(Math.Max(180, 3 * pulse.HeartbeatSeconds))) return false;
+
+        // Use the server clock for receipt time. A stalled local writer alone is insufficient.
+        Heartbeat? heartbeat = await db.AgentStatuses.AsNoTracking()
+            .Where(s => s.Id == identity.AgentId && s.DeviceId == identity.DeviceId)
+            .Select(s => new Heartbeat(s.LastHeartbeatAt, s.HeartbeatSafetyIntervalSeconds)).SingleOrDefaultAsync(token);
+        return heartbeat?.At is { } last && now - last >= TimeSpan.FromSeconds(AgentConnectionStatus.TimeoutSeconds(heartbeat.Seconds));
+    }
+
+    private sealed record Heartbeat(DateTimeOffset? At, int Seconds);
 }

@@ -6,7 +6,15 @@ using Vigiloom.Contracts.Agent.Diagnostics;
 
 namespace Vigiloom.Updater.Core.Watchdog;
 
-public sealed record DeliveryReceipt(DiagnosticIncident[] Acknowledged, WatchdogCommand? Command);
+public sealed record DeliveryReceipt(DiagnosticIncident[] Acknowledged, WatchdogCommand? Command, ServiceSample? Stalled)
+{
+    // Never use a remote inference to trigger recovery. Capture only for the same, still stalled process.
+    public Observation ForCapture(Observation current) =>
+        Stalled is { Pulse: not null, ProcessId: > 0 } sample && current.Condition == AgentCondition.Unknown &&
+        current.Service.State == Updates.ServiceState.Running && current.Service.ProcessId == sample.ProcessId &&
+        current.Pulse == sample.Pulse && current.At >= sample.At && current.At - sample.At < TimeSpan.FromMinutes(1)
+            ? current with { Condition = AgentCondition.Unresponsive } : current;
+}
 
 /// <summary>The Updater owns the connection pool. A delayed Gateway never holds the service control gate.</summary>
 public sealed class DiagnosticDelivery(HttpClient http, Uri server, Guid deviceId, string version)
@@ -42,7 +50,8 @@ public sealed class DiagnosticDelivery(HttpClient http, Uri server, Guid deviceI
         }
         // Only acknowledge the exact snapshots sent in this report, never a newer count or an unfinished capture.
         return new([.. items.Where(i => i.Incident.Ready && response.Acknowledged.Contains(i.Incident.Id))
-            .Select(i => i.Incident)], response.Command is { Id.Version: 7 } ? response.Command : null);
+            .Select(i => i.Incident)], response.Command is { Id.Version: 7 } ? response.Command : null,
+            response.Unresponsive ? sample : null);
     }
 
     private async Task<WatchdogResponse?> PostAsync(string credential, byte[] body, CancellationToken token)
