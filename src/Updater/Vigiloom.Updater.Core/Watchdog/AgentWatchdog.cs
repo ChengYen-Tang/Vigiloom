@@ -12,12 +12,11 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
     SemaphoreSlim updateGate, TimeProvider clock)
 {
     private readonly string budgetPath = Path.Combine(stateDirectory, "watchdog.json");
-    private readonly string agentDirectory = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(stateDirectory))!,
-        OperatingSystem.IsWindows() ? "Agent" : "agent");
+    private readonly DiagnosticFiles files = new(stateDirectory);
     private RecoveryPolicy? policy;
     private RecoveryBudget? saved;
 
-    public async Task<Observation> CheckAsync(CancellationToken token)
+    public async Task<Observation> CheckAsync(CancellationToken token, Func<Observation, Task>? beforeRecovery = null)
     {
         if (policy is null)
         {
@@ -25,7 +24,7 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
             policy = new(saved);
         }
         ServiceObservation service = await runtime.ObserveAsync(token);
-        AgentPulse? pulse = await ReadPulseAsync(token);
+        AgentPulse? pulse = await files.PulseAsync(token);
         DateTimeOffset now = clock.GetUtcNow();
         bool busy = updateGate.CurrentCount == 0;
         AgentCondition condition = policy.Observe(now, service, pulse, busy);
@@ -39,12 +38,14 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
                     update?.PendingUpdaterDirectory is not null)
                     condition = policy.Observe(now, service, pulse, true);
                 else if (await runtime.ObserveAsync(token) == service &&
-                    (service.State != ServiceState.Running || await ReadPulseAsync(token) == pulse))
+                    (service.State != ServiceState.Running || await files.PulseAsync(token) == pulse))
                 {
                     // Charge the attempt before touching SCM/systemd, even if Start fails or the Updater dies.
                     policy.ReserveAttempt(now);
                     await SaveBudgetAsync(policy.Budget, token);
                     requested = true;
+                    if (beforeRecovery is not null)
+                        await beforeRecovery(new(now, condition, service, pulse, policy.Budget.Attempts.Length, false, true));
                     if (service.State == ServiceState.Running) await runtime.StopAsync(token);
                     await runtime.StartAsync(token);
                 }
@@ -72,26 +73,5 @@ public sealed class AgentWatchdog(string stateDirectory, IAgentServiceProbe runt
         await File.WriteAllBytesAsync(budgetPath + ".tmp", JsonSerializer.SerializeToUtf8Bytes(budget), token);
         File.Move(budgetPath + ".tmp", budgetPath, true);
         saved = budget;
-    }
-
-    private async Task<AgentPulse?> ReadPulseAsync(CancellationToken token)
-    {
-        string directory = Path.Combine(agentDirectory, "diagnostics");
-        string file = Path.Combine(directory, "pulse.json");
-        try
-        {
-            if (((File.GetAttributes(agentDirectory) | File.GetAttributes(directory) | File.GetAttributes(file))
-                & FileAttributes.ReparsePoint) != 0) return null;
-            await using FileStream input = new(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                4096, FileOptions.Asynchronous);
-            if (input.Length is <= 0 or > 4096) return null;
-            byte[] bytes = new byte[input.Length];
-            await input.ReadExactlyAsync(bytes, token);
-            return JsonSerializer.Deserialize<AgentPulse>(bytes);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
-        {
-            return null;
-        }
     }
 }
