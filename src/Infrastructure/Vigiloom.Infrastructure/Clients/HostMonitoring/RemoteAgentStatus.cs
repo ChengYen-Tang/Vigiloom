@@ -1,12 +1,21 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Diagnostics;
 using Vigiloom.Contracts.Devices;
 
 namespace Vigiloom.Infrastructure.Clients.HostMonitoring;
 
-public sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring, IVirtualMachineReader
+public sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring, IVirtualMachineReader, IWatchdogReader
 {
+    public async Task<WatchdogView?> ReadAsync(Guid deviceId, int page, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/watchdog?page={page}", token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<WatchdogView>(cancellationToken: token);
+    }
+
     public async Task<VmOverview?> ReadAsync(Guid deviceId, CancellationToken token)
     {
         using HttpResponseMessage response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/virtual-machines", token);

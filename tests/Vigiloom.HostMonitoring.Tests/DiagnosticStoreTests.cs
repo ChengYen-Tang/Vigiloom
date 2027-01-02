@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using System.Data.Common;
+using Vigiloom.BuildingBlocks.Operations;
+using Vigiloom.Contracts.Operations;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -22,6 +25,23 @@ public sealed class DiagnosticStoreTests(TestContext context)
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("vigiloom-packages-");
     private readonly RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
     private readonly TestClock clock = new();
+    private readonly Audit audit = new();
+    private WatchdogManagement management = null!;
+
+    private sealed class Audit : IOperationAuditWriter<OperationAudit>
+    {
+        internal List<OperationAudit> Events { get; } = [];
+        internal bool Fail { get; set; }
+
+        public Task AppendAsync(DbConnection connection, DbTransaction transaction, OperationAudit entry, CancellationToken token)
+        {
+            Assert.AreSame(connection, transaction.Connection);
+            _ = OperationAuditValidation.Encode(entry);
+            if (Fail) throw new IOException();
+            Events.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class TestClock : TimeProvider
     {
@@ -45,6 +65,7 @@ public sealed class DiagnosticStoreTests(TestContext context)
             config["Vigiloom:Diagnostics:Path"] = root.FullName;
             config["Vigiloom:Diagnostics:CapacityBytes"] = capacity.ToString(System.Globalization.CultureInfo.InvariantCulture);
             DiagnosticVolume volume = new(config, factory, clock);
+            management = new(factory, audit, volume, clock);
             await test(db, new(factory, clock, volume), volume, token);
         }, context.CancellationToken);
 
@@ -63,6 +84,40 @@ public sealed class DiagnosticStoreTests(TestContext context)
             JsonSerializer.Serialize(gzip, new DiagnosticSnapshot(i.Id, i.FirstAt, [Sample], []));
         return stream.ToArray();
     }
+
+    [TestMethod]
+    public Task CommandsRequireFreshObservationAndCommittedAuditAndTrackAcknowledgements() => RunAsync(async (db, store, volume, token) =>
+    {
+        Guid actor = Guid.CreateVersion7();
+        Guid device = identity.DeviceId;
+        Guid agent = identity.AgentId;
+        Assert.IsFalse(await management.RequestAsync(device, agent, actor, null, true, token));
+        await store.ReceiveAsync(identity, Report(identity), token);
+        audit.Fail = true;
+        await Assert.ThrowsExactlyAsync<IOException>(() => management.RequestAsync(device, agent, actor, null, true, token));
+        Assert.IsNull((await management.GetAsync(device, agent, 1, token))!.CommandId);
+        audit.Fail = false;
+        Assert.IsTrue(await management.RequestAsync(device, agent, actor, null, false, token));
+        WatchdogCommand? command = (await store.ReceiveAsync(identity, Report(identity), token))!.Command;
+        Assert.IsNotNull(command);
+        Assert.IsFalse(command.Restart);
+        Assert.IsFalse(await management.RequestAsync(device, agent, actor, command.Id, true, token));
+        DiagnosticIncident manual = Incident('B') with { Id = command.Id, Manual = true };
+        WatchdogResponse? response = await store.ReceiveAsync(identity,
+            Report(identity, manual) with { Result = new(command.Id, true) }, token);
+        Assert.IsNotNull(response);
+        Assert.IsNull(response.Command);
+        Assert.AreEqual(command.Id, response.Upload);
+        Assert.IsTrue(await volume.PublishAsync(identity, command.Id, Package(manual), token));
+        Assert.IsNull(await management.DownloadAsync(Guid.CreateVersion7(), agent, actor, command.Id, token));
+        Assert.IsNotNull(await management.DownloadAsync(device, agent, actor, command.Id, token));
+        Assert.IsTrue(await management.RequestAsync(device, agent, actor, command.Id, true, token));
+        Assert.IsFalse(await management.RequestAsync(device, agent, actor, command.Id, true, token));
+        Assert.HasCount(3, audit.Events);
+        Assert.IsTrue(audit.Events.All(e => e.ActorId == actor && e.ResourceId == device));
+        clock.Now = clock.Now.AddMinutes(11);
+        Assert.IsNull((await store.ReceiveAsync(identity, Report(identity), token))!.Command);
+    });
 
     [TestMethod]
     public Task ConcurrentUploadsEnforceDeviceLimitAndReplayDoesNotDoubleCount() => RunAsync(async (db, store, volume, token) =>
@@ -107,6 +162,9 @@ public sealed class DiagnosticStoreTests(TestContext context)
         await Task.WhenAll(volume.PublishAsync(identity, a.Id, Package(a), token),
             volume.PublishAsync(second, b.Id, Package(b), token));
         Assert.AreEqual(1, await db.Incidents.CountAsync(i => i.StoredAt != null, token));
+        WatchdogView? view = await management.GetAsync(identity.DeviceId, identity.AgentId, 1, token);
+        Assert.IsNotNull(view);
+        Assert.AreEqual(2, view.History.Single().AffectedDevices);
         Assert.HasCount(1, root.GetFiles());
         foreach (RegisteredAgentIdentity owner in new[] { identity, second })
         {

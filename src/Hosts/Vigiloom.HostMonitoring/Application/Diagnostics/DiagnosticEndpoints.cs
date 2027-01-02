@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Diagnostics;
+using Vigiloom.Infrastructure.Authentication;
 
 namespace Vigiloom.HostMonitoring.Application.Diagnostics;
 
@@ -16,6 +17,16 @@ internal static class DiagnosticEndpoints
 
     public static void MapDiagnostics(this WebApplication app)
     {
+        app.MapGet("/internal/v1/devices/{id:guid}/watchdog", async (Guid id, int page,
+            WatchdogManagement management, IHttpClientFactory clients, CancellationToken token) =>
+        {
+            DeviceAgentOverview? current = await HostAgentStatusEndpoints.ReadDeviceAsync(id, clients, token);
+            if (current?.Registration is not { } agent) return Results.NotFound();
+            WatchdogView? view = await management.GetAsync(id, agent.Id, page, token);
+            return view is null ? Results.NotFound() : Results.Ok(view);
+        });
+        app.MapPost("/api/v1/agent-management/diagnostics/{device:guid}/{agent:guid}/{action}",
+            ManageAsync).RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         app.MapPost("/api/v1/agent/diagnostics", ReportAsync)
             .WithMetadata(new RequestSizeLimitAttribute(ReportBytes))
             .Accepts<WatchdogReport>("application/json").Produces<WatchdogResponse>()
@@ -25,6 +36,24 @@ internal static class DiagnosticEndpoints
             .Accepts<byte[]>("application/gzip").Produces(204)
             .WithSummary("Attach a bounded diagnostic sample to an Agent incident");
     }
+
+    private static Task<IResult> ManageAsync(Guid device, Guid agent, string action, Guid? previous, Guid? incident,
+        Guid? group, HttpContext context, IHttpClientFactory clients, WatchdogManagement management, CancellationToken token) =>
+        ApiMutation.ExecuteAsync(context, async actor =>
+        {
+            DeviceAgentOverview? current = await HostAgentStatusEndpoints.ReadDeviceAsync(device, clients, token);
+            if (current?.Registration?.Id != agent) return Results.NotFound();
+            context.Response.Headers.CacheControl = "private, no-store";
+            if (action == "download" && incident is Guid id)
+            {
+                byte[]? file = await management.DownloadAsync(device, agent, actor, id, token);
+                return file is null ? Results.NotFound() : Results.File(file, "application/gzip", $"agent-{id:N}.json.gz");
+            }
+            if (action is not ("collect" or "restart")) return Results.BadRequest();
+            bool accepted = await management.RequestAsync(device, agent, actor, previous, action == "restart", token);
+            string url = $"/devices/{device:D}?tab=agent" + (group.HasValue ? $"&group={group:D}" : "");
+            return Results.LocalRedirect(url + (accepted ? "" : "&diagnosticRejected=true") + "#diagnostics");
+        }, allowApiCredential: false);
 
     private static async Task<IResult> ReportAsync(HttpContext context, DiagnosticStore store, CancellationToken token)
     {

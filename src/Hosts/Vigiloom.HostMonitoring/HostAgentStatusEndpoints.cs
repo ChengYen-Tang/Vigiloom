@@ -131,9 +131,9 @@ internal static class HostAgentStatusEndpoints
         return Results.Ok(AgentInventorySettingsMonitoring.Evaluate(id, observation.Device, observation.Agent, desired, clock.GetUtcNow()));
     }
 
-    private static async Task<DeviceAgentOverview?> ReadDeviceAsync(Guid id, IHttpClientFactory clients, CancellationToken token)
+    internal static async Task<DeviceAgentOverview?> ReadDeviceAsync(Guid id, IHttpClientFactory clients, CancellationToken token)
     {
-        HttpClient resources = clients.CreateClient("resources");
+        using HttpClient resources = clients.CreateClient("resources");
         using HttpResponseMessage deviceResponse = await resources.GetAsync($"internal/v1/devices/{id:D}/agent", token);
         if (deviceResponse.StatusCode == HttpStatusCode.NotFound) return null;
         deviceResponse.EnsureSuccessStatusCode();

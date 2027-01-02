@@ -103,6 +103,7 @@ builder.Services.AddScoped<OutboxWriter>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<HostUpdateResults>();
 builder.Services.AddScoped<DiagnosticStore>();
+builder.Services.AddScoped<WatchdogManagement>();
 builder.Services.AddSingleton<DiagnosticVolume>();
 builder.Services.AddScoped<HostInboxCleanup>();
 builder.Services.AddScoped<HostLogIdentityCleanup>();
