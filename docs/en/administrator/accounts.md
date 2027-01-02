@@ -1,6 +1,6 @@
 # Manage accounts and public access
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/accounts.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/accounts.md)
 
 ## Give a colleague access
 

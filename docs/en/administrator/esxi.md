@@ -1,6 +1,6 @@
 # Monitor a VMware ESXi host
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/esxi.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/esxi.md)
 
 Vigiloom reads a single ESXi host through its management API. No Agent installation is required. Use the host's own management address. vCenter endpoints are unsupported.
 

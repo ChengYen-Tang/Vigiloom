@@ -1,6 +1,6 @@
 # Change collection settings and update the Agent
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent-settings.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/agent-settings.md)
 
 To update several hosts, see [Manage packages and update Agents in bulk](agent-updates.md). For a single host, find it in **Devices & hosts** and select **View**.
 

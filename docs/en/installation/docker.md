@@ -1,6 +1,6 @@
 # Choose a Docker Compose deployment
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/docker.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh/installation/docker.md)
 
 Use Linux x64 containers. Only Gateway publishes ports. Keep the entire `docker/` directory with its subdirectories. For a single-host trial, [generate credentials](#credentials) and [start the stack](start.md). For existing deployments, check [upgrade instructions](storage.md) first.
 

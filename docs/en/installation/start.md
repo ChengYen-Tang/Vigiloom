@@ -1,6 +1,6 @@
 # Start containers and check service health
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/start.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh/installation/start.md)
 
 After [selecting infrastructure and filling in `.env`](docker.md), run commands from `docker/`. Compose uses `COMPOSE_FILE` for every command. Explicit `-f` arguments replace this selection.
 

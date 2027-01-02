@@ -1,6 +1,6 @@
 # Connect an AI client with MCP
 
-[Administrator guide](README.md) · [Deployment](../installation/mcp.md) · [繁體中文](../../zh-tw/administrator/mcp.md)
+[Administrator guide](README.md) · [Deployment](../installation/mcp.md) · [繁體中文](../../zh/administrator/mcp.md)
 
 1. Open the username menu and select **Personal access tokens → Create PAT**. Enter a name and a lifetime of 1–365 days (default 30). Enter `0` for a token that never expires. Select **MCP**. To use the same PAT for the API, select **API** too.
 2. Choose the access level, enter your current password and select **Create PAT**. Copy the displayed MCP URL and save the PAT in the client’s secret store. The PAT appears only once.

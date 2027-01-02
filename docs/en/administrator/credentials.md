@@ -1,6 +1,6 @@
 # Manage personal access tokens
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/credentials.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/credentials.md)
 
 ## Create a personal access token (PAT)
 

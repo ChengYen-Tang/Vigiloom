@@ -1,6 +1,6 @@
 # Manage packages and update Agents in bulk
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent-updates.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/agent-updates.md)
 
 As an administrator, open **Platform settings → Agent packages & updates**. The same **Package library**, **Hosts & updates** and **Update history** tabs are available from **Devices & hosts → Install Agent**.
 

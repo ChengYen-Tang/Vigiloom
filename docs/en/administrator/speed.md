@@ -1,6 +1,6 @@
 # Check network speed and schedule tests
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/speed.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/speed.md)
 
 Open **Network speed**, select a time range, and compare downloads (teal) and uploads (orange) on the same chart. The test measures the network connection used by the platform's speed test worker.
 

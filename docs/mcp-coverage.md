@@ -1,6 +1,6 @@
 # Vigiloom MCP · Web coverage
 
-[English guide](en/administrator/mcp.md) · [繁體中文](zh-tw/administrator/mcp.md)
+[English guide](en/administrator/mcp.md) · [繁體中文](zh/administrator/mcp.md)
 
 ## Web routes and tool families
 
