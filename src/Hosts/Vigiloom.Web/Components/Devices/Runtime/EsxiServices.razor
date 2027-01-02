@@ -1,0 +1,96 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Devices
+
+<section class="card runtime-panel">
+    <form method="get" action="@HttpContext.Request.Path" class="filters runtime-filters">
+        <h2 class="runtime-count">@Title</h2>
+        <InventoryFields />
+        <input type="hidden" name="tab" value="processes" />
+        @if (group.HasValue) { <input type="hidden" name="group" value="@group" /> }
+        <input type="hidden" name="sort" value="@sort" />
+        <input name="search" type="search" maxlength="200" value="@search" placeholder="@SearchLabel" aria-label="@SearchLabel" />
+        <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+        @if (search.Length > 0)
+        {
+            <a class="button" href="@Link(sort, true)">@T("清除篩選", "清除筛选", "Clear filters")</a>
+        }
+    </form>
+    @if (Services is not { Length: > 0 })
+    {
+        <p>@T("沒有可用的服務資料", "没有可用的服务数据", "Service data unavailable")</p>
+    }
+    else if (rows.Length == 0)
+    {
+        <p role="status">@T("沒有符合條件的項目", "没有符合条件的项目", "No matches")</p>
+    }
+    else
+    {
+        <div class="runtime-table">
+            <table aria-label="@Title">
+                <thead><tr>
+                    <SortHeading Field="name" Label="@NameLabel" Sort="@sort" Link="SortLink" />
+                    <SortHeading Field="key" Label="@KeyLabel" Sort="@sort" Link="SortLink" />
+                    <SortHeading Field="state" Label="@StateLabel" Sort="@sort" Link="SortLink" />
+                </tr></thead>
+                <tbody>
+                @foreach (EsxiService service in rows)
+                {
+                    <tr class="runtime-row" @key="service.Key">
+                        <td data-label="@NameLabel">@service.Label</td>
+                        <td data-label="@KeyLabel">@service.Key</td>
+                        <td data-label="@StateLabel">
+                            <span class="badge @(service.Running == true ? "good" : "")">@(service.Running switch
+                            {
+                                true => T("執行中", "运行中", "Running"),
+                                false => T("已停止", "已停止", "Stopped"),
+                                _ => T("未知", "未知", "Unknown")
+                            })</span>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public EsxiService[]? Services { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static string Title => T("系統服務", "系统服务", "System services");
+    private static string NameLabel => T("服務名稱", "服务名称", "Service name");
+    private static string KeyLabel => T("識別碼", "标识符", "Identifier");
+    private static string StateLabel => T("狀態", "状态", "State");
+    private static string SearchLabel => T("服務名稱或識別碼", "服务名称或标识符", "Service name or identifier");
+    private Guid? group;
+    private string search = "", sort = "name";
+    private EsxiService[] rows = [];
+
+    protected override void OnParametersSet()
+    {
+        IQueryCollection query = HttpContext.Request.Query;
+        group = Guid.TryParse(query["group"], out Guid id) ? id : null;
+        search = query["search"].ToString().Trim();
+        sort = query["sort"].ToString();
+        IEnumerable<EsxiService> matches = (Services ?? []).Where(item =>
+            item.Label.Contains(search, StringComparison.OrdinalIgnoreCase) || item.Key.Contains(search, StringComparison.OrdinalIgnoreCase));
+        StringComparer comparer = StringComparer.OrdinalIgnoreCase;
+        if (sort is not ("name" or "-name" or "key" or "-key" or "state" or "-state")) sort = "name";
+        rows = (sort switch
+        {
+            "-name" => matches.OrderByDescending(item => item.Label, comparer),
+            "key" => matches.OrderBy(item => item.Key, comparer),
+            "-key" => matches.OrderByDescending(item => item.Key, comparer),
+            "state" => matches.OrderBy(item => item.Running is null).ThenBy(item => item.Running),
+            "-state" => matches.OrderBy(item => item.Running is null).ThenByDescending(item => item.Running),
+            _ => matches.OrderBy(item => item.Label, comparer)
+        }).ThenBy(item => item.Key, comparer).ToArray();
+    }
+
+    private string SortLink(string order) => Link(order, false);
+    private string Link(string order, bool clear) => InventoryContext.Read(HttpContext.Request.Query).Detail(
+        QueryHelpers.AddQueryString(HttpContext.Request.Path, new Dictionary<string, string?>
+        {
+            ["tab"] = "processes", ["group"] = group?.ToString("D"), ["sort"] = order, ["search"] = clear ? null : search
+        }));
+}

@@ -16,10 +16,10 @@ internal sealed class RemoteEsxi(HttpClient client, IDataProtectionProvider keys
         return await response.Content.ReadFromJsonAsync<EsxiStatus>(cancellationToken: token);
     }
 
-    public async Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token)
+    public async Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token, bool includeRuntime = false)
     {
         using HttpResponseMessage response = await client.GetAsync(
-            $"internal/v1/esxi/{deviceId:D}?machines={includeMachines}&logs={includeLogs}", token);
+            $"internal/v1/esxi/{deviceId:D}?machines={includeMachines}&logs={includeLogs}&runtime={includeRuntime}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<EsxiOverview>(cancellationToken: token);

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Notifications;
+using Vigiloom.Contracts.Workspace;
 
 namespace Vigiloom.Infrastructure.Clients.Platform;
 
@@ -23,6 +24,13 @@ public sealed class OperationsNotificationReader(RemoteNotificationReader remote
 
 public sealed class RemoteNotificationReader(HttpClient client)
 {
+    public async Task<MonitoringChange[]> PingChangesAsync(MonitoringChangeQuery query, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/history/ping-changes", query, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<MonitoringChange[]>(token) ?? throw new InvalidOperationException("Missing Ping changes.");
+    }
+
     public async Task<AlertTrendPoint[]> GetTrendAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken token)
     {
         string path = QueryHelpers.AddQueryString("internal/v1/history/alert-trend", new Dictionary<string, string?>

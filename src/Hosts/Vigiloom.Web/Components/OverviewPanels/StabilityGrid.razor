@@ -1,0 +1,93 @@
+@using Vigiloom.Contracts.Services
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+
+<section class="card stability-grid" aria-labelledby="stability-heading">
+    <div class="heading">
+        <div class="actions">
+            <h2 id="stability-heading">@T("服務穩定性", "服务稳定性", "Service stability")</h2>
+            @if (Data.Services is not null)
+            {
+                <small>@T("有量測", "有测量", "With data") @observed / @Total</small>
+            }
+        </div>
+        <div class="stability-key">
+            @foreach (ServiceHealthState state in States)
+            {
+                <small><i class="@state"></i>@Label(state)</small>
+            }
+        </div>
+    </div>
+    @if (Data.Services is null)
+    {
+        <p class="muted" role="status">@T("暫時無法取得健康歷史", "暂时无法取得健康历史", "Health history is temporarily unavailable")</p>
+    }
+    else if (observed == 0)
+    {
+        <p class="muted">@T("所選時段尚無健康量測", "所选时段暂无健康测量", "No health samples in this period")</p>
+    }
+    else
+    {
+        <div class="stability-line stability-labels">
+            <small>@T("應用服務", "应用服务", "Service")</small>
+            <small class="stability-axis">
+                @for (int i = 0; i <= 4; i++)
+                {
+                    <span>@LocalTime.Format(At(i, 4), "HH:mm")</span>
+                }
+            </small>
+            <small>@T("異常或降級", "异常或降级", "Affected time")</small>
+        </div>
+        @foreach (ServiceStability row in rows.Take(5)) { @Timeline(row) }
+        @if (rows.Length > 5)
+        {
+            <details data-live-detail="overview-stability">
+                <summary>@T("更多服務", "更多服务", "More services") (+@(rows.Length - 5))</summary>
+                @foreach (ServiceStability row in rows.Skip(5)) { @Timeline(row) }
+            </details>
+        }
+        <div class="heading stability-footer">
+            <small>@T("依異常或降級時間排序", "按异常或降级时间排序", "Ranked by affected time") · @T("每格取最嚴重狀態", "每格取最严重状态", "Worst state per interval")</small>
+            <small>@LocalTime.Format(Data.From) – @LocalTime.Format(Data.Until) · @LocalTime.Label</small>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public OverviewInsights Data { get; set; } = default!;
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public int Total { get; set; }
+    private static readonly ServiceHealthState[] States = [ServiceHealthState.Healthy, ServiceHealthState.Degraded, ServiceHealthState.Unhealthy, ServiceHealthState.Unknown];
+    private ServiceStability[] rows = [];
+    private int observed;
+
+    protected override void OnParametersSet()
+    {
+        observed = Data.Services?.Count(s => s.Observed > TimeSpan.Zero) ?? 0;
+        rows = Data.Services?.Where(s => s.Observed > TimeSpan.Zero).OrderByDescending(s => s.Affected)
+            .ThenBy(s => s.Observed).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Take(10).ToArray() ?? [];
+    }
+
+    private DateTimeOffset At(int index, int count) => Data.From.AddTicks((Data.Until - Data.From).Ticks * index / count);
+    private static string Label(ServiceHealthState state) => state switch
+    {
+        ServiceHealthState.Healthy => T("正常", "正常", "Healthy"),
+        ServiceHealthState.Degraded => T("降級", "降级", "Degraded"),
+        ServiceHealthState.Unhealthy => T("異常", "异常", "Unhealthy"),
+        _ => T("資料不足", "数据不足", "Incomplete")
+    };
+    private static string Duration(TimeSpan value) => value.TotalHours >= 1 ? $"{(int)value.TotalHours}h {value.Minutes}m"
+        : value.TotalMinutes >= 1 ? $"{value.Minutes}m {value.Seconds}s" : value.TotalSeconds is > 0 and < 1 ? "<1s" : $"{value.Seconds}s";
+    private string Link(Guid id) => $"/services/{id:D}/health?healthHours={(int)(Data.Until - Data.From).TotalHours}" +
+        (Group is Guid group ? $"&group={group:D}" : "") + "#checks";
+    private RenderFragment Timeline(ServiceStability row) => @<a class="stability-line stability-row" href="@Link(row.Id)">
+        <span>@row.Name</span>
+        <span class="stability-cells">
+            @for (int i = 0; i < row.Cells.Length; i++)
+            {
+                string text = $"{LocalTime.Format(At(i, row.Cells.Length))} – {LocalTime.Format(At(i + 1, row.Cells.Length), "HH:mm")} · {Label(row.Cells[i])}";
+                <i class="@row.Cells[i]" title="@text"></i>
+            }
+        </span>
+        <strong class="@(row.Affected > TimeSpan.Zero ? "warn" : "")">@Duration(row.Affected)</strong>
+    </a>;
+}

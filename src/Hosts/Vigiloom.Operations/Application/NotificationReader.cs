@@ -1,11 +1,24 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Notifications;
+using Vigiloom.Contracts.Workspace;
 using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.Application;
 
 public sealed class NotificationReader(IDbContextFactory<OperationsDbContext> contexts) : INotificationReader
 {
+    public async Task<MonitoringChange[]> GetPingChangesAsync(MonitoringChangeQuery query, CancellationToken token)
+    {
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        return await (from entry in db.PingAlertEvents.AsNoTracking()
+                      join alert in db.PingAlerts on entry.AlertId equals alert.Id
+                      where query.Ids.Contains(alert.DeviceId) && entry.OccurredAt >= query.From && entry.OccurredAt < query.Until
+                      orderby entry.OccurredAt descending, entry.RowId descending
+                      select new MonitoringChange(alert.DeviceId, entry.OccurredAt,
+                          entry.IsRecovery ? MonitoringChangeKind.PingRecovered : MonitoringChangeKind.PingOffline, alert.Target, ""))
+            .Take(3).ToArrayAsync(token);
+    }
+
     public async Task<AlertTrendPoint[]> GetTrendAsync(DateTimeOffset start, DateTimeOffset end, CancellationToken token)
     {
         await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);

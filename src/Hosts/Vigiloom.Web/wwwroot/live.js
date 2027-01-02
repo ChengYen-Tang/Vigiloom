@@ -10,7 +10,8 @@ const monitoring = /\b(Ping|Speed|Host|HostLogs|Application|Events)\b/;
 // Keep only disclosure state for this view. Live data can reorder or temporarily omit rows.
 const disclosures = new Map();
 document.addEventListener("toggle", ({ target }) => {
-    if (target.matches("details[data-live-detail]"))
+    // Enhanced navigation can emit a close event while reconciling the server markup.
+    if (!busy && target.matches("details[data-live-detail]"))
         disclosures.set(target.dataset.liveDetail, target.open);
 }, true);
 
@@ -42,6 +43,8 @@ function refresh() {
         return;
     }
     pending = urgent = false;
+    for (const panel of document.querySelectorAll("details[data-live-detail]"))
+        disclosures.set(panel.dataset.liveDetail, panel.open);
     refreshUrl = location.href;
     document.documentElement.setAttribute("data-live-refresh", "");
     // Prevent edits between the clean check and the enhanced DOM update.
@@ -108,6 +111,7 @@ Blazor.addEventListener("enhancednavigationend", () => {
         for (const panel of document.querySelectorAll("details[data-live-detail]")) {
             const open = disclosures.get(panel.dataset.liveDetail);
             if (open !== undefined) panel.open = open;
+            else if (panel.dataset.liveDetail.startsWith("runtime-")) panel.open = false;
         }
     } else {
         disclosures.clear();

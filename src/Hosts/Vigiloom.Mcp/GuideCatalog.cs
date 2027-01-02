@@ -13,6 +13,7 @@ internal static class GuideCatalog
         Guide("issues", "Prepare a redacted Vigiloom bug report and submit it to GitHub with user approval"),
         Guide("network", "Investigate Ping, packet loss and speed tests"),
         Guide("host", "Analyze host metrics, inventory and Windows or Linux logs"),
+        Guide("virtualization", "Inspect Hyper-V, KVM and standalone ESXi guest snapshots and ESXi host monitoring"),
         Guide("agent", "Check Agent settings, delivery, installation, upgrades and rollback"),
         Guide("observability", "Trace application health, instances, OTLP, logs and incidents"),
         Guide("security", "Review patch exposure, detections, baselines, integrity and scans"),

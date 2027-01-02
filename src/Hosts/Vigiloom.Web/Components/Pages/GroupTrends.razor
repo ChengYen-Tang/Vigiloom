@@ -44,7 +44,7 @@
             @if (latencyFailed) { <p role="status">@T("暫時無法取得延遲", "暂时无法获取延迟", "Latency is temporarily unavailable")</p> }
             else if (latency.Length > 0)
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@LatencyTitle" Points="latency" Unit="ms" ShowDataTable="false" />
+                <TimeSeriesChart Title="@LatencyTitle" Points="latency" Unit="ms" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此群組沒有公開的延遲歷史", "此群组没有公开的延迟历史", "No public latency history for this group")</p> }
         </section>
@@ -62,7 +62,7 @@
             <div class="split">
                 <section class="card">
                     <h2>@T("事件集中日期", "事件集中日期", "Events by day")</h2>
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points" ValueLabel="@ServiceEvents" ComparisonLabel="@DeviceEvents"
+                    <TimeSeriesChart Title="@Title" Points="points" ValueLabel="@ServiceEvents" ComparisonLabel="@DeviceEvents"
                                      ValueColor="#ff9b9f" ComparisonColor="#f6c776" />
                 </section>
                 <section class="card">

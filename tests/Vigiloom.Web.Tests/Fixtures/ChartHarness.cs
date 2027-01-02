@@ -30,7 +30,10 @@ public sealed class ChartHarness : ComponentBase
 {
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
-        builder.AddMarkupContent(0, "<!DOCTYPE html><html lang=\"zh-TW\"><head><meta charset=\"utf-8\"><base href=\"/\"></head><body>");
+        builder.AddMarkupContent(0, """
+            <!DOCTYPE html><html lang="zh-TW"><head><meta charset="utf-8"><base href="/">
+            <link rel="stylesheet" href="/console.css"></head><body>
+            """);
         builder.OpenComponent<TimeSeriesChart>(1);
         builder.AddAttribute(2, nameof(TimeSeriesChart.Title), "延遲");
         builder.AddAttribute(3, nameof(TimeSeriesChart.Unit), "ms");
@@ -38,8 +41,13 @@ public sealed class ChartHarness : ComponentBase
         ServiceStabilityBucket first = new(start, false, 1, 0, 10, false, false) { P95Milliseconds = 10 };
         ServiceStabilityBucket last = first with { Start = start.AddHours(12), MeanMilliseconds = 20, P95Milliseconds = 20 };
         builder.AddAttribute(4, nameof(TimeSeriesChart.Points), ApplicationWorkspace.ChartPoints([first, last]));
+        builder.AddAttribute(5, nameof(TimeSeriesChart.ShowSymbols), false);
         builder.AddComponentRenderMode(new InteractiveAutoRenderMode());
         builder.CloseComponent();
-        builder.AddMarkupContent(5, "<script src=\"/_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js\"></script><script src=\"/_framework/blazor.web.js\"></script></body></html>");
+        builder.AddMarkupContent(6, """
+            <script src="/_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js"></script>
+            <script src="/charts.js" data-module="/Components/TimeSeriesChart.razor.js"></script>
+            <script src="/_framework/blazor.web.js"></script></body></html>
+            """);
     }
 }

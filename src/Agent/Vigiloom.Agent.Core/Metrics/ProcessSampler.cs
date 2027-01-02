@@ -4,8 +4,8 @@ using Vigiloom.Agent.Core.Processes;
 
 namespace Vigiloom.Agent.Core.Metrics;
 
-public sealed record ProcessCounters(int Id, long StartedUtcTicks, TimeSpan CpuTime, long WorkingSetBytes);
-public sealed record ProcessRate(ProcessCounters Counters, double? CpuPercent);
+public sealed record ProcessCounters(int Id, long StartedUtcTicks, TimeSpan CpuTime, long WorkingSetBytes, ProcessIoSnapshot? Disk = null);
+public sealed record ProcessRate(ProcessCounters Counters, double? CpuPercent, double? DiskReadBytesPerSecond = null, double? DiskWriteBytesPerSecond = null);
 public sealed record ProcessSample(IReadOnlyList<ProcessRate> Processes, int UnavailableProcesses, bool Truncated, bool BudgetExhausted = false);
 
 /// <summary>Samples readable processes within the collection budget. CPU percent is relative to one logical CPU.</summary>
@@ -39,6 +39,7 @@ public static class ProcessSampler
                     long started = process.StartTime.ToUniversalTime().Ticks;
                     TimeSpan cpu = process.TotalProcessorTime;
                     long workingSet = process.WorkingSet64;
+                    ProcessIoSnapshot? disk = OperatingSystem.IsLinux() ? LinuxProcessDisk.Read(process.Id) : null;
                     // StartTime is cached independently of Refresh. A fresh object
                     // is required to detect PID reuse across the property reads.
                     Process verification;
@@ -49,7 +50,7 @@ public static class ProcessSampler
                         long verifiedStart = verification.StartTime.ToUniversalTime().Ticks;
                         if (started != verifiedStart) continue;
                         if (started <= 0 || cpu < TimeSpan.Zero || workingSet < 0) { unavailable++; continue; }
-                        samples.Add(new(process.Id, started, cpu, workingSet));
+                        samples.Add(new(process.Id, started, cpu, workingSet, disk));
                     }
                 }
                 // A process can exit or be protected by the OS. Neither means the sampler failed.
@@ -77,7 +78,7 @@ public static class ProcessSampler
 /// <summary>Only calculates CPU for the same PID and start time in consecutive samples.</summary>
 public sealed class ProcessRateTracker(TimeProvider clock)
 {
-    private Dictionary<(int Id, long StartedUtcTicks), TimeSpan> previous = [];
+    private Dictionary<(int Id, long StartedUtcTicks), ProcessCounters> previous = [];
     private long? previousTimestamp;
 
     public void Reset()
@@ -90,16 +91,24 @@ public sealed class ProcessRateTracker(TimeProvider clock)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
         TimeSpan elapsed = previousTimestamp is { } prior ? clock.GetElapsedTime(prior, timestamp) : TimeSpan.Zero;
-        Dictionary<(int, long), TimeSpan>? next = new(current.Count);
+        Dictionary<(int, long), ProcessCounters> next = new(current.Count);
         List<ProcessRate> result = new(current.Count);
         foreach (ProcessCounters? item in current)
         {
             (int Id, long StartedUtcTicks) key = (item.Id, item.StartedUtcTicks);
-            if (!next.TryAdd(key, item.CpuTime)) throw new ArgumentException("Duplicate process identity.", nameof(current));
-            double? percent = null;
-            if (elapsed > TimeSpan.Zero && elapsed <= maximumInterval && previous.TryGetValue(key, out TimeSpan old) && item.CpuTime >= old)
-                percent = (item.CpuTime - old).TotalSeconds / elapsed.TotalSeconds * 100;
-            result.Add(new(item, percent));
+            if (!next.TryAdd(key, item)) throw new ArgumentException("Duplicate process identity.", nameof(current));
+            double? percent = null, read = null, write = null;
+            if (elapsed > TimeSpan.Zero && elapsed <= maximumInterval && previous.TryGetValue(key, out ProcessCounters? old))
+            {
+                if (item.CpuTime >= old.CpuTime)
+                    percent = (item.CpuTime - old.CpuTime).TotalSeconds / elapsed.TotalSeconds * 100;
+                if (old.Disk is { } before && item.Disk is { } after)
+                {
+                    if (after.ReadBytes >= before.ReadBytes) read = (after.ReadBytes - before.ReadBytes) / elapsed.TotalSeconds;
+                    if (after.WriteBytes >= before.WriteBytes) write = (after.WriteBytes - before.WriteBytes) / elapsed.TotalSeconds;
+                }
+            }
+            result.Add(new(item, percent, read, write));
         }
         previous = next;
         previousTimestamp = timestamp;

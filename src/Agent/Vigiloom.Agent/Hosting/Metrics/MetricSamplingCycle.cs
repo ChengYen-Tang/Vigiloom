@@ -5,7 +5,8 @@ using Vigiloom.Contracts.Agent;
 namespace Vigiloom.Agent.Hosting.Metrics;
 
 /// <summary>Serializes one owner's sampling and queueing. A caller must not overlap cycles.</summary>
-internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatchQueue queue, TimeProvider clock, IHostMetricCollector? collectorOverride = null) : IDisposable
+internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatchQueue queue, TimeProvider clock,
+    IHostMetricCollector? collectorOverride = null, ProcessSamples? samples = null) : IDisposable
 {
     private readonly IHostMetricCollector collector = collectorOverride ?? new HostMetricCollector(clock);
     private readonly MetricSamplingSchedule schedule = new(clock);
@@ -50,6 +51,8 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
         }
 
         MetricSamplingDue due = schedule.GetDue(settings);
+        // Leave the first process sample due until inventory selects its transport.
+        if (due.Process && samples?.IsNegotiated(owner) == false) due = due with { Process = false };
         if (!due.Host && !due.Process) return new(null, due.Delay, []);
         List<string> unavailable = new();
         EnqueueResult? status = null;

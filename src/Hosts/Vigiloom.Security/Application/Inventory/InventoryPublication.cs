@@ -96,8 +96,7 @@ internal static class InventoryPublication
             {
                 string key = change.After?.Key ?? change.Before!.Key;
                 batch.Add(new InventoryChangeRecord(snapshot, now, (int)change.Kind, key,
-                    change.Before is null ? null : JsonSerializer.Serialize(change.Before),
-                    change.After is null ? null : JsonSerializer.Serialize(change.After)));
+                    ChangeJson(change.Before), ChangeJson(change.After)));
                 if (batch.Count == 128) await SaveBatchAsync();
             }
             if (batch.Count > 0) await SaveBatchAsync();
@@ -115,6 +114,10 @@ internal static class InventoryPublication
             }
         }
     }
+
+    // Usage is transient even when a real process identity change is recorded.
+    private static string? ChangeJson(InventoryEntry? item) =>
+        item is null ? null : JsonSerializer.Serialize(item.Usage is null ? item : item with { Usage = null });
 
     internal static async Task<InventoryChunk[]?> ReadVerifiedAsync(SecurityAnalysisDbContext db,
         InventorySnapshot snapshot, CancellationToken cancellationToken)

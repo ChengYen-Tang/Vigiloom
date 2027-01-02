@@ -201,8 +201,8 @@ else
                 <h2><span class="step-number">2</span>@T("安裝並加入", "安装并加入", "Install and enroll")</h2>
                 <p class="muted">@T("解壓下載的套件，以系統管理員身分執行指令。", "解压下载的软件包，以管理员身份运行命令。", "Extract the package, then run the command as an administrator.")</p>
                 <div class="install-command" data-copy-block><small>@(effectivePlatform == "Linux" ? "Shell" : "PowerShell")</small>
-                    <code id="install-command" data-copy-source>@(effectivePlatform == "Linux" ? "sudo bash ./install.sh" : "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1")</code>
-                    <div><button class="button" type="button" data-copy-text aria-describedby="install-command">@T("複製安裝指令", "复制安装命令", "Copy install command")</button></div>
+                    <code id="install-command">@(effectivePlatform == "Linux" ? "sudo bash ./install.sh" : "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1")</code>
+                    <div><button class="button" type="button" data-copy-code aria-describedby="install-command">@T("複製安裝指令", "复制安装命令", "Copy install command")</button></div>
                     <small role="status" data-copy-feedback data-success="@T("已複製", "已复制", "Copied")" data-manual="@T("請手動複製指令", "请手动复制命令", "Select and copy the command")"></small>
                 </div>
                 <small>@T("依提示輸入平台網址和 Vigiloom 管理員帳密。", "按提示输入平台网址和 Vigiloom 管理员账号密码。", "Enter the platform URL and your Vigiloom administrator credentials when prompted.")</small>

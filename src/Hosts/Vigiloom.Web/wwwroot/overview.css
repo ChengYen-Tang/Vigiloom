@@ -1,0 +1,91 @@
+.monitoring-overview > .split { align-items: stretch; }
+.host-pressure, .stability-grid { font-variant-numeric: tabular-nums; grid-template-columns: minmax(0, 1fr); }
+.pressure-picker { display: inline-flex; padding: 4px; border-radius: 24px; background: var(--rail); }
+.pressure-picker label { position: relative; color: var(--muted); cursor: pointer; font-size: 14px; border-radius: 20px; padding: 6px 16px; }
+.pressure-picker input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pressure-picker label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.pressure-picker label:has(:checked) { background: var(--active); color: var(--accent); }
+.pressure-picker label:hover { color: var(--text); }
+.pressure-body.with-plot { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.pressure-ranking { display: none; --bar: var(--accent); }
+.pressure-ranking[data-metric=Memory] { --bar: var(--blue); }
+.pressure-ranking[data-metric=Disk] { --bar: #e1baff; }
+.host-pressure:has([value=Cpu]:checked) [data-metric=Cpu],
+.host-pressure:has([value=Memory]:checked) [data-metric=Memory],
+.host-pressure:has([value=Disk]:checked) [data-metric=Disk] { display: block; }
+.pressure-ranking .heading { margin-bottom: 8px; }
+.pressure-row, .stability-line {
+    display: grid;
+    grid-template-columns: minmax(96px, 1fr) minmax(48px, 1.6fr) 52px max-content;
+    gap: 16px;
+    align-items: center;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 14px;
+    min-height: 44px;
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+}
+.pressure-row + .pressure-row { border-top: 1px solid var(--border); }
+.pressure-row:hover, .stability-row:hover { color: var(--accent); background: var(--raised); }
+.pressure-row > small, .pressure-row strong, .stability-line > :last-child { text-align: right; }
+.pressure-row > small { white-space: nowrap; }
+.pressure-row strong { color: var(--bar); }
+.pressure-name small { display: block; }
+.pressure-track { background: var(--raised); }
+.pressure-track, .pressure-track > span { height: 8px; display: block; border-radius: 8px; }
+.pressure-track > span { background: var(--bar); }
+.host-pressure summary, .stability-grid summary { font-size: 14px; color: var(--accent); padding: 8px 0; }
+.load-distribution { padding-left: 24px; border-left: 1px solid var(--border); }
+.load-plot {
+    position: relative;
+    height: 164px;
+    margin: 16px 12px 4px 32px;
+    border: 1px solid var(--border);
+    background: linear-gradient(to right, var(--border) 1px, transparent 1px) center / 50% 100%,
+                linear-gradient(var(--border) 1px, transparent 1px) center / 100% 50%;
+    background-position: left top;
+}
+.plot-tick, .plot-axis { color: var(--muted); font-size: 12px; }
+.plot-tick { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); }
+.plot-tick.top { top: 0; }
+.plot-tick.mid { top: 50%; }
+.plot-tick.bottom { top: 100%; }
+.plot-axis { display: flex; justify-content: space-between; margin-left: 28px; }
+.plot-label { display: block; text-align: center; }
+.load-point { position: absolute; transform: translate(-50%, 50%); width: 20px; height: 20px; display: grid; place-items: center; }
+.load-point::before { content: ""; width: 10px; height: 10px; background: #78f5e0c9; border: 1px solid var(--accent); border-radius: 50%; }
+.load-point:is(:hover,:focus-visible) { z-index: 2; }
+.load-point:is(:hover,:focus-visible)::before { outline: 2px solid var(--text); outline-offset: 2px; }
+.point-tip { position: absolute; bottom: 24px; left: 0; display: none; width: min(168px, 40vw); padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-size: 13px; overflow-wrap: anywhere; pointer-events: none; }
+.point-tip.align-end { left: auto; right: 0; }
+.load-point:is(:hover,:focus-visible) .point-tip { display: block; }
+.stability-key, .stability-key small { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.stability-key { gap: 16px; }
+.stability-key i { width: 12px; height: 12px; }
+.stability-grid i { border-radius: 3px; background: #50647b; }
+.stability-grid .Healthy { background: #279783; }
+.stability-grid .Degraded { background: var(--warn); }
+.stability-grid .Unhealthy { background: #ff838f; }
+.stability-line { grid-template-columns: minmax(144px, 19%) minmax(0, 1fr) 112px; min-height: 32px; }
+.stability-labels { min-height: 20px; padding: 0; }
+.stability-axis, .stability-cells { display: flex; justify-content: space-between; gap: 3px; }
+.stability-cells i { flex: 1; height: 18px; }
+.stability-cells i:hover { outline: 2px solid var(--text); }
+.stability-footer { padding-top: 8px; border-top: 1px solid var(--border); }
+@media (max-width: 1120px) {
+    .pressure-body.with-plot { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .load-distribution { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--border); }
+}
+@media (max-width: 740px) {
+    .host-pressure, .stability-grid { padding: 16px; }
+    .pressure-row { grid-template-columns: minmax(0, 1fr) 52px auto; gap: 4px 8px; padding: 8px 0; }
+    .pressure-track { grid-area: 2 / 1 / 3 / -1; }
+    .pressure-picker label { padding-inline: 12px; }
+    .stability-line { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+    .stability-axis, .stability-cells { grid-area: 2 / 1 / 3 / -1; gap: 2px; }
+    .stability-key { gap: 8px; }
+    .stability-key small { gap: 4px; }
+    .stability-cells i { border-radius: 2px; height: 14px; }
+    .stability-axis span:nth-child(even) { display: none; }
+}

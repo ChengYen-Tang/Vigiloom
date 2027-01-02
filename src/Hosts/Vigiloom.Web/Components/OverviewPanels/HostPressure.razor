@@ -1,0 +1,115 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+
+<section class="card host-pressure" aria-labelledby="host-pressure-heading">
+    <div class="heading">
+        <div class="actions">
+            <h2 id="host-pressure-heading">@T("主機負載", "主机负载", "Host load")</h2>
+            <small>@T("區間內最新量測", "区间内最新测量", "Latest in range")</small>
+        </div>
+        @if (Data.Hosts is { Count: > 0 })
+        {
+            <div class="pressure-picker" role="radiogroup" aria-label="@T("排名依據", "排名依据", "Rank by")" id="pressure-picker" data-permanent>
+                @foreach (Metric metric in Metrics)
+                {
+                    <label><input type="radio" name="pressure" value="@metric" checked="@(metric == Metric.Cpu)" />@Label(metric)</label>
+                }
+            </div>
+        }
+    </div>
+    @if (Data.Hosts is null)
+    {
+        <p class="muted" role="status">@T("暫時無法取得主機效能", "暂时无法取得主机性能", "Host metrics are temporarily unavailable")</p>
+    }
+    else if (Data.Hosts.Count == 0)
+    {
+        <p class="muted">@T("所選時段尚無主機效能資料", "所选时段暂无主机性能数据", "No host samples in this period")</p>
+    }
+    else
+    {
+        <div class="pressure-body @(paired.Length > 1 ? "with-plot" : "")">
+            @foreach (Metric metric in Metrics)
+            {
+                HostLoad[] ranked = Data.Hosts.Where(row => Value(row, metric).HasValue)
+                    .OrderByDescending(row => Value(row, metric)).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+                <div class="pressure-ranking" data-metric="@metric">
+                    <div class="heading">
+                        <small>@Label(metric) · @T("使用率", "使用率", "Usage") · @ranked.Length / @Data.RegisteredHosts Agent</small>
+                        <small>@T("量測時間", "测量时间", "Sampled") · @LocalTime.Label</small>
+                    </div>
+                    @if (ranked.Length == 0)
+                    {
+                        <p class="muted">@T("此指標沒有量測資料", "此指标没有测量数据", "No samples for this metric")</p>
+                    }
+                    @foreach (HostLoad host in ranked.Take(5)) { @Rank(host, metric) }
+                    @if (ranked.Length > 5)
+                    {
+                        <details data-live-detail="@($"pressure-{metric}")">
+                            <summary>@T("更多排名", "更多排名", "More hosts") (+@(Math.Min(10, ranked.Length) - 5))</summary>
+                            @foreach (HostLoad host in ranked.Skip(5).Take(5)) { @Rank(host, metric) }
+                        </details>
+                    }
+                </div>
+            }
+            @if (paired.Length > 1)
+            {
+                <div class="load-distribution">
+                    <div class="heading">
+                        <small>@Label(Metric.Memory) (%)</small>
+                        <small>@(paired.Length > 60 ? T("高負載前 60 台", "高负载前 60 台", "60 highest loads") : T("CPU 與記憶體", "CPU 与内存", "CPU and memory")) · @Math.Min(60, paired.Length) / @Data.RegisteredHosts</small>
+                    </div>
+                    <div class="load-plot">
+                        <span class="plot-tick top">100</span><span class="plot-tick mid">50</span><span class="plot-tick bottom">0</span>
+                        @foreach (HostLoad host in paired.Take(60))
+                        {
+                            string caption = $"{host.Name} · CPU {host.Cpu:0.#}% · {Label(Metric.Memory)} {host.Memory:0.#}% · {LocalTime.Format(host.CpuAt)} / {LocalTime.Format(host.MemoryAt, "HH:mm")} {LocalTime.Label}";
+                            <a class="load-point" style="@Position(host)" href="@Link(host)" aria-label="@caption">
+                                <span class="point-tip @(host.Cpu > 50 ? "align-end" : "")">@caption</span>
+                            </a>
+                        }
+                    </div>
+                    <div class="plot-axis"><span>0</span><span>50</span><span>100</span></div>
+                    <small class="plot-label">CPU (%)</small>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public OverviewInsights Data { get; set; } = default!;
+    [Parameter] public Guid? Group { get; set; }
+    private enum Metric { Cpu, Memory, Disk }
+    private static readonly Metric[] Metrics = Enum.GetValues<Metric>();
+    private HostLoad[] paired = [];
+
+    protected override void OnParametersSet() =>
+        paired = Data.Hosts?.Where(host => host.Cpu.HasValue && host.Memory.HasValue &&
+            host.CpuAt is { } cpu && host.MemoryAt is { } memory && (cpu - memory).Duration() <= TimeSpan.FromMinutes(1))
+            .OrderByDescending(host => Math.Max(host.Cpu!.Value, host.Memory!.Value)).ToArray() ?? [];
+
+    private static string Label(Metric metric) => metric switch
+    {
+        Metric.Cpu => "CPU",
+        Metric.Memory => T("記憶體", "内存", "Memory"),
+        _ => T("磁碟", "磁盘", "Disk")
+    };
+    private static double? Value(HostLoad host, Metric metric) => metric switch
+    {
+        Metric.Cpu => host.Cpu, Metric.Memory => host.Memory, _ => host.Disk
+    };
+    private static string Position(HostLoad host) => FormattableString.Invariant($"left:{host.Cpu:0.##}%;bottom:{host.Memory:0.##}%");
+    private string Link(HostLoad host) => $"/devices/{host.DeviceId:D}?tab=performance&minutes={(int)(Data.Until - Data.From).TotalMinutes}" +
+        (Group is Guid id ? $"&group={id:D}" : "");
+    private RenderFragment Rank(HostLoad host, Metric metric) => @<a class="pressure-row" href="@Link(host)">
+        <span class="pressure-name">
+            @host.Name
+            @if (metric == Metric.Disk && host.FreeBytes is double free)
+            {
+                <small>@host.Volume · @T("剩餘", "剩余", "Free") @(free >= 1073741824 ? $"{free / 1073741824:0.#} GiB" : $"{free / 1048576:0.#} MiB")</small>
+            }
+        </span>
+        <span class="pressure-track"><span style="@FormattableString.Invariant($"width:{Value(host, metric):0.##}%")"></span></span>
+        <strong>@Value(host, metric)?.ToString("0.#")%</strong>
+        <small>@LocalTime.Format(metric switch { Metric.Cpu => host.CpuAt, Metric.Memory => host.MemoryAt, _ => host.DiskAt })</small>
+    </a>;
+}

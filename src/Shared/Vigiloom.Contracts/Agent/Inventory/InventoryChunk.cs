@@ -89,7 +89,8 @@ public sealed record InventoryEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? UpdateSupersededIds = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MacAddress = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RpmSecurityUpdate>? RpmUpdates = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RpmRelease = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RpmRelease = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProcessUsage? Usage = null)
 {
     [JsonIgnore]
     public int MemberCount => (Members?.Count ?? 0) + (UpdateCves?.Count ?? 0) + (UpdateKbs?.Count ?? 0) +
@@ -119,6 +120,7 @@ public static class InventoryChunkCodec
     public const int WindowsUpdateSchemaVersion = 9;
     public const int WindowsUpdateRelationshipsSchemaVersion = 10;
     public const int RpmUpdateSchemaVersion = 14;
+    public const int ProcessUsageSchemaVersion = 16;
     public const string MaskedArgumentsSuffix = " [arguments hidden]";
     public const int MaximumItemsPerChunk = 100;
     public const int MaximumChunks = 1024;
@@ -141,7 +143,7 @@ public static class InventoryChunkCodec
     // The source-specific check still runs after decoding the selected inventory format.
     public static bool SupportsVersion(int version) => version is SchemaVersion or ProcessSchemaVersion or
         DpkgSourceSchemaVersion or WindowsReleaseSchemaVersion or WindowsUpdateSchemaVersion or
-        WindowsUpdateRelationshipsSchemaVersion or RpmUpdateSchemaVersion;
+        WindowsUpdateRelationshipsSchemaVersion or RpmUpdateSchemaVersion or ProcessUsageSchemaVersion;
 
     public static byte[] Serialize(InventoryChunk chunk)
     {
@@ -174,7 +176,7 @@ public static class InventoryChunkCodec
             chunk.TotalBytes < 2L * chunk.ChunkCount || (chunk.TotalItems > 0 && chunk.TotalItems < chunk.ChunkCount) ||
             chunk.Digest is not { Length: 32 } || chunk.Items is not { Count: <= MaximumItemsPerChunk } ||
             chunk.Items.Count > chunk.TotalItems) return false;
-        if (chunk.PartialReason is { } reason && (chunk.SchemaVersion != ProcessSchemaVersion || chunk.Outcome != InventoryOutcome.Partial ||
+        if (chunk.PartialReason is { } reason && (chunk.SchemaVersion is not (ProcessSchemaVersion or ProcessUsageSchemaVersion) || chunk.Outcome != InventoryOutcome.Partial ||
             reason == 0 || (reason & ~(InventoryPartialReason.Other | InventoryPartialReason.AccessDenied | InventoryPartialReason.ToolUnavailable | InventoryPartialReason.OwnerUnavailable | InventoryPartialReason.Truncated)) != 0)) return false;
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
@@ -218,7 +220,9 @@ public static class InventoryChunkCodec
                 item.ParentProcessId is < 0 || item.OwningProcessId is < 0 || item.Port is < 0 or > 65535 ||
                 item.ProcessStartedAt is { } processStart && (processStart == default || processStart.Offset != TimeSpan.Zero) ||
                 item.OwningProcessStartedAt is { } ownerStart && (ownerStart == default || ownerStart.Offset != TimeSpan.Zero) ||
-                chunk.SchemaVersion != ProcessSchemaVersion && HasProcessFields(item) ||
+                chunk.SchemaVersion is not (ProcessSchemaVersion or ProcessUsageSchemaVersion) && HasProcessFields(item) ||
+                item.Usage is { } usage && (chunk.SchemaVersion != ProcessUsageSchemaVersion || !usage.ValidFor(item.ProcessStartedAt, chunk.ObservedAt)) ||
+                item.OwningProcessStartedAt.HasValue && (chunk.Source != InventorySource.HostListeners || item.OwningProcessId is not > 0) ||
                 chunk.Source != InventorySource.HostProcesses && (item.CommandLine is not null || item.ExecutablePath is not null) ||
                 item.BootedAt is { } boot && (boot == default || boot.Offset != TimeSpan.Zero) ||
                 item.Members is { Count: > MaximumMembers } || item.Members?.Any(member => !ValidText(member, MaximumMemberLength, false)) == true ||
@@ -247,7 +251,8 @@ public static class InventoryChunkCodec
         InventorySource.LinuxDpkg => version is SchemaVersion or DpkgSourceSchemaVersion,
         InventorySource.HostSystem => version is SchemaVersion or WindowsReleaseSchemaVersion or WindowsUpdateSchemaVersion,
         InventorySource.WindowsUpdate => version is WindowsUpdateSchemaVersion or WindowsUpdateRelationshipsSchemaVersion,
-        >= InventorySource.HostProcesses and <= InventorySource.HostListeners => version == ProcessSchemaVersion,
+        InventorySource.HostProcesses => version is ProcessSchemaVersion or ProcessUsageSchemaVersion,
+        InventorySource.HostServices or InventorySource.HostListeners => version == ProcessSchemaVersion,
         _ => version == SchemaVersion
     };
 

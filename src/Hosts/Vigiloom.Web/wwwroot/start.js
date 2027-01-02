@@ -144,10 +144,10 @@ async function copyText(source) {
 }
 
 document.addEventListener("click", async ({ target }) => {
-    const button = target instanceof Element ? target.closest("[data-copy-text]") : null;
+    const button = target instanceof Element ? target.closest("[data-copy-code]") : null;
     if (!button) return;
     const block = button.closest("[data-copy-block]");
-    const source = block?.querySelector("[data-copy-source]");
+    const source = block?.querySelector("code, textarea[data-copy-source]");
     const feedback = block?.querySelector("[data-copy-feedback]");
     if (!source || !feedback) return;
     feedback.textContent = "";

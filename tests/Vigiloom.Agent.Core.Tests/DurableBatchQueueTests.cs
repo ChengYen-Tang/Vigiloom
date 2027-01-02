@@ -66,7 +66,35 @@ public sealed class DurableBatchQueueTests(TestContext context)
     }
 
     [TestMethod]
-    public async Task RpmQueueKeepsFormatFenceUntilSnapshotAcknowledgement()
+    public void ProcessSnapshotUsesOneFormatAcrossChunksAndRejectsInvalidSamples()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        InventoryEntry[] entries = Enumerable.Range(1, InventoryChunkCodec.MaximumItemsPerChunk + 1)
+            .Select(id => new InventoryEntry($"p{id}", "worker", NumericId: (uint)id, ProcessStartedAt: now.AddMinutes(-1))).ToArray();
+        ProcessUsage usage = new(now, 123, 200, 0, null);
+        entries[^1] = entries[^1] with { Usage = usage };
+        IReadOnlyList<QueuedBatch> batches = InventoryChunkBuilder.Build(Guid.CreateVersion7(), 1, InventorySource.HostProcesses,
+            now, now, InventoryOutcome.Partial, entries, InventoryPartialReason.AccessDenied);
+        Assert.HasCount(2, batches);
+        foreach (QueuedBatch batch in batches)
+        {
+            Assert.IsTrue(AgentBatchClient.MatchesQueueEntry(batch, out int schema));
+            Assert.AreEqual(InventoryChunkCodec.ProcessUsageSchemaVersion, schema);
+        }
+        Assert.IsTrue(InventoryChunkCodec.TryRead(batches[^1].Payload, out InventoryChunk? last));
+        Assert.IsNotNull(last);
+        Assert.AreEqual(usage, last.Items.Single().Usage);
+        Assert.ThrowsExactly<ArgumentException>(() => InventoryChunkCodec.Serialize(last with { SchemaVersion = InventoryChunkCodec.ProcessSchemaVersion }));
+        foreach (ProcessUsage invalid in new[] { usage with { SampledAt = now.AddSeconds(1) },
+            usage with { SampledAt = now.AddMinutes(-2) }, usage with { CpuPercent = double.NaN },
+            usage with { WorkingSetBytes = -1 }, usage with { DiskReadBytesPerSecond = -1 } })
+            Assert.ThrowsExactly<ArgumentException>(() => InventoryChunkCodec.Serialize(last with { Items = [entries[^1] with { Usage = invalid }] }));
+    }
+
+    [TestMethod]
+    [DataRow(InventorySource.LinuxRpm, 11L)]
+    [DataRow(InventorySource.HostProcesses, 12L)]
+    public async Task QueueKeepsFormatFenceUntilSnapshotAcknowledgement(InventorySource source, long format)
     {
         CancellationToken token = context.CancellationToken;
         string root = Path.Combine(AppContext.BaseDirectory, $"rpm-{Guid.CreateVersion7():N}");
@@ -81,14 +109,15 @@ public sealed class DurableBatchQueueTests(TestContext context)
             AgentSettingsOwner owner = new(id, server, vault.StateDirectory);
             DurableBatchQueue queue = new(vault, id);
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            const InventorySource source = InventorySource.LinuxRpm;
-            IReadOnlyList<QueuedBatch> batches = InventoryChunkBuilder.Build(snapshot, 1, source, now, now, InventoryOutcome.Complete,
-                [new("lib:x86_64:0:1-1", "lib", "0:1-1", "x86_64", RpmUpdates: [], RpmRelease: "fedora:42")]);
+            InventoryEntry entry = source == InventorySource.LinuxRpm
+                ? new("lib:x86_64:0:1-1", "lib", "0:1-1", "x86_64", RpmUpdates: [], RpmRelease: "fedora:42")
+                : new("p1", "worker", NumericId: 1, ProcessStartedAt: now, Usage: new(now, 8192, 30));
+            IReadOnlyList<QueuedBatch> batches = InventoryChunkBuilder.Build(snapshot, 1, source, now, now, InventoryOutcome.Complete, [entry]);
             Assert.AreEqual(EnqueueResult.Queued, await queue.EnqueueInventoryForOwnerAsync(batches, owner, source, 1, snapshot, token));
-            Assert.AreEqual(11L, QueueFormat());
+            Assert.AreEqual(format, QueueFormat());
             DurableBatchQueue reopened = new(vault, id);
             Assert.IsTrue(await reopened.AcknowledgeAsync(batches[0].BatchId, token));
-            Assert.AreEqual(11L, QueueFormat());
+            Assert.AreEqual(format, QueueFormat());
             InventorySourceStatus complete = new(source, 1, null, 1, InventoryOutcome.Complete, InventoryCompletion.Complete, null, snapshot);
             InventoryReconcileResult result = await reopened.ReconcileInventoryAsync(owner, new(source, 1, snapshot),
                 new(InventoryStatusResultKind.Success, [complete], owner), token);

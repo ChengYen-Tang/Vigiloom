@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
@@ -114,7 +115,13 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
     private sealed record LogReport(DateTimeOffset? ReceivedAt, int HeartbeatSafetyIntervalSeconds, string? Json);
     private sealed record Receipt(DateTimeOffset EnqueuedAt, DateTimeOffset ReceivedAt, long RowId);
     private sealed record Heartbeat(long RowId, Guid Id, Guid DeviceId, long DeviceGeneration, DateTimeOffset? LastHeartbeatAt,
-        int HeartbeatSafetyIntervalSeconds, string? RuntimeVersion, string? Modules);
+        int HeartbeatSafetyIntervalSeconds, string? RuntimeVersion, string? Modules,
+        DateTimeOffset? First, DateTimeOffset? Interrupted, DateTimeOffset? Recovered, DateTimeOffset? PreviousRecovery);
+
+    private static readonly Expression<Func<HostAgentStatus, Heartbeat>> ReadHeartbeat =
+        x => new Heartbeat(x.RowId, x.Id, x.DeviceId, x.DeviceGeneration, x.LastHeartbeatAt,
+            x.HeartbeatSafetyIntervalSeconds, x.RuntimeVersion, x.RuntimeModuleFailuresJson,
+            x.FirstHeartbeatAt, x.LastInterruptedAt, x.LastRecoveredAt, x.PreviousRecoveredAt);
 
     public async Task<IReadOnlyList<AgentConnectionStatus>> GetRecentAsync(
         Func<Guid[], Task<DeviceAgentOverview[]>> bindings, CancellationToken token)
@@ -133,9 +140,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
                 if (before.HasValue)
                     query = query.Where(x => x.LastHeartbeatAt < before || x.LastHeartbeatAt == before && x.RowId < row);
                 batch = await query.OrderByDescending(x => x.LastHeartbeatAt).ThenByDescending(x => x.RowId)
-                    .Take(batchSize).Select(x => new Heartbeat(x.RowId, x.Id,
-                        x.DeviceId, x.DeviceGeneration, x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds,
-                        x.RuntimeVersion, x.RuntimeModuleFailuresJson)).ToArrayAsync(token);
+                    .Take(batchSize).Select(ReadHeartbeat).ToArrayAsync(token);
             }
             if (batch.Length == 0) break;
             // A reinstalled Agent can leave older heartbeats. Only current, eligible bindings count.
@@ -163,8 +168,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         Guid[] ids = devices.Where(x => x.Device.Eligible && x.Registration is not null).Select(x => x.Registration!.Id).ToArray();
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         Dictionary<Guid, Heartbeat> statuses = await db.AgentStatuses.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .Select(x => new Heartbeat(x.RowId, x.Id, x.DeviceId, x.DeviceGeneration, x.LastHeartbeatAt,
-                x.HeartbeatSafetyIntervalSeconds, x.RuntimeVersion, x.RuntimeModuleFailuresJson))
+            .Select(ReadHeartbeat)
             .ToDictionaryAsync(x => x.Id, token);
         DateTimeOffset now = clock.GetUtcNow();
         return devices.ToDictionary(x => x.Device.DeviceId, item =>
@@ -183,12 +187,15 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
 
     private static AgentConnectionStatus Connection(Guid deviceId, AgentRegistrationSummary registration, Heartbeat? status, DateTimeOffset now)
     {
-        int timeout = Math.Max(AgentMonitoring.OfflineAfterSeconds, (status?.HeartbeatSafetyIntervalSeconds ?? 30) * 3);
+        int timeout = AgentConnectionStatus.TimeoutSeconds(status?.HeartbeatSafetyIntervalSeconds ?? 30);
+        DateTimeOffset from = now.AddDays(-1);
         DateTimeOffset? last = status?.LastHeartbeatAt;
         AgentConnectionState state = AgentConnectionStatus.Evaluate(registration.CreatedAt, last, timeout, now);
         return new AgentConnectionStatus(deviceId, state, last, timeout)
         {
             RuntimeVersion = status?.RuntimeVersion,
+            Changes = status is not null && (status.First >= from || status.Recovered >= from)
+                ? new(status.First, status.Interrupted, status.Recovered, status.PreviousRecovery) : null,
             FailedModuleCount = Domain.AgentStatus.ReadModules(status?.Modules)?.Failures?.Count
         };
     }
@@ -206,7 +213,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             throw new InvalidOperationException("Host status does not match the current Agent registration.");
         HostInboxState? inbox = await db.InboxStates.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registration.Id, token);
         DateTimeOffset now = clock.GetUtcNow();
-        int offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
+        int offlineAfter = AgentConnectionStatus.TimeoutSeconds(agent.HeartbeatSafetyIntervalSeconds);
         DateTimeOffset basis = agent.LastHeartbeatAt ?? registration.CreatedAt;
         AgentConnectionState state = basis > now ? AgentConnectionState.ClockUncertain
             : now - basis >= TimeSpan.FromSeconds(offlineAfter) ? AgentConnectionState.Offline

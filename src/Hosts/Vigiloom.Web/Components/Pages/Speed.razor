@@ -55,7 +55,7 @@
             }
             @if (history.Trend.Count > 0)
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps"
+                <TimeSeriesChart Title="@TrendTitle" Points="points" Unit="Mbps"
                                  ValueLabel="@Download" ValueColor="#78f5e0" ComparisonLabel="@Upload" ComparisonColor="#ffb570" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此期間沒有趨勢資料", "此期间没有趋势数据", "No trend data for this period")</p> }

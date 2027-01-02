@@ -12,6 +12,7 @@ using Vigiloom.Infrastructure.Clients.Resources;
 using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Mcp;
 using Vigiloom.Mcp.Tools;
+using Vigiloom.Mcp.Tools.Virtualization;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Mcp");
@@ -65,6 +66,7 @@ builder.Services.AddMcpServer(options => options.ServerInstructions = GuideCatal
     .WithTools<PingSettingsTools>()
     .WithTools<SpeedSettingsTools>()
     .WithTools<HostTools>()
+    .WithTools<VirtualizationTools>()
     .WithTools<LogSourceTools>()
     .WithTools<AgentPolicyTools>()
     .WithTools<MetricThresholdTools>()

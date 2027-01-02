@@ -87,7 +87,7 @@
         {
             <small class="warn" role="status">@T("無法取得完整趨勢，僅顯示可用樣本", "无法获取完整趋势，仅显示可用样本", "Full trend unavailable. Showing available samples only.")</small>
         }
-        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Cpu" Unit="%" Points="points" ValueColor="#7dbbff" ShowSymbols="false" Height="230px" ShowDataTable="false" />
+        <TimeSeriesChart Title="@Cpu" Unit="%" Points="points" ValueColor="#7dbbff" ShowSymbols="false" Height="230px" ShowDataTable="false" />
     }
     @if (metricError is null)
     {
