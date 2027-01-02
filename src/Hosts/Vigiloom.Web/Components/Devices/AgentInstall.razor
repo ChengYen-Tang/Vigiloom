@@ -290,8 +290,16 @@ else
                         releases = await Releases.GetAsync(ReleasePage.Value, token);
                         string[] versions = releases.Items.Select(item => item.Version).Distinct().ToArray();
                         if (versions.Length > 0)
-                            cached = (await Packages.GetVersionsAsync(versions, token)).Where(item => item.Cached)
-                                .Select(item => (item.Version, item.RuntimeIdentifier, item.Sha256.ToLowerInvariant(), item.Size)).ToHashSet();
+                        {
+                            cached.Clear();
+                            foreach (AgentPackageView item in await Packages.GetVersionsAsync(versions, token))
+                            {
+                                if (!item.Cached) continue;
+                                cached.Add((item.Version, item.RuntimeIdentifier, item.Sha256.ToLowerInvariant(), item.Size));
+                                if (item.Installer is { } installer)
+                                    cached.Add((item.Version, item.RuntimeIdentifier, installer.Sha256.ToLowerInvariant(), installer.Size));
+                            }
+                        }
                     }
                     return;
                 }

@@ -16,6 +16,31 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
     {
         AgentReleaseAsset? asset = await releases.GetAssetAsync(version, runtimeIdentifier, token);
         if (asset is null) return false;
+        if (asset.IsInstaller)
+        {
+            if (installers is null) return false;
+            await installers.CacheAsync(version, asset, token, progress, (update, path) =>
+                SaveAsync(version, update, destination =>
+                {
+                    File.Move(path, destination);
+                    return Task.CompletedTask;
+                }, token));
+            return true;
+        }
+
+        await SaveAsync(version, asset, path => releases.DownloadAsync(version, asset, path, token, progress), token);
+        if (installers is not null && !installers.IsCached(version, runtimeIdentifier))
+        {
+            try { await installers.CacheAsync(version, runtimeIdentifier, token, progress); }
+            catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
+            { logger?.LogWarning(error, "Could not cache the installer for Agent version {Version} and platform {Platform}.", version, runtimeIdentifier); }
+        }
+        return true;
+    }
+
+    private async Task SaveAsync(string version, AgentReleaseAsset asset, Func<string, Task> writeArchive, CancellationToken token)
+    {
+        string runtimeIdentifier = asset.RuntimeIdentifier;
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         AgentPackage? package = await db.AgentPackages.SingleOrDefaultAsync(p => p.Version == version && p.RuntimeIdentifier == runtimeIdentifier, token);
         if (package is not null && (package.Sha256 != asset.Sha256 || package.Size != asset.Size))
@@ -38,20 +63,13 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
                 package.ManifestSha256 = manifestHash;
             }
         }
-        await files.SaveAsync(version, asset, manifestHash, manifest, releases, token, progress);
-        if (installers is not null && !installers.IsCached(version, runtimeIdentifier))
-        {
-            try { await installers.CacheAsync(version, runtimeIdentifier, token, progress); }
-            catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
-            { logger?.LogWarning(error, "Could not cache the installer for Agent version {Version} and platform {Platform}.", version, runtimeIdentifier); }
-        }
+        await files.SaveAsync(asset, manifestHash, manifest, writeArchive, token);
         if (package is null)
         {
             db.AgentPackages.Add(new AgentPackage { Id = Guid.CreateVersion7(), Version = version, RuntimeIdentifier = runtimeIdentifier,
                 Sha256 = asset.Sha256, ManifestSha256 = manifestHash, Size = asset.Size });
         }
         await db.SaveChangesAsync(token);
-        return true;
     }
 
     public async Task<AgentPackagePage> ListAsync(int page, CancellationToken token)
@@ -71,10 +89,18 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
     {
         if (versions.Length == 0) return [];
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.AgentPackages.AsNoTracking().Where(p => versions.Contains(p.Version))
-            .Select(p => new { p.Id, p.Version, p.RuntimeIdentifier, p.Size, p.Sha256, p.ManifestSha256 }).ToArrayAsync(token);
-        return rows.Select(p => new AgentPackageView(p.Id, p.Version, p.RuntimeIdentifier, p.Size, p.Sha256)
-            { Cached = files.IsCached(p.Sha256, p.ManifestSha256) }).ToArray();
+        AgentPackage[] rows = await db.AgentPackages.AsNoTracking().Where(p => versions.Contains(p.Version)).ToArrayAsync(token);
+        List<AgentPackageView> items = new(rows.Length);
+        foreach (AgentPackage row in rows)
+        {
+            bool cached = files.IsCached(row.Sha256, row.ManifestSha256);
+            items.Add(new AgentPackageView(row.Id, row.Version, row.RuntimeIdentifier, row.Size, row.Sha256)
+            {
+                Cached = cached,
+                Installer = cached && installers is not null ? await installers.MetadataAsync(row.Version, row.RuntimeIdentifier, token) : null
+            });
+        }
+        return items;
     }
 
     public async Task<AgentPackageRemovalResult> RemoveAsync(Guid packageId, CancellationToken token)

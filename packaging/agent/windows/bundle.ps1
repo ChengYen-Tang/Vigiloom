@@ -37,9 +37,10 @@ $stage = [IO.Path]::GetFullPath((Join-Path $output ('.vigiloom-bundle-' + [Guid]
 if (-not $stage.StartsWith($output + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid staging path.' }
 $createdArtifact = $false
 try {
-    [void](New-Item -ItemType Directory -Path (Join-Path $stage 'payload\agent'), (Join-Path $stage 'payload\updater') -Force)
-    Copy-Item -Path (Join-Path $agent '*') -Destination (Join-Path $stage 'payload\agent') -Recurse -Force
-    Copy-Item -Path (Join-Path $updater '*') -Destination (Join-Path $stage 'payload\updater') -Recurse -Force
+    [void](New-Item -ItemType Directory -Path $stage)
+    $packager = Join-Path $PSScriptRoot '..\..\..\tools\agent-release\package.py'
+    & python $packager --publish-directory $agent --updater-directory $updater --output-directory $stage --rid "win-$architecture$Suffix"
+    if ($LASTEXITCODE -ne 0) { throw 'Agent package creation failed.' }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1'), (Join-Path $PSScriptRoot 'platform.ps1'),
         (Join-Path $PSScriptRoot 'native.ps1'), (Join-Path $PSScriptRoot 'service-operations.ps1'), (Join-Path $PSScriptRoot 'remove.ps1'), (Join-Path $PSScriptRoot 'restore.ps1'), (Join-Path $PSScriptRoot 'change-server.ps1'),
         (Join-Path $PSScriptRoot 'repair-updater.ps1'), (Join-Path $PSScriptRoot 'grant-sysmon-read.ps1'), (Join-Path $PSScriptRoot 'install-dependencies.ps1') -Destination $stage
@@ -50,7 +51,8 @@ try {
         try {
             Get-ChildItem -LiteralPath $stage -Recurse -File -Force | ForEach-Object {
                 $name = $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
-                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $name, [IO.Compression.CompressionLevel]::Optimal)
+                $level = if ($name.EndsWith('.zip')) { [IO.Compression.CompressionLevel]::NoCompression } else { [IO.Compression.CompressionLevel]::Optimal }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $name, $level)
             }
         } finally { $zip.Dispose() }
     } finally { $stream.Dispose() }
