@@ -289,6 +289,14 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsTrue(current.WindowsCatalogComplete);
             Contracts.Vulnerabilities.CurrentVulnerability currentItem = current.Items.Single();
             Assert.AreEqual("CVE-2025-1234", currentItem.AdvisoryId);
+            AdvisoryReader advisories = new(factory, TimeProvider.System, new KevCatalog(factory, TimeProvider.System),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+            Contracts.Vulnerabilities.AdvisoryOverview? overview = await advisories.ReadAsync(owner, currentItem.Id, token);
+            Assert.IsNotNull(overview);
+            Assert.AreEqual("Example component", overview.Title);
+            Assert.AreEqual("Microsoft", overview.Source);
+            Assert.IsNull(await advisories.ReadAsync(owner with { DeviceId = Guid.CreateVersion7() }, currentItem.Id, token));
+            Assert.IsNull(await advisories.ReadAsync(owner with { AgentId = Guid.CreateVersion7() }, currentItem.Id, token));
             Assert.IsNotNull(currentItem.WindowsDetails);
             Assert.AreEqual("Moderate", currentItem.WindowsDetails.MicrosoftSeverity);
             // Ranking must apply before pagination and retain its source versions between pages.
@@ -916,7 +924,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             if (!isCatalog && ExtraCves > 0)
                 content = content.Replace("\"Vulnerability\":[", "\"Vulnerability\":[" + string.Concat(Enumerable.Range(0, ExtraCves).Select(i => $"{{\"CVE\":\"CVE-2025-{i + 2000}\"{(ScopedExtraCves ? ",\"ProductStatuses\":[{\"Type\":3,\"ProductID\":[\"11924\"]}]" : "")}}},")));
             if (!isCatalog && ActionRequired)
-                content = content.Replace("\"CVE\":\"CVE-2025-1234\"", "\"CVE\":\"CVE-2025-1234\",\"Notes\":[{\"Type\":6,\"Title\":\"Customer Action Required\",\"Value\":\"Yes\"}]");
+                content = content.Replace("\"CVE\":\"CVE-2025-1234\"", "\"CVE\":\"CVE-2025-1234\",\"Title\":{\"Value\":\"Example component\"},\"Notes\":[{\"Type\":6,\"Title\":\"Customer Action Required\",\"Value\":\"Yes\"}]");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(content)) });
         }
     }

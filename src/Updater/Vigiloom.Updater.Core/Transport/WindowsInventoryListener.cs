@@ -13,8 +13,13 @@ namespace Vigiloom.Updater.Core.Transport;
 [SupportedOSPlatform("windows")]
 public static class WindowsInventoryListener
 {
-    public static Task RunAsync(SecurityIdentifier agentSid, CancellationToken token) =>
-        ListenAsync(agentSid, WindowsUpdateScan.PipeName, WindowsUpdateScan.MaximumBytes, (_, ct) => WindowsUpdateReader.ReadAsync(ct), token);
+    public static Task RunAsync(SecurityIdentifier agentSid, CancellationToken token, Action<WindowsUpdateFailure> report) =>
+        ListenAsync<WindowsUpdateScan>(agentSid, WindowsUpdateScan.PipeName, WindowsUpdateScan.MaximumBytes, async (_, ct) =>
+        {
+            WindowsUpdateScan scan = await WindowsUpdateReader.ReadAsync(ct);
+            if (scan.Failure is { } failure) report(failure);
+            return scan;
+        }, token);
 
     public static Task RunHyperVAsync(SecurityIdentifier agentSid, CancellationToken token) =>
         ListenAsync(agentSid, VmBatch.WindowsPipeName, AgentBatchCodec.MaximumBytes, (_, ct) => ReadMachinesAsync(ct), token);

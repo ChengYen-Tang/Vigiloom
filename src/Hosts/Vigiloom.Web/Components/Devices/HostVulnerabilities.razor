@@ -128,9 +128,10 @@
                         <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
                                       Subtitle="@($"{device?.Name} · {LocalTime.Format(row.LastEvaluatedAt)} {LocalTime.Label}")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
                             <ChildContent>
-                            <div class="cards">
-                                <StatCard Title="@Severity" Value="@SeverityLabel(row)" />
-                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State, row.RequiresManualReview)" Tone="@RemediationTone(row)" />
+                            <AdvisorySummary DeviceId="Id" Finding="row" Severity="@SeverityLabel(row)" Windows="windows" Debian="@(view.SourceProvider == "debian-security")" />
+                            <div class="heading">
+                                <h3>@T("本機修補狀態", "本机修复状态", "Remediation on this host")</h3>
+                                <span class="status-mark @RemediationTone(row)">@FindingHistory.Status(row.State, row.RequiresManualReview)</span>
                             </div>
                             <dl class="detail-fields">
                                 <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
@@ -172,10 +173,6 @@
                                         <dd>@(update.ReferencedCves.Count > 0 ? string.Join(", ", update.ReferencedCves) : "—")</dd></div>
                                     <div><dt>@T("判定依據", "判定依据", "Assessment basis")</dt>
                                         <dd>@T("依 RPM 套件版本判定公告修補狀態，未逐一驗證 CVE。", "按 RPM 软件包版本判断公告修复状态，未逐一验证 CVE。", "Status reflects the RPM version. Individual CVEs have not been verified.")</dd></div>
-                                }
-                                else
-                                {
-                                    <div><dt>EPSS</dt><dd>@(row.EpssProbability?.ToString("P2") ?? "—")</dd></div>
                                 }
                                 <div><dt>@T("來源", "来源", "Source")</dt><dd>@(view.SourceProvider ?? (windows ? "Microsoft Security Update Guide" : "—"))</dd></div>
                             </dl>

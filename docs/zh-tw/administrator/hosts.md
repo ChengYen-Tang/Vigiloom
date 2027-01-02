@@ -52,6 +52,16 @@
 
 ![Linux Journal 日誌的等級統計、時間範圍、關鍵字搜尋及進階篩選](../images/log-filters.jpg)
 
+## 追查 Windows Update 盤點失敗
+
+在 **日誌 → 日誌來源 → Windows 記錄 → 應用程式** 搜尋 `Windows Update inventory failed`。若平台未收集該頻道，可在主機的 Windows 事件檢視器查看 **應用程式** 記錄。
+
+開啟警告，查看 `Stage`（失敗階段）、`Reason`（原因）和 `ElapsedMs`（耗時毫秒）。如有 `HRESULT` 或 `ResultCode`，請一併記下。
+
+- `WaitForPreviousSearch` 表示上一輪查詢尚未結束，本輪仍在等待。
+- `WaitForSearch` 表示本輪已送出查詢，正在等 Windows Update 回應。
+- `UpdaterConnect` 表示 Agent 未能連上本機 Updater。若看到 `UpdaterResult`，請找同一時間附近來源為 `Vigiloom.Updater` 的警告，查看代讀失敗的原因。
+
 ## 找不到預期的日誌
 
 先按 **重設** 並選 **全部日誌**，再從 **管理來源** 確認相應的頻道或檔案已啟用。新增文字檔時，按 **新增來源**，選 **文字檔案**，填寫受監控主機上的完整路徑。依檔案格式選擇單行或縮排續行，勾選 **啟用收集** 後儲存。

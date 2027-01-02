@@ -41,6 +41,25 @@ public sealed class MsrcCvrfReaderTests
     }
 
     [TestMethod]
+    [DataRow(6.5, "6.5")]
+    [DataRow(9.0, null)]
+    public void OverviewIsOptInAndDoesNotMixProductScores(double secondScore, string? expected)
+    {
+        string input = Example.Replace("\"CVE\":\"CVE-2025-1234\"", """
+            "CVE":"CVE-2025-1234","Title":{"Value":"Example &amp; test"},
+            "Notes":[{"Title":"Description","Value":"<p>First</p><p>Second</p>"}],
+            "CVSSScoreSets":[{"BaseScore":6.5},{"BaseScore":SCORE}]
+            """.Replace("SCORE", secondScore.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        byte[] bytes = Encoding.UTF8.GetBytes(input);
+        Assert.IsNull(MsrcCvrfReader.Read(bytes, 10000, 100).Advisories.Single().Overview);
+        AdvisoryText? text = MsrcCvrfReader.Read(bytes, 10000, 100, "CVE-2025-1234").Advisories.Single().Overview;
+        Assert.IsNotNull(text);
+        Assert.AreEqual("Example & test", text.Title);
+        Assert.AreEqual("First Second", text.Description);
+        Assert.AreEqual(expected, text.Cvss?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [TestMethod]
     public void Read_PreservesEveryProductOfASharedSeverity()
     {
         string input = Example.Replace("\"Critical\"},\"ProductID\":[\"11923\"]", "\"Critical\"},\"ProductID\":[\"11923\",\"11924\"]");

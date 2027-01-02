@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.Json.Serialization;
 using Microsoft.CSharp.RuntimeBinder;
 
 namespace Vigiloom.BuildingBlocks.Windows;
@@ -8,6 +10,10 @@ public enum WindowsScanStatus { Error, PermissionDenied, Partial }
 
 public sealed record WindowsUpdateScan(WindowsScanStatus Status, IReadOnlyList<WindowsUpdateObservation> Items)
 {
+    // Both ends reject unknown pipe fields. Only the process that saw the error logs it.
+    [JsonIgnore]
+    public WindowsUpdateFailure? Failure { get; init; }
+
     public const string PipeName = "Vigiloom.Updater.WindowsUpdateInventory";
     // WUA permits up to eight million characters here, including JSON-escaped titles.
     public const int MaximumBytes = 64 * 1024 * 1024;
@@ -34,14 +40,16 @@ public static class WindowsUpdateReader
         RunBoundedAsync(ReadCoreAsync, SearchTimeout, SearchGate, token);
 
     internal static async Task<WindowsUpdateScan> RunBoundedAsync(
-        Func<CancellationToken, Task<WindowsUpdateScan>> read, TimeSpan timeout,
+        Func<Attempt, CancellationToken, Task<WindowsUpdateScan>> read, TimeSpan timeout,
         SemaphoreSlim gate, CancellationToken token)
     {
-        if (!await gate.WaitAsync(timeout, token).ConfigureAwait(false)) return new(WindowsScanStatus.Error, []);
+        Attempt attempt = new();
+        if (!await gate.WaitAsync(timeout, token).ConfigureAwait(false)) return attempt.Fail("Timeout");
+        attempt.Stage = "StartWorker";
         CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
         CancellationToken deadlineToken = deadline.Token;
-        Task<WindowsUpdateScan> operation = Task.Run(() => read(deadlineToken), CancellationToken.None);
+        Task<WindowsUpdateScan> operation = Task.Run(() => read(attempt, deadlineToken), CancellationToken.None);
         _ = operation.ContinueWith(static (completed, state) =>
         {
             _ = completed.Exception; // Observe errors even if the caller has already timed out.
@@ -50,10 +58,28 @@ public static class WindowsUpdateReader
             lockGate.Release();
         }, (deadline, gate), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try { return await operation.WaitAsync(deadlineToken).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(WindowsScanStatus.Error, []); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return attempt.Fail("Timeout"); }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or RuntimeBinderException or InvalidCastException)
+        {
+            token.ThrowIfCancellationRequested();
+            if (deadlineToken.IsCancellationRequested) return attempt.Fail("Timeout", hResult: ex.HResult);
+            WindowsScanStatus status = ex is UnauthorizedAccessException or COMException { HResult: unchecked((int)0x80070005) }
+                ? WindowsScanStatus.PermissionDenied : WindowsScanStatus.Error;
+            return attempt.Fail(ex.GetType().Name, status, ex.HResult);
+        }
     }
 
-    private static async Task<WindowsUpdateScan> ReadCoreAsync(CancellationToken token)
+    internal sealed class Attempt
+    {
+        private readonly long started = Stopwatch.GetTimestamp();
+        // The caller may time out while the native worker is still running.
+        internal volatile string Stage = "WaitForPreviousSearch";
+
+        internal WindowsUpdateScan Fail(string reason, WindowsScanStatus status = WindowsScanStatus.Error, int? hResult = null, int? resultCode = null) =>
+            new(status, []) { Failure = new(Stage, reason, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, hResult, resultCode) };
+    }
+
+    private static async Task<WindowsUpdateScan> ReadCoreAsync(Attempt attempt, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         object? session = null, searcher = null, job = null, result = null, updates = null;
@@ -61,7 +87,9 @@ public static class WindowsUpdateReader
         bool started = false;
         try
         {
+            attempt.Stage = "CreateSession";
             session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session", throwOnError: true)!)!;
+            attempt.Stage = "ConfigureSearcher";
             searcher = ((dynamic)session).CreateUpdateSearcher();
             ((dynamic)searcher).Online = false;
             ((dynamic)searcher).IncludePotentiallySupersededUpdates = true;
@@ -71,8 +99,10 @@ public static class WindowsUpdateReader
             Guid? serviceId = Guid.TryParse(rawServiceId, out Guid parsedServiceId) ? parsedServiceId : null;
             token.ThrowIfCancellationRequested();
             // WUA permits OR only at the top level; both observations still come from an incomplete offline cache.
+            attempt.Stage = "BeginSearch";
             job = ((dynamic)searcher).BeginSearch("(IsInstalled=1 and Type='Software') or (IsInstalled=0 and Type='Software')", callback, null);
             started = true;
+            attempt.Stage = "WaitForSearch";
             using CancellationTokenRegistration registration = token.Register(static state =>
             {
                 try { ((dynamic)state!).RequestAbort(); }
@@ -80,9 +110,12 @@ public static class WindowsUpdateReader
             }, job);
             // The callback can run before BeginSearch returns. Always finish the native job before release.
             await callback.Done.Task.ConfigureAwait(false);
+            attempt.Stage = "EndSearch";
             result = ((dynamic)searcher).EndSearch((dynamic)job);
             token.ThrowIfCancellationRequested();
-            if ((int)((dynamic)result).ResultCode != 2) return new(WindowsScanStatus.Error, []);
+            int resultCode = (int)((dynamic)result).ResultCode;
+            if (resultCode != 2) return attempt.Fail("SearchResult", resultCode: resultCode);
+            attempt.Stage = "ReadUpdates";
             updates = ((dynamic)result).Updates;
             int count = (int)((dynamic)updates).Count;
             if (count < 0 || count > MaximumUpdates) return new(WindowsScanStatus.Partial, []);
@@ -118,15 +151,6 @@ public static class WindowsUpdateReader
             // Offline cache freshness and completeness are not established by a successful search.
             return new(WindowsScanStatus.Partial, items);
         }
-        catch (Exception ex) when (token.IsCancellationRequested && ex is COMException or UnauthorizedAccessException)
-        {
-            token.ThrowIfCancellationRequested();
-            throw;
-        }
-        catch (UnauthorizedAccessException) { return new(WindowsScanStatus.PermissionDenied, []); }
-        catch (COMException ex) when ((uint)ex.HResult == 0x80070005) { return new(WindowsScanStatus.PermissionDenied, []); }
-        catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
-        { return new(WindowsScanStatus.Error, []); }
         finally
         {
             if (started && job is not null)

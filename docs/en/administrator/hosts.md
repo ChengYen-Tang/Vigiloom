@@ -52,6 +52,16 @@ Vigiloom keeps only the latest VM snapshot for each host. To see performance his
 
 ![Linux journal severity counts, time range, search field, and More filters control](../images/log-filters.jpg)
 
+## Troubleshoot a failed Windows Update inventory
+
+In **Logs → Log sources → Windows Logs → Application**, search for `Windows Update inventory failed`. If the platform does not collect this channel, check the **Application** log in Windows Event Viewer on the host.
+
+Open the warning and note the failed step (`Stage`), cause (`Reason`), and elapsed time in milliseconds (`ElapsedMs`). Include the `HRESULT` or `ResultCode` if present.
+
+- `WaitForPreviousSearch` means the previous search was still running when this attempt tried to start.
+- `WaitForSearch` means the current search was waiting for Windows Update to respond.
+- `UpdaterConnect` means the Agent could not connect to the local Updater. For `UpdaterResult`, look for a `Vigiloom.Updater` warning around the same time to see why the delegated read failed.
+
 ## Find missing log entries
 
 Select **Reset**, then **All logs**. Open **Manage sources** and confirm the relevant channel or file is enabled.

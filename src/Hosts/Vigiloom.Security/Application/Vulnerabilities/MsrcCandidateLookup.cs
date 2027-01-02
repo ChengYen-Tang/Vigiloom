@@ -28,7 +28,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
     internal void ClearPage() => previousPage?.Clear();
 
     internal async Task<MsrcCandidateResult> FindAsync(Guid sourceId, Guid revisionId, IReadOnlyCollection<string> cves, CancellationToken token,
-        MsrcUpdateSummary? summary = null)
+        MsrcUpdateSummary? summary = null, string? overviewFor = null)
     {
         if (sourceId.Version != 7 || revisionId.Version != 7 || cves.Count > MaximumCves ||
             cves.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 64 || TextValidation.ContainsControl(x))) throw new ArgumentException("Invalid MSRC candidate request.");
@@ -71,7 +71,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
                 byte[]? content = await ReadContentAsync(db, entry, token);
                 if (content is null || !SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest))
                     return new(MsrcCandidateStatus.Unavailable, []);
-                try { parsed = MsrcCvrfReader.Read(content, MsrcSnapshotStage.MaximumDocumentBytes, IntelligencePolicyLimits.MsrcMaximumRecords); }
+                try { parsed = MsrcCvrfReader.Read(content, MsrcSnapshotStage.MaximumDocumentBytes, IntelligencePolicyLimits.MsrcMaximumRecords, overviewFor); }
                 catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
                 previousPage?.Add(key, parsed);
             }

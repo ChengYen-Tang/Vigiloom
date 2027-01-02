@@ -23,7 +23,8 @@ internal sealed record FedoraTarget(int Release, string Arch)
 }
 
 internal sealed record FedoraFix(string Package, string Arch, RpmVersion Version);
-internal sealed record FedoraAdvisory(string Id, string Severity, string[] References, FedoraFix[] Fixes);
+internal sealed record FedoraAdvisory(string Id, string Severity, string[] References, FedoraFix[] Fixes,
+    string? Title = null, string? Description = null);
 internal sealed record FedoraCatalog(string Key, bool Archived, FedoraAdvisory[] Advisories)
 {
     internal ILookup<(string, string), (string Id, RpmVersion Fix)> Index() =>
@@ -77,7 +78,8 @@ internal static partial class FedoraReader
                 .Append(entry.Element("description")?.Value);
             string[] references = hints.SelectMany(s => Cve().Matches(s ?? "").Select(m => m.Value.ToUpperInvariant()))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            advisories.Add(new(id, entry.Element("severity")?.Value ?? "None", references, fixes.ToArray()));
+            advisories.Add(new(id, entry.Element("severity")?.Value ?? "None", references, fixes.ToArray(),
+                AdvisoryText.Clean(entry.Element("title")?.Value, 512), AdvisoryText.Clean(entry.Element("description")?.Value, 4096)));
         }
         if (advisories.Count == 0) throw new InvalidDataException("No stable Fedora security advisories.");
         return new(target.Key, archived, advisories.ToArray());
