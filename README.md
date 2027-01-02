@@ -10,7 +10,7 @@ Vigiloom is an open-source, self-hosted platform for **network monitoring, host 
 
 **[Installation and deployment](docs/en/installation/README.md)** · **[Administrator guide](docs/en/administrator/README.md)** · [Download Server and Agent releases](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
-![Overview showing device reachability, service health, Agent heartbeats, and security events for the selected group](docs/en/images/monitoring-overview.jpg)
+![Vigiloom overview with recent alerts, host CPU rankings, CPU and memory usage, and a 24-hour service stability timeline](docs/en/images/monitoring-overview.jpg)
 
 ## Choose what to monitor
 

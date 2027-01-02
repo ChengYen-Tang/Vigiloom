@@ -30,6 +30,10 @@ ESXi 直連預設跳過伺服器憑證驗證，包含信任鏈、有效期和主
 
 ESXi 的 Agent 管理、完整性與漏洞檢測停用。公開設備僅沿用公開 Ping 範圍。停用或封存後停止採集，永久刪除會清除專屬監控資料並保留操作稽核。
 
+![ESXi 主機盤點分別列出實體網卡 vmnic0 與 VMkernel 介面 vmk0 的 IP](../images/esxi-inventory.jpg)
+
+圖中的 **Ping** 尚無資料，**ESXi API** 已連線。要核對 IP，請看 **VMkernel** 下的 `vmk0`。上方的實體網卡 `vmnic0` 則列出自己的 MAC 位址。
+
 <a id="mcp"></a>
 
 ## 透過 MCP 追查 ESXi 負載

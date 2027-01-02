@@ -4,7 +4,9 @@
 
 ## Give a colleague access
 
-Open **Platform settings → Users and roles → Add account**. Choose **Read only** for monitoring access or **Administrator** for platform management. After saving, send the one-time password setup code securely to the user. Ask them to select **Activate account or reset password with a code** on the sign-in page.
+1. Open **Platform settings → Users and roles → Add account**. Choose **Read only** for monitoring access or **Administrator** for platform management, then save.
+2. Under **One-time password setup code**, select **Copy code** and check for **Copied**. If the browser blocks clipboard access, click inside the code field and press <kbd>Ctrl</kbd>+<kbd>A</kbd>, then <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+3. Send the code privately to the account owner. Ask them to select **Activate account or reset password with a code** on the sign-in page and set their password.
 
 Users can change their own passwords or [create personal access tokens](credentials.md) from the username menu in the upper right. Administrators manage other accounts under **Users and roles**.
 

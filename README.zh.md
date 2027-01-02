@@ -10,7 +10,7 @@ Vigiloom 是可自行部署的開源監控平台，整合**網路監控、主機
 
 **[安裝與部署](docs/zh/installation/README.md)** · **[管理員操作手冊](docs/zh/administrator/README.md)** · [下載 Server 與 Agent](https://github.com/ChengYen-Tang/Vigiloom/releases)
 
-![監控總覽顯示所選群組的設備連線、服務健康、Agent 心跳與安全事件](docs/zh/images/monitoring-overview.jpg)
+![監控總覽顯示近期告警、主機 CPU 排名、CPU 與記憶體使用率散佈圖，以及 24 小時服務穩定性時間軸](docs/zh/images/monitoring-overview.jpg)
 
 ## 選擇監控方式
 

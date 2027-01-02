@@ -30,6 +30,10 @@ To enable verification, set `Vigiloom__Esxi__VerifyCertificate=true` on every Ho
 
 Agent management, integrity checks and vulnerability assessments are disabled on ESXi. Publishing a device exposes only the usual public Ping information. Disabling or archiving stops collection. Permanent deletion removes the device's monitoring data and preserves the operation audit.
 
+![ESXi inventory lists vmnic0 under Physical adapters and the IP address of vmk0 under VMkernel](../images/esxi-inventory.jpg)
+
+In this example, **ESXi API** is connected even though **Ping** has no data. To find the IP address, look under **VMkernel** for `vmk0`. The physical adapter `vmnic0` has its own MAC address.
+
 <a id="mcp"></a>
 
 ## Investigate ESXi load with MCP

@@ -13,7 +13,7 @@ The monitored host only needs to reach the Vigiloom Gateway. Update Gateway and 
 
 ## Choose a package
 
-If the version is missing from **Install**, open **Platform settings → Agent packages & updates → Package library** and [cache the package](agent-updates.md#packages).
+If the version is missing from **Install**, open **Platform settings → Agent packages & updates → Package library** and [cache the package](agent-updates.md#packages). For direct downloads, [match the GitHub installer to the host and CPU](agent-updates.md#installers).
 
 Return to **Install**. Choose the platform, architecture, CPU compatibility, and version for the target host. For older processors, expand **Which CPU edition?** for guidance. Click **Select package**. If **Cache installer** appears, select it and wait for the transfer to finish. Select **Download** to save the installer on the target host. The version shown below is an example. Agent and Server releases have independent version numbers.
 

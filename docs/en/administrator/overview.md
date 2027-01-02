@@ -8,7 +8,9 @@ In **Overview**, choose a group and time range at the top right. **All groups (e
 
 [Check Self instances and dependencies](self.md) · [Investigate application errors](evidence.md)
 
-![Overview with the group and time filters above the device, service, Agent, and security event cards](../images/monitoring-overview.jpg)
+![Overview with all six services healthy now and 57 minutes of degraded or unhealthy time for Orders API over the last 24 hours](../images/monitoring-overview.jpg)
+
+In this example, **Healthy services** shows 6/6 now. Under **Service stability**, Orders API still shows 57 minutes of degraded or unhealthy time over the last 24 hours. Select that row to check when the problem occurred.
 
 The first three cards show reachable devices, healthy services, and Agents with a current heartbeat as a fraction of each total. Select a card to open the corresponding list. **Security events** counts events during the selected period. Check the group and time range before comparing counts.
 

@@ -36,7 +36,13 @@ Open **Processes & connections** and check the snapshot time. If the spike preda
 - **Start with a port.** In **Listening ports**, select TCP or UDP, enter the port number and search. Read the process name, PID and account on the same row. If the port expands, check the process start time and process snapshot time.
 - **Start with a service name.** In **OS services**, filter by name and state, then check the startup type.
 
-**Unconfirmed** means Vigiloom could not establish which process owns a port. PIDs can be reused, so a matching PID in another snapshot is insufficient. A **Partial snapshot** or a dash can indicate missing data. Neither establishes zero usage or the absence of listening endpoints.
+![Processes sorted by CPU usage with snapshot.exe expanded to show the path, parent process and listening endpoint](../images/process-snapshot.jpg)
+
+In this example, `snapshot.exe` uses 38% CPU and listens on `127.0.0.1:9000`. In **Listening ports**, expand TCP port 9000 and compare the executable path and start time. Both match the process snapshot.
+
+![TCP port 9000 belongs to snapshot.exe running as svc-monitor. The owner of UDP port 9200 is unconfirmed.](../images/listening-ports.jpg)
+
+For UDP port 9200, **Unconfirmed** means Vigiloom could not establish which process owns the port. PIDs can be reused, so a matching PID in another snapshot is insufficient. A **Partial snapshot** or a dash can indicate missing data. Neither establishes zero usage or the absence of listening endpoints.
 
 <a id="vms"></a>
 
@@ -49,6 +55,8 @@ The list refreshes about once a minute. Check power state and report time before
 During cluster migration, expand **UUID** to distinguish guests with identical names. Each host reports independently, so both may briefly list the guest. It disappears from the source after the next successful inventory. A snapshot older than three minutes is marked stale. Do not use it to infer current placement. For an access or collection error, check the host permissions, services and tools.
 
 Vigiloom keeps only the latest VM snapshot for each host. To see performance history for a guest, [install the Agent](agent.md) inside it and open that guest's host details.
+
+![Hyper-V host with build-01 running and archive powered off. Expand UUID to identify the guest.](../images/virtual-machines.jpg)
 
 <a id="logs"></a>
 
