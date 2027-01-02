@@ -129,7 +129,7 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or System.Text.Json.JsonException or CryptographicException or System.Data.Common.DbException or Win32Exception or PlatformNotSupportedException)
-                { failures?.Record(activeOwner, AgentModule.Logs); logger.LogWarning("Agent log collection failed: {ErrorType}.", ex.GetType().Name); }
+                { failures?.Record(activeOwner, AgentModule.Logs, ex); logger.LogWarning("Agent log collection failed: {ErrorType}.", ex.GetType().Name); }
                 try { await Task.Delay(delay, clock, stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }

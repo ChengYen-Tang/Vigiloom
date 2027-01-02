@@ -1,3 +1,4 @@
+using Vigiloom.Agent.Hosting.Diagnostics;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Configuration;
 using Vigiloom.Contracts.Agent;
@@ -6,7 +7,7 @@ using Vigiloom.Agent.Core.Transport;
 namespace Vigiloom.Agent.Hosting;
 
 /// <summary>Drains durable batches without overlapping requests, retaining all unconfirmed data.</summary>
-internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime settings, IConfiguration configuration, TimeProvider clock, ILogger<BatchWorker> logger) : BackgroundService
+internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime settings, IConfiguration configuration, TimeProvider clock, ILogger<BatchWorker> logger, AgentDiagnostics? diagnostics = null) : BackgroundService
 {
     private const int MaximumCatchUpBurst = 4;
     private static readonly TimeSpan CatchUpDelay = TimeSpan.FromMilliseconds(250);
@@ -25,7 +26,7 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
 
             BatchSendOutcome outcome;
-            string? failureType = null;
+            Exception? failure = null;
             try
             {
                 string? directory = configuration["Vigiloom:Agent:StateDirectory"];
@@ -38,10 +39,11 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
             catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or OperationCanceledException or System.Data.Common.DbException)
             {
                 outcome = new(BatchSendResult.Retry);
-                failureType = ex.GetType().Name;
+                failure = ex;
             }
 
-            string? status = failureType is null ? outcome.Status.ToString() : $"{outcome.Status} ({failureType})";
+            diagnostics?.Delivery(outcome.Status, failure);
+            string? status = failure is null ? outcome.Status.ToString() : $"{outcome.Status} ({failure.GetType().Name})";
             if (!string.Equals(previous, status, StringComparison.Ordinal))
             {
                 if (outcome.Status is BatchSendResult.Delivered or BatchSendResult.NoPendingBatch)
