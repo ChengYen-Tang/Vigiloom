@@ -35,29 +35,87 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
 
     public async Task<bool> CacheAsync(string version, string rid, CancellationToken token, Func<bool, int, Task>? progress = null)
     {
-        string path = PathFor(version, rid);
         AgentReleaseAsset? asset = await releases.GetInstallerAssetAsync(version, rid, token);
         if (asset is null) return false;
+        await CacheAsync(version, asset, token, progress);
+        return true;
+    }
+
+    internal async Task CacheAsync(string version, AgentReleaseAsset asset, CancellationToken token, Func<bool, int, Task>? progress,
+        Func<AgentReleaseAsset, string, Task>? import = null)
+    {
+        string rid = asset.RuntimeIdentifier;
+        string path = PathFor(version, rid);
         Directory.CreateDirectory(DirectoryPath);
+        await using FileStream guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(DirectoryPath, rid + ".lock"), token);
+        AgentReleaseAsset? cached = await MetadataAsync(version, rid, token);
+        if (cached is not null)
+        {
+            if (cached.Size != asset.Size || cached.Sha256 != asset.Sha256)
+                throw new InvalidOperationException("The installer changed for an existing version.");
+            await using Stream? existing = await OpenVerifiedAsync(version, asset, token);
+            if (existing is not null)
+            {
+                if (import is not null) await ImportAsync(existing, rid, import, token);
+                return;
+            }
+        }
         string temporary = path + "." + Guid.CreateVersion7().ToString("N") + ".download";
         try
         {
             if (rid.StartsWith("win-", StringComparison.Ordinal))
                 await dependencies.PrepareWindowsAsync(rid, token);
             await releases.DownloadInstallerAsync(version, asset, temporary, token, progress);
+            if (import is not null)
+            {
+                await using FileStream stream = new(temporary, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+                await ImportAsync(stream, rid, import, token);
+            }
+            await File.WriteAllTextAsync(temporary + ".json", JsonSerializer.Serialize(asset), token);
             File.Move(temporary, path, overwrite: true);
-            await File.WriteAllTextAsync(path + ".json", JsonSerializer.Serialize(asset), token);
-            return true;
+            File.Move(temporary + ".json", path + ".json", overwrite: true);
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        finally
+        {
+            File.Delete(temporary);
+            File.Delete(temporary + ".json");
+        }
+    }
+
+    private async Task ImportAsync(Stream stream, string rid, Func<AgentReleaseAsset, string, Task> save, CancellationToken token)
+    {
+        string temporary = Path.Combine(DirectoryPath, $"{Guid.CreateVersion7():N}.payload");
+        try
+        {
+            AgentReleaseAsset update = await BundlePayload.ExtractAsync(stream, rid, temporary, token);
+            await save(update, temporary);
+        }
+        finally { File.Delete(temporary); }
+    }
+
+    internal async Task<AgentReleaseAsset?> MetadataAsync(string version, string rid, CancellationToken token)
+    {
+        string path = PathFor(version, rid);
+        if (!IsCached(version, rid)) return null;
+        try
+        {
+            AgentReleaseAsset? asset = JsonSerializer.Deserialize<AgentReleaseAsset>(await File.ReadAllTextAsync(path + ".json", token));
+            return asset?.RuntimeIdentifier == rid && PackageRules.IsHash(asset.Sha256) && asset.Size > 0 ? asset : null;
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (JsonException) { return null; }
     }
 
     public async Task<Stream?> OpenAsync(string version, string rid, CancellationToken token)
     {
-        string? path = PathFor(version, rid);
-        if (!File.Exists(path) || !File.Exists(path + ".json")) return null;
-        AgentReleaseAsset? asset = JsonSerializer.Deserialize<AgentReleaseAsset>(await File.ReadAllTextAsync(path + ".json", token));
-        if (asset is null || !PackageRules.IsHash(asset.Sha256)) return null;
+        AgentReleaseAsset? asset = await MetadataAsync(version, rid, token);
+        return asset?.RuntimeIdentifier == rid ? await OpenVerifiedAsync(version, asset, token) : null;
+    }
+
+    private async Task<Stream?> OpenVerifiedAsync(string version, AgentReleaseAsset asset, CancellationToken token)
+    {
+        string path = PathFor(version, asset.RuntimeIdentifier);
+        if (!PackageRules.IsHash(asset.Sha256)) return null;
         FileStream? stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
         try
         {

@@ -1,3 +1,5 @@
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -138,6 +140,112 @@ public sealed class PackageCatalogTests
     }
 
     [TestMethod]
+    [DataRow("win-x64")]
+    [DataRow("linux-x64-compat")]
+    public Task ImportsOneInstallerAndServesTheOriginalUpdateOffline(string rid) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using TempFolder folder = new();
+            bool windows = rid.StartsWith("win-", StringComparison.Ordinal);
+            string extension = windows ? ".exe" : "";
+            using MemoryStream payload = new();
+            using (ZipArchive zip = new(payload, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using (Stream agent = zip.CreateEntry("Vigiloom.Agent" + extension).Open()) agent.WriteByte(1);
+                using (Stream updater = zip.CreateEntry("updater/Vigiloom.Updater" + extension).Open()) updater.WriteByte(2);
+            }
+            byte[] update = payload.ToArray();
+            byte[] contents = Bundle(rid, update);
+            string hash = Convert.ToHexStringLower(SHA256.HashData(contents));
+            ReleaseHandler source = new(contents, hash) { BundleRid = rid };
+            using HttpClient client = new(source) { BaseAddress = new Uri("https://api.github.com/") };
+            GitHubAgentReleases releases = new(client);
+            IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Vigiloom:AgentPackages:CachePath"] = folder.Path }).Build();
+            AgentInstallerStore installers = new(configuration, releases,
+                new DependencyCache(configuration, source, Microsoft.Extensions.Logging.Abstractions.NullLogger<DependencyCache>.Instance));
+            IServiceCollection services = new ServiceCollection().AddDbContextFactory<ResourcesDbContext>(options =>
+                options.UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")));
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<ResourcesDbContext> contexts = provider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            PackageLibraryTransport files = new(folder.Path);
+            PackageCatalog catalog = new(contexts, releases, files, new PackageUsage(), installers);
+            Assert.IsTrue(await catalog.DownloadAsync("1.2.3", rid, token));
+            Assert.IsTrue(await catalog.DownloadAsync("1.2.3", rid, token));
+            Assert.ContainsSingle(source.Requests.Where(path => path.EndsWith("/" + GitHubAgentReleases.InstallerName(rid), StringComparison.Ordinal)));
+            source.Offline = true;
+            AgentPackageView item = (await catalog.GetVersionsAsync(["1.2.3"], token)).Single();
+            Assert.IsTrue(item.Cached);
+            Assert.AreEqual(hash, item.Installer?.Sha256);
+            Assert.AreEqual(Convert.ToHexStringLower(SHA256.HashData(update)), item.Sha256);
+            Assert.AreEqual(update.LongLength, item.Size);
+            await using (Stream? archive = await files.OpenCachedAsync(item.Sha256, item.Size, token))
+            {
+                Assert.IsNotNull(archive);
+                using MemoryStream copy = new();
+                await archive.CopyToAsync(copy, token);
+                Assert.AreSequenceEqual(update, copy.ToArray());
+            }
+            await using (Stream? installer = await installers.OpenAsync("1.2.3", rid, token))
+            {
+                Assert.IsNotNull(installer);
+                Assert.AreEqual(contents.LongLength, installer.Length);
+            }
+            Assert.AreEqual(AgentPackageRemovalResult.Removed, await catalog.RemoveAsync(item.Id, token));
+            Assert.IsFalse(installers.IsCached("1.2.3", rid));
+            Assert.IsNull(await files.OpenCachedAsync(item.Sha256, item.Size, token));
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BadInstallerOrInvalidNestedArchiveDoesNotEnterTheCache(bool badHash)
+    {
+        using TempFolder folder = new();
+        const string rid = "linux-x64";
+        byte[] contents = Bundle(rid, [1, 2, 3]);
+        ReleaseHandler source = new(contents, badHash ? new string('0', 64) : Convert.ToHexStringLower(SHA256.HashData(contents))) { BundleRid = rid };
+        using HttpClient client = new(source) { BaseAddress = new Uri("https://api.github.com/") };
+        GitHubAgentReleases releases = new(client);
+        IConfigurationRoot configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Vigiloom:AgentPackages:CachePath"] = folder.Path }).Build();
+        AgentInstallerStore installers = new(configuration, releases,
+            new DependencyCache(configuration, source, Microsoft.Extensions.Logging.Abstractions.NullLogger<DependencyCache>.Instance));
+        PackageCatalog catalog = new(null!, releases, new PackageLibraryTransport(folder.Path), new PackageUsage(), installers);
+        await Assert.ThrowsAsync<InvalidDataException>(() => catalog.DownloadAsync("1.2.3", rid, TestContext.CancellationToken));
+        Assert.IsFalse(installers.IsCached("1.2.3", rid));
+        Assert.IsEmpty(Directory.EnumerateFiles(folder.Path, "*", SearchOption.AllDirectories).Where(file => !file.EndsWith(".lock", StringComparison.Ordinal)));
+    }
+
+    private sealed class TempFolder : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        internal string Path => directory.FullName;
+        public void Dispose() => directory.Delete(recursive: true);
+    }
+
+    private static byte[] Bundle(string rid, byte[] update)
+    {
+        using MemoryStream output = new();
+        string name = $"agent-{rid}.zip";
+        if (rid.StartsWith("win-", StringComparison.Ordinal))
+        {
+            using ZipArchive archive = new(output, ZipArchiveMode.Create, leaveOpen: true);
+            using Stream entry = archive.CreateEntry(name, CompressionLevel.NoCompression).Open();
+            entry.Write(update);
+        }
+        else
+        {
+            using GZipStream gzip = new(output, CompressionLevel.Fastest, leaveOpen: true);
+            using TarWriter tar = new(gzip);
+            using MemoryStream content = new(update);
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "./" + name) { DataStream = content });
+        }
+        return output.ToArray();
+    }
+
+    [TestMethod]
     public Task DownloadsAndListsPackageFromResourceDatabase() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -244,6 +352,7 @@ public sealed class PackageCatalogTests
     {
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         public System.Collections.Concurrent.ConcurrentBag<string> Requests { get; } = [];
+        public string? BundleRid { get; init; }
         public bool Offline { get; set; }
         public string Command { get; init; } = "install-register";
         public bool SupportsRegistration { get; set; } = true;
@@ -258,7 +367,9 @@ public sealed class PackageCatalogTests
                     string script = Convert.ToBase64String(Encoding.UTF8.GetBytes(SupportsRegistration ? Command : "legacy installer"));
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"encoding\":\"base64\",\"content\":\"{script}\"}}", Encoding.UTF8, "application/json") });
                 }
-                string json = $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"},{"name":"vigiloom-agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}""";
+                string json = BundleRid is { } rid
+                    ? $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"{{GitHubAgentReleases.InstallerName(rid)}}","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}"""
+                    : $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"},{"name":"vigiloom-agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}""";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(contents) });

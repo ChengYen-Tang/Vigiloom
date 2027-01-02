@@ -28,7 +28,8 @@ public sealed class GitHubAgentReleases(HttpClient client)
         if (!PackageRules.TryVersion(version, out _) || !PackageRules.IsRuntime(runtimeIdentifier)) return null;
         Release? release = await client.GetFromJsonAsync<Release>(
             $"{Repository}/releases/tags/{Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
-        return ToAgentRelease(release)?.Assets.FirstOrDefault(asset => asset.RuntimeIdentifier == runtimeIdentifier);
+        AgentReleaseAsset? asset = ToAgentRelease(release)?.Assets.FirstOrDefault(item => item.RuntimeIdentifier == runtimeIdentifier);
+        return asset is { IsInstaller: true } ? await CheckInstallerAsync(version, asset, cancellationToken) : asset;
     }
 
     public async Task DownloadAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken cancellationToken, Func<bool, int, Task>? progress = null)
@@ -41,9 +42,13 @@ public sealed class GitHubAgentReleases(HttpClient client)
             $"{Repository}/releases/tags/{Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
         if (release is null || release.Draft) return null;
         Asset? asset = release.Assets?.FirstOrDefault(item => item.Name == InstallerName(runtimeIdentifier));
-        string? digest = asset?.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
-        if (asset is null || asset.Size <= 0 || !PackageRules.IsHash(digest)) return null;
-        string script = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "windows/install.ps1" : "linux/install.sh";
+        if (asset is null || ToAgentAsset(asset) is not { } installerAsset) return null;
+        return await CheckInstallerAsync(version, installerAsset, cancellationToken);
+    }
+
+    private async Task<AgentReleaseAsset?> CheckInstallerAsync(string version, AgentReleaseAsset installerAsset, CancellationToken cancellationToken)
+    {
+        string script = installerAsset.RuntimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "windows/install.ps1" : "linux/install.sh";
         ReleaseSource? source = await client.GetFromJsonAsync<ReleaseSource>(
             $"{Repository}/contents/packaging/agent/{script}?ref={Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
         if (source?.Content is null || source.Encoding != "base64") return null;
@@ -55,7 +60,7 @@ public sealed class GitHubAgentReleases(HttpClient client)
                 return null;
         }
         catch (FormatException) { return null; }
-        return new(runtimeIdentifier, asset.Size, digest!);
+        return installerAsset;
     }
 
     public Task DownloadInstallerAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken token, Func<bool, int, Task>? progress = null) =>
@@ -107,18 +112,26 @@ public sealed class GitHubAgentReleases(HttpClient client)
     {
         if (release is null || release.Draft || release.TagName is not { Length: > 7 } tag ||
             !tag.StartsWith("agent-v", StringComparison.Ordinal) || !PackageRules.TryVersion(tag[7..], out _)) return null;
-        AgentReleaseAsset[] assets = (release.Assets ?? []).Select(ToAgentAsset).OfType<AgentReleaseAsset>().ToArray();
+        // A legacy release contains both files. Its standalone ZIP is authoritative.
+        Asset[] files = release.Assets ?? [];
+        AgentReleaseAsset[] assets = files.Select(ToAgentAsset).OfType<AgentReleaseAsset>()
+            .OrderBy(asset => asset.IsInstaller).DistinctBy(asset => asset.RuntimeIdentifier).ToArray();
         return new(tag[7..], release.Prerelease, release.PublishedAt, assets);
     }
 
     private static AgentReleaseAsset? ToAgentAsset(Asset asset)
     {
-        if (asset.Name is not { Length: > 10 } name || !name.StartsWith("agent-", StringComparison.Ordinal) ||
-            !name.EndsWith(".zip", StringComparison.Ordinal)) return null;
-        string rid = name[6..^4];
+        if (asset.Name is not { } name) return null;
+        bool installer = name.StartsWith("vigiloom-agent-", StringComparison.Ordinal);
+        string prefix = installer ? "vigiloom-agent-" : "agent-";
+        string extension = installer && name.EndsWith(".tar.gz", StringComparison.Ordinal) ? ".tar.gz" : ".zip";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(extension, StringComparison.Ordinal) ||
+            name.Length <= prefix.Length + extension.Length) return null;
+        string rid = name[prefix.Length..^extension.Length];
+        if (!AgentPlatform.IsValid(rid) || (installer && name != InstallerName(rid))) return null;
         string? digest = asset.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
-        return AgentPlatform.IsValid(rid) && asset.Size > 0 && PackageRules.IsHash(digest)
-            ? new(rid, asset.Size, digest!) : null;
+        return asset.Size > 0 && PackageRules.IsHash(digest)
+            ? new AgentReleaseAsset(rid, asset.Size, digest!) { IsInstaller = installer } : null;
     }
 
     private sealed record Release(

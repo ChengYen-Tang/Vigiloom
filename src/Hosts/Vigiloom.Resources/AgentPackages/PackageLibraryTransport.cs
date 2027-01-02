@@ -13,8 +13,8 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
         PackageRules.IsHash(archiveHash) && PackageRules.IsHash(manifestHash) &&
         File.Exists(ArchivePath(archiveHash)) && File.Exists(ManifestPath(manifestHash));
 
-    public async Task SaveAsync(string version, AgentReleaseAsset asset, string manifestHash, byte[] manifest,
-        GitHubAgentReleases github, CancellationToken token, Func<bool, int, Task>? progress = null)
+    public async Task SaveAsync(AgentReleaseAsset asset, string manifestHash, byte[] manifest,
+        Func<string, Task> writeArchive, CancellationToken token)
     {
         Directory.CreateDirectory(cacheDirectory);
         await using FileStream guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token);
@@ -29,7 +29,7 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
             string temporary = Path.Combine(cacheDirectory, $"{Guid.CreateVersion7():N}.download");
             try
             {
-                await github.DownloadAsync(version, asset, temporary, token, progress);
+                await writeArchive(temporary);
                 File.Move(temporary, archive);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }

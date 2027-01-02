@@ -5,6 +5,7 @@ public sealed record AgentPackageView(Guid Id, string Version, string RuntimeIde
     string Sha256)
 {
     public bool Cached { get; init; }
+    public AgentReleaseAsset? Installer { get; init; }
     public bool InstallerCached { get; init; }
 }
 
