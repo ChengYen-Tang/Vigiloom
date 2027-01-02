@@ -91,7 +91,8 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 }
                 else
                 {
-                    await RunAsync("bash", token, Path.Combine(workspace, "packaging/agent/linux/bundle.sh"), initial, updater, output);
+                    await RunAsync("bash", token, Path.Combine(workspace, "packaging/agent/linux/bundle.sh"), initial, updater, output,
+                        Path.Combine(Required("RUNNER_TEMP"), "native", "unpack"));
                     await RunAsync("tar", token, "-xzf", Path.Combine(output, "vigiloom-agent-linux-x64.tar.gz"), "-C", bundle);
                 }
 
@@ -303,7 +304,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 else
                 {
                     await RunAsync("bash", token, Path.Combine(workspace, "packaging/agent/linux/bundle.sh"), initial,
-                        replacementUpdater, replacementOutput);
+                        replacementUpdater, replacementOutput, Path.Combine(Required("RUNNER_TEMP"), "native", "unpack"));
                     await RunAsync("tar", token, "-xzf", Path.Combine(replacementOutput, "vigiloom-agent-linux-x64.tar.gz"), "-C", replacementBundle);
                 }
                 Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
@@ -463,18 +464,26 @@ public sealed class AgentServiceUpdateTests(TestContext context)
 
     private static async Task VerifyWindowsRuntimePreflightAsync(string bundle, CancellationToken token)
     {
-        foreach ((string directory, string executable) in new[] { ("agent", "Vigiloom.Agent"), ("updater", "Vigiloom.Updater") })
+        string payload = Directory.GetFiles(bundle, "agent-win-*.zip").Single();
+        foreach (string config in new[] { "Vigiloom.Agent.runtimeconfig.json", "updater/Vigiloom.Updater.runtimeconfig.json" })
         {
-            string config = Path.Combine(bundle, "payload", directory, executable + ".runtimeconfig.json");
-            byte[] original = await File.ReadAllBytesAsync(config, token);
+            string backup = payload + ".original";
+            File.Copy(payload, backup);
             try
             {
-                await File.WriteAllTextAsync(config, "{", token);
+                using (ZipArchive zip = ZipFile.Open(payload, ZipArchiveMode.Update))
+                {
+                    ZipArchiveEntry? entry = zip.GetEntry(config);
+                    Assert.IsNotNull(entry);
+                    entry.Delete();
+                    using Stream invalid = zip.CreateEntry(config).Open();
+                    invalid.WriteByte((byte)'{');
+                }
                 InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RunAsync("powershell.exe", token,
                     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(bundle, "install.ps1")));
                 Assert.Contains("The bundled Agent or Updater could not start", error.Message);
             }
-            finally { await File.WriteAllBytesAsync(config, original, CancellationToken.None); }
+            finally { File.Move(backup, payload, overwrite: true); }
         }
     }
 

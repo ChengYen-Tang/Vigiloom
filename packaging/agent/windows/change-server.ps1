@@ -82,7 +82,8 @@ try {
         $helper = Join-Path $root 'initial\Vigiloom.Agent.exe'
     } else {
         $stage = (New-Item -Path $root -Name ([IO.Path]::GetRandomFileName()) -ItemType Directory).FullName
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'payload\agent') -Destination $stage -Recurse
+        . (Join-Path $PSScriptRoot 'platform.ps1')
+        Expand-AgentPayload $stage
         $helper = Join-Path $stage 'agent\Vigiloom.Agent.exe'
     }
     & $helper check-runtime

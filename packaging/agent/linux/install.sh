@@ -3,8 +3,6 @@ set -Eeuo pipefail
 
 # The release bundle supplies both self-contained applications.
 bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-agent_source="$bundle/payload/agent"
-updater_source="$bundle/payload/updater"
 agent_root=/opt/vigiloom/agent
 updater_root=/opt/vigiloom/updater
 tools_root=/opt/vigiloom/agent-tools
@@ -32,6 +30,12 @@ check_parent() {
 }
 for parent in /opt /opt/vigiloom /var /var/lib /var/lib/vigiloom; do check_parent "$parent" yes; done
 for parent in /etc /etc/vigiloom /etc/systemd /etc/systemd/system; do check_parent "$parent" no; done
+stage=$(mktemp -d /opt/.vigiloom-install.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+. "$bundle/unpack.sh"
+expand_agent_payload "$bundle" "$stage"
+agent_source=$stage/agent
+updater_source=$stage/updater
 for source in "$agent_source/Vigiloom.Agent" "$updater_source/Vigiloom.Updater" \
     "$bundle/vigiloom-agent.service" "$bundle/vigiloom-updater.service" "$bundle/remove.sh" "$bundle/restore.sh" "$bundle/change-server.sh"; do
     [[ -f $source ]] || fail 'The installer bundle is incomplete.'

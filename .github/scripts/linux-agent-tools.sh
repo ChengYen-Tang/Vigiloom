@@ -7,7 +7,15 @@ out=$1
 mkdir -p "$out"/{tools/lib,notices,icu}
 sed -i 's/^# deb-src /deb-src /' /etc/apt/sources.list
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends yara iproute2 libicu70 patchelf >/dev/null
+apt-get install -y -qq --no-install-recommends yara iproute2 libicu70 patchelf unzip >/dev/null
+
+# Bootstrap the installer on minimal hosts without requiring a package manager.
+mkdir -p "$out/unpack/lib"
+cp /usr/bin/unzip "$out/unpack/"
+ldd /usr/bin/unzip | awk '$2 == "=>" && $3 ~ /^\// && $1 !~ /^(libc|libm)\.so/ {print $3}' |
+while read -r file; do cp -L "$file" "$out/unpack/lib/"; done
+patchelf --force-rpath --set-rpath '$ORIGIN/lib' "$out/unpack/unzip"
+cp -L /usr/share/doc/unzip/copyright "$out/unpack/unzip.txt"
 
 cp /usr/bin/{yara,ss} "$out/tools/"
 # Keep the tools' libraries private. The OS still provides glibc and its loader.

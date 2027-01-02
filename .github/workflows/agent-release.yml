@@ -89,7 +89,7 @@ jobs:
             if ($IsWindows) {
               & ./packaging/agent/windows/bundle.ps1 -AgentPublish $agent -UpdaterPublish $updater -OutputDirectory $packages -Suffix $suffix
             } else {
-              bash ./packaging/agent/linux/bundle.sh $agent $updater $packages $suffix
+              bash ./packaging/agent/linux/bundle.sh $agent $updater $packages "$env:RUNNER_TEMP/native/unpack" $suffix
               if ($LASTEXITCODE -ne 0) { throw 'Agent installer creation failed.' }
             }
           }
