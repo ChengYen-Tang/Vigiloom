@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Platform
 @inject LineManagement Line
 @inject ILogger<LineDeliveries> Logger
@@ -14,14 +15,14 @@
             string tone = failure ? "bad" : delivery.Status == "accepted" ? "good" : "warn";
             <li class="heading" @key="delivery.Id">
                 <span><strong>@delivery.GroupName</strong> · @DeliveryKind(delivery.IsTest)<br /><span class="status-mark @tone">@DeliveryStatus(delivery)</span></span>
-                <small>@ConsoleText.Time(delivery.CreatedAt) UTC</small>
+                <small>@LocalTime.Format(delivery.CreatedAt) @LocalTime.Label</small>
                 <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@(failure ? T("LINE 派送失敗", "LINE 发送失败", "LINE delivery failed") : T("LINE 派送明細", "LINE 发送明细", "LINE delivery details"))"
-                              Subtitle="@($"{ConsoleText.Time(delivery.CreatedAt, "MM/dd HH:mm:ss")} UTC · {delivery.GroupName}")" Back="@T("返回", "返回", "Back")">
+                              Subtitle="@($"{LocalTime.Format(delivery.CreatedAt, "MM/dd HH:mm:ss")} {LocalTime.Label} · {delivery.GroupName}")" Back="@T("返回", "返回", "Back")">
                     <ChildContent>
                         <StatCard Title="@T("狀態", "状态", "Status")" Value="@DeliveryStatus(delivery)" Tone="@tone" />
                         <dl class="detail-fields">
-                            <div><dt>@T("首次嘗試", "首次尝试", "First attempt") UTC</dt><dd>@ConsoleText.Time(delivery.FirstAttemptAt, "MM/dd HH:mm:ss")</dd></div>
-                            <div><dt>@T("完成時間", "完成时间", "Completed") UTC</dt><dd>@ConsoleText.Time(delivery.CompletedAt, "MM/dd HH:mm:ss")</dd></div>
+                            <div><dt>@T("首次嘗試", "首次尝试", "First attempt") @LocalTime.Label</dt><dd>@LocalTime.Format(delivery.FirstAttemptAt, "MM/dd HH:mm:ss")</dd></div>
+                            <div><dt>@T("完成時間", "完成时间", "Completed") @LocalTime.Label</dt><dd>@LocalTime.Format(delivery.CompletedAt, "MM/dd HH:mm:ss")</dd></div>
                             @if (failure && delivery.FailureCode is not null) { <div><dt>@T("原因代碼", "原因代码", "Reason code")</dt><dd>@delivery.FailureCode</dd></div> }
                         </dl>
                         @if (failure && NextStep(delivery.FailureCode) is string action)

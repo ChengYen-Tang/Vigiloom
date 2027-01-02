@@ -44,6 +44,7 @@ public static class AgentHost
         builder.Services.AddSingleton<AgentMetricSettingsRuntime>();
         builder.Services.AddSingleton<InventorySettingsRuntime>();
         builder.Services.AddSingleton<SamplingBudgetCoordinator>();
+        builder.Services.AddSingleton<ProcessSamples>();
         builder.Services.AddSingleton<AgentLogSettingsRuntime>();
         builder.Services.AddSingleton<Vigiloom.Agent.Hosting.Integrity.AgentIntegritySettingsRuntime>();
         builder.Services.AddSingleton<Vigiloom.Agent.Hosting.Baseline.AgentBaselineSettingsRuntime>();

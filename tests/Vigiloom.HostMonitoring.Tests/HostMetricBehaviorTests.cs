@@ -19,6 +19,47 @@ namespace Vigiloom.HostMonitoring.Tests;
 public sealed class HostMetricBehaviorTests(TestContext context)
 {
     [TestMethod]
+    public Task OverviewOnlyPairsMatchingLatestSamplesForRequestedRegistrations() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
+            await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid device = Guid.CreateVersion7();
+            Guid current = Guid.CreateVersion7();
+            Guid previous = Guid.CreateVersion7();
+            db.InboxStates.AddRange(new HostInboxState { Id = previous, DeviceId = device, DeviceGeneration = 1 },
+                new HostInboxState { Id = current, DeviceId = device, DeviceGeneration = 2 });
+            Add(previous, AgentMetricKind.CpuTotalPercent, 99, -1);
+            Add(current, AgentMetricKind.CpuTotalPercent, 98, -80);
+            Add(current, AgentMetricKind.CpuTotalPercent, 0, -2);
+            Add(current, AgentMetricKind.CpuTotalPercent, 72, 0);
+            Add(current, AgentMetricKind.MemoryTotalBytes, 100, -5);
+            Add(current, AgentMetricKind.MemoryAvailableBytes, 30, -6);
+            Add(current, AgentMetricKind.VolumeTotalBytes, 100, -5, "/a");
+            Add(current, AgentMetricKind.VolumeAvailableBytes, 1, -5, "/a");
+            Add(current, AgentMetricKind.VolumeTotalBytes, 200, -3, "/b");
+            Add(current, AgentMetricKind.VolumeAvailableBytes, 80, -3, "/b");
+            Add(current, AgentMetricKind.VolumeTotalBytes, 100, -3, "/c");
+            Add(current, AgentMetricKind.VolumeAvailableBytes, 10, -3, "/c");
+            await db.SaveChangesAsync(token);
+            HostLoadReader reader = new(factory);
+            Vigiloom.Contracts.Workspace.HostLoad row = (await reader.ReadAsync(new([current], now.AddHours(-1), now), token)).Single();
+            Assert.AreEqual(device, row.DeviceId);
+            Assert.AreEqual(0d, row.Cpu);
+            Assert.IsNull(row.Memory);
+            Assert.AreEqual(90d, row.Disk);
+            Assert.AreEqual("/c", row.Volume);
+            Assert.AreEqual(10d, row.FreeBytes);
+            Assert.IsEmpty(await reader.ReadAsync(new([current], now.AddSeconds(-1), now), token));
+
+            void Add(Guid agent, AgentMetricKind kind, double value, int seconds, string? mount = null) =>
+                db.HostMetrics.Add(new HostMetric(agent, Guid.CreateVersion7(), 0,
+                    new(Guid.CreateVersion7(), now.AddSeconds(seconds), kind, "system", mount, value), now));
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task MetricHistoryReadsRegistrationsWhileBatchStateIsLockedAfterUpgrade() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

@@ -1,37 +1,19 @@
-@using Microsoft.JSInterop
-@implements IAsyncDisposable
-@inject IJSRuntime JavaScript
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+@using System.Text.Json
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ChartText> L
 
 <figure class="time-series-chart" data-runtime="@RendererInfo.Name">
-@if (hasData)
+@if (data is not null)
 {
-    <vigiloom-chart role="img" aria-label="@Title" style="display:block">
-        <div @ref="plot" style="height:@Height"></div>
+    <vigiloom-chart role="img" aria-label="@Title" style="height:@Height" data-chart="@data">
+        <div data-permanent style="height:100%"></div>
     </vigiloom-chart>
-    @if (failed)
-    {
+    <div data-permanent data-chart-fallback></div>
+    <template data-chart-error>
         <p class="muted" role="status">@L["圖表暫時無法顯示"]</p>
-    }
-    @if (ShowDataTable || failed)
-    {
-        <details data-live-detail="chart-@Title">
-            <summary>@L["以表格查看資料"]</summary>
-            <div class="table">
-                <table><thead><tr>
-                    <th scope="col">@L["時間（UTC）"]</th>
-                    <th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
-                    @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }
-                </tr></thead><tbody>
-                    @foreach (TimeSeriesPoint point in Points)
-                    {
-                        <tr><td>@point.Time.UtcDateTime.ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
-                        @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }</tr>
-                    }
-                </tbody></table>
-            </div>
-        </details>
-    }
+        @if (!ShowDataTable) { @DataTable }
+    </template>
+    @if (ShowDataTable) { @DataTable }
 }
 else
 {
@@ -51,31 +33,44 @@ else
     [Parameter] public string Height { get; set; } = "260px";
     [Parameter] public bool ShowSymbols { get; set; } = true;
     [Parameter] public bool ShowLegend { get; set; } = true;
-    private ElementReference plot;
-    private TimeSeriesInterop? chart;
-    private bool hasData;
-    private bool changed;
-    private bool failed;
+    private string? data;
+
+    private RenderFragment DataTable => @<details data-live-detail="chart-@Title">
+        <summary>@L["以表格查看資料"]</summary>
+        <div class="table">
+            <table><thead><tr>
+                <th scope="col">@L["時間"] (@LocalTime.Label)</th>
+                <th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
+                @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }
+            </tr></thead><tbody data-zone="@LocalTime.Label" data-missing="@L["無資料"]">
+                @if (ShowDataTable)
+                {
+                    @foreach (TimeSeriesPoint point in Points)
+                    {
+                        <tr><td>@LocalTime.Format(point.Time, "yyyy-MM-dd HH:mm:ss zzz")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
+                        @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }</tr>
+                    }
+                }
+            </tbody></table>
+        </div>
+    </details>;
 
     protected override void OnParametersSet()
     {
-        hasData = Points.Any(point => point.Value.HasValue || point.ComparisonValue.HasValue);
-        changed = hasData;
-        failed = false;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!changed) return;
-        changed = false;
-        chart ??= new(JavaScript);
-        try { await chart.DrawAsync(plot, Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols, ShowLegend); }
-        catch (JSException)
+        // The page already has the samples. Keep them out of the Auto circuit startup message.
+        data = null;
+        if (!Points.Any(point => point.Value.HasValue || point.ComparisonValue.HasValue)) return;
+        long[] times = new long[Points.Count];
+        double?[] values = new double?[Points.Count];
+        double?[]? comparison = ComparisonLabel is null ? null : new double?[Points.Count];
+        for (int i = 0; i < Points.Count; i++)
         {
-            failed = true;
-            StateHasChanged();
+            TimeSeriesPoint point = Points[i];
+            times[i] = point.Time.ToUnixTimeMilliseconds();
+            values[i] = point.Value;
+            if (comparison is not null) comparison[i] = point.ComparisonValue;
         }
+        ChartData payload = new(times, values, comparison, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols, ShowLegend);
+        data = JsonSerializer.Serialize(payload, ChartJson.Default.ChartData);
     }
-
-    public ValueTask DisposeAsync() => chart?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

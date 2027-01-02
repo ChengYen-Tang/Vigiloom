@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Overview
 @page "/workspace/trends"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
@@ -38,12 +39,12 @@
         <section class="card">
             <div class="heading">
                 <h2>@LatencyTitle</h2>
-                <small>@T("每 5 分鐘平均", "每 5 分钟平均", "5-minute averages") UTC</small>
+                <small>@T("每 5 分鐘平均", "每 5 分钟平均", "5-minute averages") @LocalTime.Label</small>
             </div>
             @if (latencyFailed) { <p role="status">@T("暫時無法取得延遲", "暂时无法获取延迟", "Latency is temporarily unavailable")</p> }
             else if (latency.Length > 0)
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@LatencyTitle" Points="latency" Unit="ms" ShowDataTable="false" />
+                <TimeSeriesChart Title="@LatencyTitle" Points="latency" Unit="ms" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此群組沒有公開的延遲歷史", "此群组没有公开的延迟历史", "No public latency history for this group")</p> }
         </section>
@@ -51,7 +52,7 @@
         {
             <div class="heading">
                 <h2>@T("近 7 天事件", "近 7 天事件", "Events over the last 7 days")</h2>
-                <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small>
+                <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") @LocalTime.Label</small>
             </div>
             <div class="cards">
                 <StatCard Title="@ServiceEvents" Value="@serviceCount.ToString()" Tone="@(serviceCount > 0 ? "bad" : "neutral")" />
@@ -61,7 +62,7 @@
             <div class="split">
                 <section class="card">
                     <h2>@T("事件集中日期", "事件集中日期", "Events by day")</h2>
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points" ValueLabel="@ServiceEvents" ComparisonLabel="@DeviceEvents"
+                    <TimeSeriesChart Title="@Title" Points="points" ValueLabel="@ServiceEvents" ComparisonLabel="@DeviceEvents"
                                      ValueColor="#ff9b9f" ComparisonColor="#f6c776" />
                 </section>
                 <section class="card">
@@ -81,7 +82,7 @@
                 <nav class="actions" aria-label="@T("選擇日期", "选择日期", "Select day")">
                     @foreach (TimeSeriesPoint point in points)
                     {
-                        DateOnly day = DateOnly.FromDateTime(point.Time.UtcDateTime);
+                        DateOnly day = LocalTime.Day(point.Time);
                         <a class="button" href="@(Link("/workspace/trends", day) + "#daily-alerts")" aria-current="@(day == selected ? "date" : null)">@day.ToString("MM/dd")</a>
                     }
                 </nav>
@@ -92,7 +93,7 @@
                         @foreach (WorkspaceAlert item in selectedEvents)
                         {
                             <li class="heading">
-                                <div><span>@item.Name</span><br /><small>@ConsoleText.Time(item.OpenedAt, "HH:mm") UTC · @(item.IsDevice ? DeviceEvents : ServiceEvents)</small></div>
+                                <div><span>@item.Name</span><br /><small>@LocalTime.Format(item.OpenedAt, "HH:mm") @LocalTime.Label · @(item.IsDevice ? DeviceEvents : ServiceEvents)</small></div>
                                 <a class="button" href="@Link(item.IsDevice ? $"/devices/{item.ResourceId:D}/ping" : $"/services/{item.ResourceId:D}/health")">@T("追查", "追查", "Investigate")</a>
                             </li>
                         }
@@ -136,12 +137,12 @@
         latencyFailed = false;
         failed = false;
         DateTimeOffset now = Clock.GetUtcNow();
-        today = DateOnly.FromDateTime(now.UtcDateTime);
+        today = LocalTime.Day(now);
         start = today.AddDays(-6);
         selected = DateOnly.TryParseExact(Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)
             && day >= start && day <= today ? day : today;
         CancellationToken token = HttpContext.RequestAborted;
-        DateTimeOffset begin = new(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        DateTimeOffset begin = LocalTime.StartOfDay(start);
         try
         {
             IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
@@ -168,12 +169,12 @@
             summary = new(ping.Total, ping.Affected ?? 0, servicesSection.Total, servicesSection.Affected ?? 0)
                 { ReachableDevices = ping.Healthy, HealthyServices = servicesSection.Healthy };
             WorkspaceAlert[] episodes = await alerts;
-            Dictionary<DateOnly, (int Services, int Devices)> counts = episodes.GroupBy(item => OfDay(item.OpenedAt))
+            Dictionary<DateOnly, (int Services, int Devices)> counts = episodes.GroupBy(item => LocalTime.Day(item.OpenedAt))
                 .ToDictionary(items => items.Key, items => (items.Count(item => !item.IsDevice), items.Count(item => item.IsDevice)));
             points = Enumerable.Range(0, 7).Select(index =>
             {
                 (int services, int devices) = counts.GetValueOrDefault(start.AddDays(index));
-                return new TimeSeriesPoint(begin.AddDays(index), services, devices);
+                return new TimeSeriesPoint(LocalTime.StartOfDay(start.AddDays(index)), services, devices);
             }).ToArray();
             deviceCount = counts.Values.Sum(value => value.Devices);
             serviceCount = counts.Values.Sum(value => value.Services);
@@ -182,7 +183,7 @@
             applicationRatio = $"{affected.Length} / {servicesSection.Total}";
             ranked = affected.Where(item => item.Count > 1).OrderByDescending(item => item.Count)
                 .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
-            selectedEvents = episodes.Where(item => OfDay(item.OpenedAt) == selected).OrderByDescending(item => item.OpenedAt).ToArray();
+            selectedEvents = episodes.Where(item => LocalTime.Day(item.OpenedAt) == selected).OrderByDescending(item => item.OpenedAt).ToArray();
             failed = false;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
@@ -216,7 +217,6 @@
         }
     }
 
-    private static DateOnly OfDay(DateTimeOffset time) => DateOnly.FromDateTime(time.UtcDateTime);
     private string Link(string route, DateOnly? day = null) => QueryHelpers.AddQueryString(route, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = Duration == 1 ? "1" : null, ["day"] = day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
     private sealed record ApplicationCount(Guid Id, string Name, int Count);

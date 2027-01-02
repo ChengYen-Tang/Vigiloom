@@ -6,7 +6,10 @@ using static Vigiloom.HostMonitoring.Esxi.HostSession;
 
 namespace Vigiloom.HostMonitoring.Esxi;
 
-internal sealed record HostSnapshot(EsxiInventory Inventory, EsxiSample Sample, VirtualMachine[]? Machines);
+internal sealed record HostSnapshot(EsxiInventory Inventory, EsxiSample Sample, VirtualMachine[]? Machines)
+{
+    public EsxiRuntime? Runtime { get; init; }
+}
 
 internal static class Mapping
 {

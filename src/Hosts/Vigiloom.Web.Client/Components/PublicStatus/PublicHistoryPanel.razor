@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using System.Globalization
 @using Vigiloom.Contracts.Publishing
 @implements IAsyncDisposable
@@ -27,16 +28,16 @@
             <div class="history-strip">
                 @foreach (PublicHealthDay day in serviceHistory.Days)
                 {
-                    <span class="@Tone(day.State)" title="@($"{day.From:MM/dd} UTC · {StateName(day.State)}")"></span>
+                    <span class="@Tone(day.State)" title="@($"{LocalTime.Format(day.From, "MM/dd")} {LocalTime.Label} · {StateName(day.State)}")"></span>
                 }
             </div>
         }
         <div class="table">
             <table>
-                <thead><tr><th>UTC</th><th>@T("可用率", "可用率", "Availability")</th></tr></thead>
+                <thead><tr><th>@LocalTime.Label</th><th>@T("可用率", "可用率", "Availability")</th></tr></thead>
                 <tbody>
                     @foreach (PublicHealthDay day in serviceHistory?.Days ?? [])
-                    { <tr><td>@day.From.UtcDateTime.ToString("yyyy-MM-dd")</td><td>@(day.Availability is double value ? value.ToString("P2") : "—")</td></tr> }
+                    { <tr><td>@LocalTime.Format(day.From, "yyyy-MM-dd")</td><td>@(day.Availability is double value ? value.ToString("P2") : "—")</td></tr> }
                 </tbody>
             </table>
         </div>
@@ -59,7 +60,8 @@
     {
         CancellationToken token = lifetime.Token;
         DateTimeOffset until = Clock.GetUtcNow();
-        DateTimeOffset from = new DateTimeOffset(until.UtcDateTime.Date, TimeSpan.Zero).AddDays(1 - SelectedDays);
+        DateTimeOffset from = LocalTime.StartOfDay(LocalTime.Day(until).AddDays(1 - SelectedDays));
+        if (from < until.AddDays(-90)) from = until.AddDays(-90);
         PublicService? item = await Status.ServiceAsync(Id, token);
         title = item?.HasPublicHistory == true ? item.Name : null;
         serviceHistory = title is null ? null : await Status.ServiceHistoryAsync(Id, from, until, token);

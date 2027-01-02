@@ -1,0 +1,71 @@
+@using Vigiloom.Contracts.Agent.Inventory
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+
+<div class="runtime-inspect">
+    <div>
+        <span>@T("執行檔路徑", "可执行文件路径", "Executable path")</span>
+        @if (Row.ExecutablePath is { Length: > 0 } path)
+        {
+            <div class="runtime-path" data-copy-block>
+                <code>@path</code>
+                <button data-copy-code type="button">@T("複製路徑", "复制路径", "Copy path")</button>
+                <small role="status" data-copy-feedback data-success="@T("已複製", "已复制", "Copied")"
+                       data-manual="@T("請手動複製", "请手动复制", "Copy manually")"></small>
+            </div>
+        }
+        else { <div>—</div> }
+        <span>@T("父程序", "父进程", "Parent process")</span>
+        <div>@Row.ParentName @(Row.ParentProcessId is int parent ? $"PID {parent}" : "—")</div>
+    </div>
+    @if (Listener)
+    {
+        <div>
+            <span>@T("程序啟動時間", "进程启动时间", "Process started")</span>
+            <div>@Stamp(Row.StartedAt)</div>
+            <span>@T("程序快照", "进程快照", "Process snapshot")</span>
+            <div>@Stamp(Snapshot.ProcessesObservedAt) @if (Snapshot.ProcessesPartial == true) { <small class="warn">· @Partial</small> }</div>
+        </div>
+    }
+    else
+    {
+        <div>
+            <span>@T("監聽端點", "监听端点", "Listening endpoints")</span>
+            @if (Row.Listeners is { Count: > 0 } endpoints)
+            {
+                @foreach (RuntimeListener endpoint in endpoints)
+                {
+                    <div>@endpoint.Protocol.ToUpperInvariant() @(endpoint.Address.Contains(':') ? $"[{endpoint.Address}]" : endpoint.Address):@endpoint.Port</div>
+                }
+            }
+            else if (Row.Listeners is null || Snapshot.ListenersPartial != false) { <div>—</div> }
+            else { <div>@T("無監聽端點", "无监听端点", "No listening endpoints")</div> }
+            @if (Snapshot.ListenersPartial == true) { <small class="warn">@Partial</small> }
+            @if (Snapshot.ListenersObservedAt.HasValue) { <small>@Stamp(Snapshot.ListenersObservedAt)</small> }
+            @if (Row.Usage is ProcessUsage usage)
+            {
+                @if (usage.DiskReadBytesPerSecond.HasValue || usage.DiskWriteBytesPerSecond.HasValue)
+                {
+                    <span>@T("磁碟讀取／寫入", "磁盘读取／写入", "Disk read / write")</span>
+                    <div>@Rate(usage.DiskReadBytesPerSecond) / @Rate(usage.DiskWriteBytesPerSecond)</div>
+                }
+                <span>@T("資源採樣時間", "资源采样时间", "Resource sample")</span>
+                <div>@Stamp(usage.SampledAt)</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RuntimeRow Row { get; set; } = default!;
+    [Parameter, EditorRequired] public RuntimePage Snapshot { get; set; } = default!;
+    [Parameter] public bool Listener { get; set; }
+    private static string Partial => T("部分資料未取得", "部分数据未取得", "Partial snapshot");
+    private string Stamp(DateTimeOffset? at) => LocalTime.Format(at, "MM/dd HH:mm:ss");
+    private static string Rate(double? value) => value switch
+    {
+        null => "—",
+        >= 1048576 => $"{value / 1048576:N1} MiB/s",
+        >= 1024 => $"{value / 1024:N1} KiB/s",
+        _ => $"{value:0.##} B/s"
+    };
+}

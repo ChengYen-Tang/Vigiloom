@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Overview
 @page "/devices"
 @attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
@@ -96,7 +97,7 @@
                     <table><thead><tr><th>@T("設備", "设备", "Device")</th>
                         @if (canRead) { <th>@T("主要目標", "主要目标", "Primary target")</th> }
                         <th>@T("類型", "类型", "Type")</th>
-                        @if (!Archived) { <th>Ping</th><th>@T("最近量測", "最近测量", "Last measured") (UTC)</th> }
+                        @if (!Archived) { <th>Ping</th><th>@T("最近量測", "最近测量", "Last measured")</th> }
                         <th>@T("操作", "操作", "Actions")</th></tr></thead>
                     <tbody>
                     @foreach (DeviceRow device in rows)
@@ -111,7 +112,7 @@
                                 <td class="resource-status"><span class="status-mark @Tone(device.Reachability)">@PingLabel(device.Reachability, device.Enabled)</span>
                                     @if (device.OtherTarget is not null) { <small>@device.OtherTarget</small> }
                                 </td>
-                                <td><span class="mobile-field">@T("最近量測", "最近测量", "Last measured") UTC </span>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
+                                <td><span class="mobile-field">@T("最近量測", "最近测量", "Last measured") @LocalTime.Label </span>@LocalTime.Format(device.MeasuredAt, "HH:mm")</td>
                             }
                             <td class="resource-actions"><div class="actions">
                                 <a class="button" href="@DetailLink(device.Id)">@T("查看", "查看", "View")</a>

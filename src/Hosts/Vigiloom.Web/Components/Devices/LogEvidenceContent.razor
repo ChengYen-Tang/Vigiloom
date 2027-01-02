@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Activity
 @using System.Security.Claims
 @using Vigiloom.Contracts.Agent
@@ -19,7 +20,7 @@
             <input type="radio" name="evidence" id="raw" /><label for="raw">@(item.SourceKind == AgentLogSourceKind.WindowsEvent ? T("原始 XML", "原始 XML", "Raw XML") : T("原始記錄", "原始记录", "Original"))</label>
             <div class="general">
                 <p class="log-text">@(entry.Summary ?? entry.Content)</p>
-                <small>@entry.SourceName · @item.Provider @item.EventId · @ConsoleText.Time(item.OccurredAt ?? item.ReceivedAt, "yyyy-MM-dd HH:mm:ss") UTC</small>
+                <small>@entry.SourceName · @item.Provider @item.EventId · @LocalTime.Format(item.OccurredAt ?? item.ReceivedAt, "yyyy-MM-dd HH:mm:ss") @LocalTime.Label</small>
             </div>
             <dl class="event-fields properties">
                 <dt>@T("來源", "来源", "Source")</dt><dd>@(item.Channel ?? entry.SourceName)</dd>
@@ -33,7 +34,7 @@
     }
     else
     {
-    <small>@entry.SourceName · @ConsoleText.Time(entry.ReceivedAt) UTC</small>
+    <small>@entry.SourceName · @LocalTime.Format(entry.ReceivedAt) @LocalTime.Label</small>
     <p class="log-text">@(entry.Summary ?? entry.Content)</p>
     @if (entry.Fields is { Count: > 0 } fields)
     {

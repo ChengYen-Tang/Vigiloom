@@ -1,3 +1,5 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
+@using Vigiloom.Web.Client.Services
 @using System.Globalization
 @using Vigiloom.Contracts.Network
 @using Vigiloom.Web.Client.Components
@@ -11,7 +13,7 @@
         <h2>@T("Ping 歷史", "Ping 历史", "Ping history")</h2>
         @if (data?.LastObservedAt is DateTimeOffset latest)
         {
-            <small>@T("區間最後量測", "区间最后测量", "Last in range") @ConsoleText.Time(latest) UTC</small>
+            <small>@T("區間最後量測", "区间最后测量", "Last in range") @LocalTime.Format(latest) @LocalTime.Label</small>
         }
     </div>
     <form method="get" action="@($"/devices/{Id:D}/ping")" class="filters">
@@ -31,8 +33,8 @@
                 </select>
             </label>
         }
-        <label>@T("開始時間（UTC）", "开始时间（UTC）", "Start (UTC)")<input type="datetime-local" name="from" step="300" value="@Format(from)" required /></label>
-        <label>@T("結束時間（UTC）", "结束时间（UTC）", "End (UTC)")<input type="datetime-local" name="to" step="300" value="@Format(to)" required /></label>
+        <label>@T("開始時間", "开始时间", "Start")<input type="datetime-local" name="from" step="300" value="@LocalTime.Input(from)" required /></label>
+        <label>@T("結束時間", "结束时间", "End")<input type="datetime-local" name="to" step="300" value="@LocalTime.Input(to)" required /></label>
         <button class="button" type="submit">@T("查詢", "查询", "Apply")</button>
     </form>
     @if (error is not null) { <p role="alert" class="bad">@error</p> }
@@ -49,15 +51,15 @@
         }
         @if (points.Length > 0)
         {
-            <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
+            <TimeSeriesChart Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
         }
         @if (data.Items.Count > 0)
         {
-            <div class="table"><table><thead><tr><th>UTC</th>@if (!PublicOnly) { <th>IP</th> }<th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
+            <div class="table"><table><thead><tr><th>@LocalTime.Label</th>@if (!PublicOnly) { <th>IP</th> }<th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
             <tbody>@foreach (PingHistorySample sample in data.Items)
             {
                 <tr>
-                    <td>@ConsoleText.Time(sample.OccurredAt)</td>
+                    <td>@LocalTime.Format(sample.OccurredAt)</td>
                     @if (!PublicOnly) { <td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td> }
                     <td class="@(sample.Succeeded ? null : "warn")">@OutcomeLabel(sample)</td>
                     <td>@ConsoleText.Number(sample.LatencyMilliseconds)</td>
@@ -117,8 +119,8 @@
         DateTimeOffset now = Clock.GetUtcNow();
         long bucket = TimeSpan.FromMinutes(5).Ticks;
         DateTimeOffset rounded = new(now.Ticks - now.Ticks % bucket + bucket, TimeSpan.Zero);
-        bool correctFrom = ReadDate(query["from"], rounded.AddDays(-1), out from);
-        bool correctTo = ReadDate(query["to"], rounded, out to);
+        bool correctFrom = LocalTime.TryRead(query["from"], rounded.AddDays(-1), out from);
+        bool correctTo = LocalTime.TryRead(query["to"], rounded, out to, end: true);
         string? requested = PublicOnly ? null : query["target"].FirstOrDefault();
         target = requested ?? (Follow?.AdapterIds.FirstOrDefault() is string selected ? AdapterPrefix + selected : Targets.FirstOrDefault());
         string? adapterId = target?.StartsWith(AdapterPrefix, StringComparison.Ordinal) == true ? target[AdapterPrefix.Length..] : null;
@@ -155,15 +157,6 @@
         _ => sample.Succeeded ? T("成功", "成功", "Success") : T("失敗", "失败", "Failed")
     };
 
-    private static bool ReadDate(string? text, DateTimeOffset fallback, out DateTimeOffset date)
-    {
-        if (text is not null && DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out date)) return true;
-        date = fallback;
-        return text is null;
-    }
-
-    private static string Format(DateTimeOffset date) => date.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
     private string PageLink(int page) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
-        { ["page"] = page, ["target"] = target, ["from"] = Format(from), ["to"] = Format(to) });
+        { ["page"] = page, ["target"] = target, ["from"] = BrowserTime.Link(from), ["to"] = BrowserTime.Link(to) });
 }

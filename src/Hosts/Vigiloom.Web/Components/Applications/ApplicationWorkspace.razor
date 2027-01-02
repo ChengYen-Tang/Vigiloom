@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @page "/services/{Id:guid}"
 @page "/services/{Id:guid}/instances"
 @page "/services/{Id:guid}/health"
@@ -76,7 +77,7 @@
                                     <div class="muted">@T("尚無依賴檢查資料", "暂无依赖检查数据", "No dependency checks reported")</div>
                                 }
                             </td>
-                            <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>
+                            <td data-label="@Created">@LocalTime.Format(item.CreatedAt)</td>
                             <td><div class="actions">
                                 <a class="button" href="@Link("events", instance: item.Id)">@T("關聯證據", "关联证据", "Related evidence")</a>
                                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
@@ -130,7 +131,7 @@
                         }
                         @if (workspace.Metrics?.Buckets.Any(bucket => bucket.P95Milliseconds.HasValue) == true)
                         {
-                            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                            <TimeSeriesChart Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                         }
                     </section>
                 }
@@ -154,7 +155,7 @@
                     }
                     @if (latest.HasValue)
                     {
-                        <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@ConsoleText.Time(latest)" Detail="UTC" />
+                        <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@LocalTime.Format(latest)" Detail="@LocalTime.Label" />
                     }
                 </div>
             }
@@ -165,8 +166,8 @@
             @if (hasTrend)
             {
                 <section class="card">
-                    <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · UTC</small></div>
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                    <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · @LocalTime.Label</small></div>
+                    <TimeSeriesChart Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                 </section>
             }
             <section class="card health-history" id="checks">
@@ -193,7 +194,7 @@
                             <li class="heading">
                                 <span class="@(check.Kind == HealthCheckObservationKind.Healthy ? "good" : check.Kind == HealthCheckObservationKind.Degraded ? "warn" : "bad")">@ObservationLabel(check.Kind)</span>
                                 @if (check.InstanceName is { } name) { <span class="check-instance">@name</span> }
-                                <small>@($"{check.ObservedAt:MM/dd HH:mm:ss} UTC")</small>
+                                <small>@LocalTime.Format(check.ObservedAt, "MM/dd HH:mm:ss") @LocalTime.Label</small>
                             </li>
                         }
                     </ul>
@@ -217,7 +218,7 @@
     @if (!IsDialogBackground && data is not null && Related)
     {
         string scope = Active == "events"
-            ? $"{T("整體服務事件", "整体服务事件", "Service events")} · {ConsoleText.Time(data.From)} – {ConsoleText.Time(data.Until)} UTC"
+            ? $"{T("整體服務事件", "整体服务事件", "Service events")} · {LocalTime.Format(data.From)} – {LocalTime.Format(data.Until)} {LocalTime.Label}"
             : T("相關事件 · 過去 24 小時", "相关事件 · 过去 24 小时", "Related events · Last 24 hours");
         <RelatedEvents Title="@data.Detail.Name" Scope="@scope" Path="@RelatedLink" Close="@Link(Active, Number)"
                        Group="Group" Service="Id" From="data.From" Until="data.Until" />
@@ -327,7 +328,7 @@
         return output;
     }
 
-    private static string Created => T("建立時間", "创建时间", "Created") + " UTC";
+    private static string Created => T("建立時間", "创建时间", "Created");
     private static string ObservationLabel(HealthCheckObservationKind kind) => kind switch
     {
         HealthCheckObservationKind.Healthy => T("正常", "正常", "Healthy"),

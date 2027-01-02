@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Applications
 @using Microsoft.AspNetCore.Http.HttpResults
 @using Microsoft.AspNetCore.WebUtilities
@@ -12,12 +13,12 @@
     <div class="heading"><div>
         <h2 id="event-detail">@(Event.Source == "sigma" ? T("Sigma 偵測結果", "Sigma 检测结果", "Sigma detection result") : Event.Summary)</h2>
         @if (Target is not null) { <div class="event-target">@Target</div> }
-        <small>@TimelineText.Time(Event) UTC · @Investigation.SourceLabel(Event.Source)</small>
+        <small>@TimelineText.Time(Event, LocalTime) @LocalTime.Label · @Investigation.SourceLabel(Event.Source)</small>
     </div></div>
     @if (Event.Source == "sigma")
     {
         <dl class="detail-fields"><div><dt>@T("規則", "规则", "Rule")</dt><dd>@Event.Summary</dd></div>
-            <div><dt>@T("匹配時間", "匹配时间", "Matched at") UTC</dt><dd>@ConsoleText.Time(Event.Time, "HH:mm:ss")</dd></div></dl>
+            <div><dt>@T("匹配時間", "匹配时间", "Matched at") @LocalTime.Label</dt><dd>@LocalTime.Format(Event.Time, "HH:mm:ss")</dd></div></dl>
     }
     @if (IsService && metrics is null)
     {
@@ -29,7 +30,7 @@
             <small>@T("P95 延遲（ms）", "P95 延迟（ms）", "P95 latency (ms)")</small>
             @if (points.Any(point => point.Value.HasValue))
             {
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Unit="ms" Points="points" Height="180px" ShowSymbols="false" ShowDataTable="false" />
+                <TimeSeriesChart Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Unit="ms" Points="points" Height="180px" ShowSymbols="false" ShowDataTable="false" />
             }
             else { <p class="muted">@T("此時段沒有 P95 資料", "此时段没有 P95 数据", "No P95 data for this period")</p> }
             <div class="actions">
@@ -52,12 +53,12 @@
         <p role="status" class="warn">@T("暫時無法取得關聯證據", "暂时无法获取关联证据", "Related evidence is temporarily unavailable")</p>
     }
     <div class="table record-table"><table>
-        <thead><tr><th>UTC</th><th>@T("證據", "证据", "Evidence")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+        <thead><tr><th>@LocalTime.Label</th><th>@T("證據", "证据", "Evidence")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
         <tbody>
-        <tr><td data-label="UTC">@ConsoleText.Time(Event.Time, "HH:mm:ss")</td><td data-label="@T("證據", "证据", "Evidence")">@Investigation.SourceLabel(Event.Source)</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@Event.Evidence</td></tr>
+        <tr><td data-label="@LocalTime.Label">@LocalTime.Format(Event.Time, "HH:mm:ss")</td><td data-label="@T("證據", "证据", "Evidence")">@Investigation.SourceLabel(Event.Source)</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@Event.Evidence</td></tr>
         @foreach (ServiceIncidentEvidence evidence in evidencePage?.Items ?? [])
         {
-            <tr><td data-label="UTC">@ConsoleText.Time(evidence.Minute, "HH:mm")</td><td data-label="@T("證據", "证据", "Evidence")">@evidence.Kind</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@evidence.Description</td></tr>
+            <tr><td data-label="@LocalTime.Label">@LocalTime.Format(evidence.Minute, "HH:mm")</td><td data-label="@T("證據", "证据", "Evidence")">@evidence.Kind</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@evidence.Description</td></tr>
         }
         </tbody>
     </table></div>

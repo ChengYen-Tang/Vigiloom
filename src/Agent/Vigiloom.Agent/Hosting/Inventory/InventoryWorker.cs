@@ -13,7 +13,8 @@ namespace Vigiloom.Agent.Hosting.Inventory;
 internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentMetricSettingsRuntime settings, InventorySettingsRuntime inventorySettings,
     SamplingBudgetCoordinator budget, IConfiguration configuration, TimeProvider clock, ILogger<InventoryWorker> logger,
     IMetricResourceMonitor? resourceMonitor = null,
-    Func<InventorySource, CancellationToken, Task<InventoryReadResult<InventoryEntry>>>? collectOverride = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
+    Func<InventorySource, CancellationToken, Task<InventoryReadResult<InventoryEntry>>>? collectOverride = null, AgentModuleFailures? failures = null,
+    AgentSettingsRuntime? features = null, ProcessSamples? samples = null) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
@@ -26,7 +27,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         IAsyncDisposable? ownership = null;
         using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
         InventoryCollector collector = new(clock, failure => logger.LogWarning("Windows Update inventory failed. {Diagnostic}", failure));
-        InventoryCycle cycle = new(statusClient, clock);
+        InventoryCycle cycle = new(statusClient, clock, samples is null ? null : samples.SetSupport);
         int networkRevision = 0;
         int queuedRevision = 0;
         void AddressChanged(object? sender, EventArgs args) => Interlocked.Increment(ref networkRevision);
@@ -89,8 +90,14 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                             async Task<InventoryReadResult<InventoryEntry>> CollectAsync(InventorySource source, CancellationToken token)
                             {
                                 InventoryReadResult<InventoryEntry> result = await WithBudget(inner =>
-                                    CollectWithCurrentPolicy(inventorySettings, owner, clock, source,
-                                        (selected, enabled, ct) => collectOverride is null ? collector.ReadAsync(selected, ct, enabled) : collectOverride(selected, ct), inner), token, true);
+                                {
+                                    if (inventorySettings.ApplyForOwner(owner, clock.GetUtcNow()) is null) throw new InventoryDeferredException();
+                                    if (collectOverride is not null) return collectOverride(source, inner);
+                                    IReadOnlyDictionary<(int, long), ProcessUsage>? usage = source == InventorySource.HostProcesses &&
+                                        features?.Current.IsEnabled(AgentFeatures.Metrics) != false && settings.ForOwner(owner) is { } current
+                                        ? samples?.Read(owner, TimeSpan.FromSeconds(current.ProcessIntervalSeconds * 2)) : null;
+                                    return collector.ReadAsync(source, inner, usage);
+                                }, token, true);
                                 if (result.Status is InventoryReadStatus.Error or InventoryReadStatus.PermissionDenied)
                                 {
                                     unavailable.Add(source);
@@ -168,14 +175,6 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
             ? [InventorySource.HostSystem, InventorySource.HostNetwork, InventorySource.HostVolumes, InventorySource.LinuxDpkg, InventorySource.LinuxRpm,
                 InventorySource.LinuxAccounts, InventorySource.LinuxGroups]
             : [InventorySource.HostSystem];
-
-    internal static Task<InventoryReadResult<InventoryEntry>> CollectWithCurrentPolicy(InventorySettingsRuntime settings,
-        AgentSettingsOwner owner, TimeProvider clock, InventorySource source,
-        Func<InventorySource, bool, CancellationToken, Task<InventoryReadResult<InventoryEntry>>> collect, CancellationToken token)
-    {
-        InventorySettings latest = settings.ApplyForOwner(owner, clock.GetUtcNow()) ?? throw new InventoryDeferredException();
-        return collect(source, latest.CollectCommandLine, token);
-    }
 
     private sealed class InventoryDeferredException : Exception;
 }

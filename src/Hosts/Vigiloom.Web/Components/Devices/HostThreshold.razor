@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @page "/devices/{Id:guid}/metric-threshold"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using System.ComponentModel.DataAnnotations
@@ -15,7 +16,7 @@
         @if (message is not null) { <p role="status">@message</p> }
         @if (sample is { } cpu && Input is not null)
         {
-            <small>@cpu.Source · @ConsoleText.Time(cpu.OccurredAt) UTC</small>
+            <small>@cpu.Source · @LocalTime.Format(cpu.OccurredAt) @LocalTime.Label</small>
             <EditForm Model="Input" FormName="host-threshold" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <DataAnnotationsValidator />
                 <input type="hidden" name="Input.Version" value="@Input.Version" />

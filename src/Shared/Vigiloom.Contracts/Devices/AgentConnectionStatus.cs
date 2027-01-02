@@ -14,6 +14,12 @@ public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState S
     AgentReplayIssueObservation? LastReplayIssue = null, AgentMetricLossMonitoring? MetricLoss = null,
     AgentProcessMetrics? Process = null)
 {
+    public const int MinimumTimeoutSeconds = 90;
+    public static int TimeoutSeconds(int heartbeatSeconds) => Math.Max(MinimumTimeoutSeconds, heartbeatSeconds * 3);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HeartbeatChanges? Changes { get; init; }
+
     public static AgentConnectionState Evaluate(DateTimeOffset registered, DateTimeOffset? last, int timeout, DateTimeOffset now)
     {
         DateTimeOffset basis = last ?? registered;
@@ -26,6 +32,9 @@ public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState S
     public int? FailedModuleCount { get; init; }
     public bool HasVirtualization { get; init; }
 }
+
+public sealed record HeartbeatChanges(DateTimeOffset? First, DateTimeOffset? Interrupted, DateTimeOffset? Recovered,
+    DateTimeOffset? PreviousRecovery);
 
 /// <summary>Agent process resource usage from the last accepted heartbeat.</summary>
 public sealed record AgentProcessMetrics(double? CpuPercent, long? WorkingSetBytes, DateTimeOffset ReceivedAt,

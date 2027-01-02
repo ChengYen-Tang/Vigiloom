@@ -1,7 +1,7 @@
 extern alias AgentHarness;
 using System.Diagnostics;
 using System.Text.Json;
-using Vigiloom.Agent.Core.Processes;
+using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Web.Tests;
 
@@ -14,13 +14,13 @@ public sealed class ProcessInstanceReplayTests
     [Timeout(30000, CooperativeCancellation = true)]
     public async Task ProcessIdentity_RemainsStableAcrossIndependentAgentProcesses()
     {
-        ProcessObservation first = await ObserveAsync(Environment.ProcessId, TestContext.CancellationToken);
-        ProcessObservation second = await ObserveAsync(Environment.ProcessId, TestContext.CancellationToken);
-        Assert.AreEqual(first.ProcessId, second.ProcessId);
-        Assert.AreEqual(first.StableKey, second.StableKey);
+        InventoryEntry first = await ObserveAsync(Environment.ProcessId, TestContext.CancellationToken);
+        InventoryEntry second = await ObserveAsync(Environment.ProcessId, TestContext.CancellationToken);
+        Assert.AreEqual(first.NumericId, second.NumericId);
+        Assert.AreEqual(first.Key, second.Key);
     }
 
-    private static async Task<ProcessObservation> ObserveAsync(int pid, CancellationToken token)
+    private static async Task<InventoryEntry> ObserveAsync(int pid, CancellationToken token)
     {
         ProcessStartInfo start = new("dotnet") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add(typeof(AgentHarness::AgentHostHarnessMarker).Assembly.Location);
@@ -35,7 +35,7 @@ public sealed class ProcessInstanceReplayTests
             string text = await output;
             string diagnostics = await error;
             Assert.AreEqual(0, process.ExitCode, diagnostics);
-            return JsonSerializer.Deserialize<ProcessObservation>(text) ?? throw new InvalidDataException("Probe returned no observation.");
+            return JsonSerializer.Deserialize<InventoryEntry>(text) ?? throw new InvalidDataException("Probe returned no observation.");
         }
         finally
         {

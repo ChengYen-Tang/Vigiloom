@@ -5,7 +5,7 @@ using Vigiloom.Contracts.Agent.Inventory;
 public static class ProcessFixture
 {
     public static Task<InventoryReadResult<InventoryEntry>> ReadAsync(CancellationToken token) =>
-        new InventoryCollector(TimeProvider.System).ReadAsync(InventorySource.HostProcesses, token, collectCommandLine: true);
+        new InventoryCollector(TimeProvider.System).ReadAsync(InventorySource.HostProcesses, token);
 
     public static Task<InventoryReadResult<InventoryEntry>> ReadListenersAsync(CancellationToken token) =>
         new InventoryCollector(TimeProvider.System).ReadAsync(InventorySource.HostListeners, token);

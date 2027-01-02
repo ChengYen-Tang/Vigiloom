@@ -17,7 +17,7 @@ internal sealed class ApplicationTools(ServiceQueries services)
             ?? throw new McpException("No matching resource.");
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
-     Description("List monitored instances of an application.")]
+     Description("List monitored instances with dependency checks, check time and stale flags where reported.")]
     public async Task<ServiceInstancePage> ListApplicationInstances(CancellationToken token, Guid id, int page = 1) =>
         await services.InstancesAsync(id, page, token)
             ?? throw new McpException("No matching resource.");
@@ -35,9 +35,17 @@ internal sealed class ApplicationTools(ServiceQueries services)
             ?? throw new McpException("No matching resource.");
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
-     Description("List health probes for an application.")]
-    public Task<HealthObservationPage> ListHealthObservations(CancellationToken token, Guid id, int page = 1) =>
-        services.ObservationsAsync(id, page, token);
+     Description("List latest checks per target, or supply both from and to for individual checks over up to seven days.")]
+    public Task<HealthObservationPage> ListHealthObservations(CancellationToken token, Guid id, int page = 1,
+        DateTimeOffset? from = null, DateTimeOffset? to = null)
+    {
+        if (from is null && to is null && page is >= 1 and <= 1000)
+            return services.ObservationsAsync(id, page, token);
+        if (from is { } start && to is { } end && start < end && end - start <= TimeSpan.FromDays(7)
+            && page is >= 1 and <= int.MaxValue / 50)
+            return services.ObservationsAsync(id, page, start, end, token);
+        throw new McpException("Invalid page or check interval. Supply both from and to for up to seven days, or omit both.");
+    }
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
      Description("Read HTTP traffic, errors and latency for a time range.")]

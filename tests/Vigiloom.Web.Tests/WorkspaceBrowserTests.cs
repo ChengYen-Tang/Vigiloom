@@ -374,12 +374,15 @@ public sealed class WorkspaceBrowserTests
         factory.StartServer();
         using IPlaywright playwright = await Playwright.CreateAsync();
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-        await using IBrowserContext context = await browser.NewContextAsync();
+        await using IBrowserContext context = await browser.NewContextAsync(new() { TimezoneId = "America/New_York" });
         IPage? page = await context.NewPageAsync();
         await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
         page.PageError += (_, error) => TestContext.WriteLine(error);
         page.Console += (_, message) => TestContext.WriteLine($"{message.Type}: {message.Text}");
-        IResponse? response = await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
+        string origin = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+        await page.GotoAsync(origin + "/speed-tests");
+        await Assertions.Expect(page.Locator("script[data-zone]")).ToHaveAttributeAsync("data-zone", "America/New_York");
+        IResponse? response = await page.GotoAsync(origin + "/__test/chart");
         Assert.IsTrue(response?.Ok, $"Chart harness HTTP status: {response?.Status}.");
         await AssertChartAsync(page, "Server");
         Assert.IsNull(await page.EvaluateAsync<string?>("() => localStorage.getItem('blazor-resource-hash:Vigiloom.Web.Client')"));
@@ -421,10 +424,22 @@ public sealed class WorkspaceBrowserTests
                 const plot = document.querySelector('.time-series-chart [role=img] > div');
                 const chart = window.echarts.getInstanceByDom(plot);
                 const options = chart.getOption();
-                return { axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls,
+                return { useUTC: options.useUTC, axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls,
                     renderedWidth: chart.getWidth(), availableWidth: plot.clientWidth };
             }
             """);
+        Assert.IsFalse(result.GetProperty("useUTC").GetBoolean());
+        // Both samples border the gap, so neither has a line segment to draw.
+        await Assertions.Expect(page.Locator("vigiloom-chart svg > g path[fill]:not([fill='none'])")).ToHaveCountAsync(2);
+        await page.EvaluateAsync("""
+            () => {
+                const plot = document.querySelector('.time-series-chart [role=img] > div');
+                const chart = window.echarts.getInstanceByDom(plot);
+                chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 });
+            }
+            """);
+        await Assertions.Expect(page.Locator("figure [role=img]")).ToContainTextAsync("2026-10-31 20:00:00");
+        await Assertions.Expect(page.Locator("figure tbody tr").First.Locator("td").First).ToHaveTextAsync("2026-10-31 20:00:00 -04:00");
         Assert.AreEqual("time", result.GetProperty("axis").GetString());
         Assert.IsFalse(result.GetProperty("connect").GetBoolean());
         Assert.AreEqual(result.GetProperty("availableWidth").GetInt32(), result.GetProperty("renderedWidth").GetInt32(), 2);

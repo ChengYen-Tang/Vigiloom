@@ -48,7 +48,7 @@ public sealed class HostDetailsSnapshotBrowserTests
     {
         Guid deviceId = Guid.CreateVersion7(); SnapshotClient data = new();
         using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, data, deviceId);
-        factory.UseKestrel(0); factory.StartServer();
+        factory.UseKestrel(Environment.GetEnvironmentVariable("VIGILOOM_VISUAL_QA") == "1" ? 5043 : 0); factory.StartServer();
         using IPlaywright playwright = await Playwright.CreateAsync();
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
@@ -63,6 +63,9 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        ILocator cpuMarker = host.GetByRole(AriaRole.Img, new() { Name = "CPU 使用率", Exact = true })
+            .Locator("svg > g path[fill]:not([fill='none'])");
+        await Assertions.Expect(cpuMarker).ToBeVisibleAsync();
         ILocator disks = host.GetByRole(AriaRole.Table, new() { Name = "磁碟空間" }).Locator("tbody tr");
         await Assertions.Expect(disks.Locator("th")).ToHaveTextAsync(new[] { "/", "/boot", "/data", "/mnt/long-volume-name-without-a-matching-sample" });
         await Assertions.Expect(disks.First.Locator("meter")).ToHaveAttributeAsync("value", "20");
@@ -110,6 +113,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(2);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
+        await Assertions.Expect(cpuMarker).ToBeVisibleAsync();
         await Assertions.Expect(traffic.Locator("summary")).ToHaveTextAsync("Wi-Fi");
         data.ReceiveUnavailable = true;
         await page.ReloadAsync();
@@ -121,33 +125,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByRole(AriaRole.Alert)).ToContainTextAsync("暫時無法讀取主機效能");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(0);
         data.MetricsUnavailable = false;
-        await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
-        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(host.GetByText("部分資料未取得", new() { Exact = false })).ToBeVisibleAsync();
-        await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
-        await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
-        ILocator filters = host.Locator(".runtime-filters");
-        await filters.Locator("[name=state]").SelectOptionAsync("running");
-        await filters.Locator("[name=search]").FillAsync("service");
-        await filters.GetByRole(AriaRole.Button).ClickAsync();
-        await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
-        await Assertions.Expect(host.GetByText("second-service", new() { Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(filters.Locator("[name=state]")).ToHaveValueAsync("running");
-        Assert.Contains("listPage=2", page.Url);
-        await host.GetByRole(AriaRole.Link, new() { Name = "監聽連線", Exact = true }).ClickAsync();
-        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
-        await filters.Locator("[name=protocol]").SelectOptionAsync("tcp");
-        await filters.Locator("[name=port]").FillAsync("443");
-        await filters.GetByRole(AriaRole.Button).ClickAsync();
-        await Assertions.Expect(host.GetByText("沒有符合條件的項目")).ToBeVisibleAsync();
-        await filters.GetByRole(AriaRole.Link).ClickAsync();
-        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
-        await page.SetViewportSizeAsync(390, 844);
-        Assert.IsTrue(await filters.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
-        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } snapshots)
-            await filters.Locator("..").ScreenshotAsync(new() { Path = Path.Combine(snapshots, "runtime-phone.png") });
+        await VerifyRuntimeAsync(page, host, data, factory.ClientOptions.BaseAddress, capture);
+
         TaskCompletionSource logsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         data.LogGate = logsReady.Task;
         try
@@ -407,7 +386,7 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId, esxi is not null));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
                 services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
-                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
+                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity(client));
             });
         });
 
@@ -439,24 +418,131 @@ public sealed class HostDetailsSnapshotBrowserTests
                             new("wifi & 2", "Wi-Fi", null, ["192.0.2.6"])]
             }) });
     }
-    private sealed class SnapshotSecurity : HttpMessageHandler
+    private static async Task VerifyRuntimeAsync(IPage page, ILocator host, SnapshotClient data, Uri baseAddress, string? capture)
     {
+        await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("部分資料未取得", new() { Exact = false })).ToBeVisibleAsync();
+        ILocator runtime = host.Locator(".runtime-panel");
+        ILocator cpu = runtime.Locator("th").Filter(new() { HasText = "CPU" });
+        await cpu.Locator("a").ClickAsync();
+        await Assertions.Expect(cpu).ToHaveAttributeAsync("aria-sort", "ascending");
+        await cpu.Locator("a").ClickAsync();
+        await Assertions.Expect(cpu).ToHaveAttributeAsync("aria-sort", "descending");
+        Assert.Contains("sort=-cpu", page.Url);
+        await Assertions.Expect(runtime.Locator(".runtime-row").First).ToContainTextAsync("0.0 %");
+        await Assertions.Expect(runtime.Locator(".runtime-row").Last).ToContainTextAsync("—");
+        await runtime.Locator("summary").First.PressAsync("Enter");
+        ILocator details = runtime.Locator(".runtime-detail").First;
+        await Assertions.Expect(details).ToBeVisibleAsync();
+        await Assertions.Expect(details).ToContainTextAsync("services.exe PID 1");
+        await Assertions.Expect(details).ToContainTextAsync("TCP 127.0.0.1:9000");
+        await Assertions.Expect(details).ToContainTextAsync("0 B/s / 2.0 KiB/s");
+        await CaptureRuntime("processes");
+        await RefreshRuntime();
+        await Assertions.Expect(details).ToBeVisibleAsync();
+        await details.GetByRole(AriaRole.Button, new() { Name = "複製路徑" }).ClickAsync();
+        await Assertions.Expect(details.Locator("[data-copy-feedback]")).ToHaveTextAsync("已複製");
+        data.ReusedPid = true;
+        await RefreshRuntime();
+        await Assertions.Expect(details).ToBeHiddenAsync();
+        data.ReusedPid = false;
+        data.LegacyOrdering = true;
+        await page.ReloadAsync();
+        await Assertions.Expect(runtime.GetByRole(AriaRole.Status).Filter(new() { HasText = "未套用排序" })).ToBeVisibleAsync();
+        await Assertions.Expect(runtime.Locator("th[aria-sort], th a")).ToHaveCountAsync(0);
+        data.LegacyOrdering = false;
+        await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
+        ILocator filters = host.Locator(".runtime-filters");
+        await filters.Locator("[name=state]").SelectOptionAsync("running");
+        await filters.Locator("[name=search]").FillAsync("service");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await runtime.Locator("th a").Last.ClickAsync();
+        await Assertions.Expect(runtime.Locator("th").Last).ToHaveAttributeAsync("aria-sort", "ascending");
+        await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("second-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(filters.Locator("[name=state]")).ToHaveValueAsync("running");
+        Assert.Contains("listPage=2", page.Url);
+        Assert.Contains("sort=startup", page.Url);
+        Assert.Contains("search=service", page.Url);
+        await host.GetByRole(AriaRole.Link, new() { Name = "監聽埠", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1", new() { Exact = true })).ToBeVisibleAsync();
+        await runtime.Locator("th a").First.ClickAsync();
+        await Assertions.Expect(runtime.Locator("th").First).ToHaveAttributeAsync("aria-sort", "ascending");
+        await Assertions.Expect(runtime.Locator(".runtime-row").First).ToContainTextAsync("svc-monitor");
+        await Assertions.Expect(runtime.Locator(".runtime-row").Last).ToContainTextAsync("未能確認");
+        await Assertions.Expect(runtime.Locator(".runtime-row").Last.Locator("details")).ToHaveCountAsync(0);
+        await runtime.GetByText("9000", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(details.Locator("code")).ToHaveTextAsync(SnapshotSecurity.Path);
+        await CaptureRuntime("listeners");
+        string returnPath = Uri.EscapeDataString(new Uri(page.Url).PathAndQuery);
+        foreach ((string culture, string title) in new[] { ("en", "Listening ports"), ("zh-Hans", "监听端口"), ("zh-TW", "監聽埠") })
+        {
+            await page.GotoAsync(new Uri(baseAddress, $"/culture/set?culture={culture}&returnUrl={returnPath}").ToString());
+            await Assertions.Expect(runtime.GetByRole(AriaRole.Table, new() { Name = title })).ToBeVisibleAsync();
+            await runtime.Locator("summary").First.ClickAsync();
+            await CaptureRuntime($"listeners-{culture}");
+        }
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await filters.Locator("[name=protocol]").SelectOptionAsync("tcp");
+        await filters.Locator("[name=port]").FillAsync("443");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(host.GetByText("沒有符合條件的項目")).ToBeVisibleAsync();
+        await filters.GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1", new() { Exact = true })).ToBeVisibleAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await filters.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+
+        async Task CaptureRuntime(string name)
+        {
+            foreach (int width in new[] { 1280, 390 })
+            {
+                await page.SetViewportSizeAsync(width, 844);
+                Assert.IsTrue(await runtime.EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth && document.documentElement.scrollWidth <= innerWidth"));
+                if (capture is not null) await runtime.ScreenshotAsync(new() { Path = Path.Combine(capture, $"{name}-{width}.png") });
+            }
+            await page.SetViewportSizeAsync(1280, 844);
+        }
+
+        async Task RefreshRuntime()
+        {
+            await page.RunAndWaitForResponseAsync(() => page.EvaluateAsync("document.dispatchEvent(new Event('visibilitychange'))"),
+                response => response.Url.Contains("_live=1", StringComparison.Ordinal), new() { Timeout = 20000 });
+            await page.WaitForFunctionAsync("!document.documentElement.hasAttribute('data-live-refresh')");
+        }
+    }
+
+    private sealed class SnapshotSecurity(SnapshotClient client) : HttpMessageHandler
+    {
+        public const string Path = @"C:\Program Files\Snapshot Monitor\Application\snapshot.exe";
+        private readonly DateTimeOffset started = DateTimeOffset.UtcNow.AddHours(-2);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Uri uri = request.RequestUri!;
             if (!uri.AbsolutePath.EndsWith("/inventory/runtime", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(uri.Query);
-            RuntimeRow row = query["source"].ToString() switch
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            RuntimeRow process = new("snapshot.exe", 42, client.ReusedPid ? started.AddMinutes(1) : started,
+                ParentProcessId: 1, ParentName: "services.exe", AccountName: "svc-monitor", ExecutablePath: Path);
+            RuntimeRow[] rows = query["source"].ToString() switch
             {
-                "HostProcesses" => new("snapshot.exe", 42, DateTimeOffset.UtcNow),
-                "HostServices" => new(query["page"] == "2" ? "second-service" : "snapshot-service", State: "Running"),
-                "HostListeners" => new("snapshot.exe", 42, Protocol: "tcp", Address: "127.0.0.1", Port: 9000),
+                "HostProcesses" => [process with { Usage = new(now, 128 << 20, 0, 0, 2048), Listeners = [new("tcp", "127.0.0.1", 9000)] },
+                    new("services.exe", 1, started.AddMinutes(-1))],
+                "HostServices" => [new(query["page"] == "2" ? "second-service" : "snapshot-service", State: "Running")],
+                "HostListeners" when query.ContainsKey("port") && query["port"] != "9000" => [],
+                "HostListeners" => [process with { Protocol = "tcp", Address = "127.0.0.1", Port = 9000 },
+                    new("", 51, Protocol: "udp", Address: "::", Port: 9200)],
                 _ => throw new InvalidOperationException()
             };
-            bool empty = query.ContainsKey("port") && query["port"] != "9000";
-            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow)
-                { IsPartial = query["source"] == "HostProcesses" };
+            RuntimePage result = new(rows, query["source"] == "HostServices" ? 21 : rows.Length, now)
+            {
+                AppliedSort = client.LegacyOrdering ? null : query.GetValueOrDefault("sort").FirstOrDefault(),
+                IsPartial = query["source"] == "HostProcesses", ProcessesObservedAt = now, ProcessesPartial = true,
+                ListenersObservedAt = now, ListenersPartial = false
+            };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
         }
     }
@@ -540,6 +626,15 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(panel).ToContainTextAsync("192.0.2.5");
         await page.GotoAsync(host + "?tab=processes");
         await Assertions.Expect(panel).ToContainTextAsync("NTP daemon");
+        await Capture("services");
+        ILocator services = panel.Locator(".runtime-panel");
+        await services.Locator("th a").Last.ClickAsync();
+        await Assertions.Expect(services.Locator(".runtime-row").First).ToContainTextAsync("TSM-SSH");
+        await services.Locator("input[name=search]").FillAsync("NTPD");
+        await services.GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(services.Locator(".runtime-row")).ToHaveCountAsync(1);
+        await Assertions.Expect(services.Locator(".runtime-row")).ToContainTextAsync("NTP daemon");
+        await Assertions.Expect(services.Locator("th").Last).ToHaveAttributeAsync("aria-sort", "ascending");
         await page.GotoAsync(host + "?tab=logs");
         await panel.Locator(".esxi-details summary").ClickAsync();
         await Assertions.Expect(panel).ToContainTextAsync("sample diagnostic");
@@ -573,13 +668,13 @@ public sealed class HostDetailsSnapshotBrowserTests
         private readonly Guid guest = Guid.CreateVersion7();
         public bool Failed { get; set; }
         public Task<EsxiStatus> TestAsync(string address, EsxiLogin login, CancellationToken token) => Task.FromResult(EsxiStatus.Connected);
-        public Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token)
+        public Task<EsxiOverview?> ReadAsync(Guid deviceId, bool includeMachines, bool includeLogs, CancellationToken token, bool includeRuntime = false)
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
             EsxiInventory inventory = new("esx01", "VMware ESXi 8.0", "Test", "Server", "CPU", 16, 64L << 30, 8000,
                 [new("vmnic0", "vmnic0", "02:00:00:00:01:01", [])], [new("vmk0", "vmk0", null, ["192.0.2.5"])],
                 [new("fast-nfs", EsxiStorage.Remote, 1024L << 30, 500L << 30), new("local-ssd", EsxiStorage.Local, 256L << 30, 100L << 30)],
-                [new("ntpd", "NTP daemon", true)], false);
+                [new("ntpd", "NTP daemon", true), new("TSM-SSH", "SSH", false)], false);
             return Task.FromResult<EsxiOverview?>(new(Failed ? EsxiStatus.Timeout : EsxiStatus.Connected, now, now,
                 inventory, now, includeMachines ? [new(guest, "build-01", VmPower.Running, "Ubuntu", 800, 4, 24, 4L << 30)] : null,
                 includeLogs ? new(EsxiStatus.Connected, [new("hostd", ["sample diagnostic"])]) : null));
@@ -653,6 +748,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
+        public bool ReusedPid { get; set; }
+        public bool LegacyOrdering { get; set; }
         public bool MetricsUnavailable { get; set; }
         public bool ReceiveUnavailable { get; set; }
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>

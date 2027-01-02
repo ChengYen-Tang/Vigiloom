@@ -20,6 +20,19 @@ After selecting a group, call `get_workspace` with `{"groupId":"<group-id>"}`. U
 - For a specific outage, use `list_events` with `query.groupId`, then the investigation guide. For alert episodes use `query_alerts.list_alerts`. For notification records use `query_alerts.list_notifications`. These two take a nested `query` with `page` and optional `start`, `end` and `source`. A notification and its triggering event can have different times.
 - `query_groups.get_group_latency` supports 1 or 24 hours and reports five-minute averages across publicly visible devices. A private device can be absent even in an administrator's report.
 
+## Rank hosts and compare stability
+
+For a short handover call `get_workspace` directly:
+
+```json
+{"groupId":"<group-id>","hours":1,"rankBy":"Memory"}
+```
+
+- Choose 1 or 24 hours, with Cpu (default), Memory or Disk. Omit hours and rankBy for the lightweight summary with groups. In dashboard mode use `list_groups` for membership discovery. The interval in insights is UTC, inclusive at the start and exclusive at the end.
+- hosts contains up to ten Agent hosts ranked by the latest available percentage in the interval. Use cpuAt, memoryAt or diskAt for freshness. Check volume and freeBytes for disk pressure. These values do not measure peak load. A missing metric excludes that host from the ranking. Use registeredHosts for scope and the host guide to investigate a sustained spike.
+- services contains up to ten monitored services with observed time, ordered by affected duration. Report affected and observed durations together. Cells summarize consecutive equal slices from oldest to newest. Unknown intervals cannot count as healthy. Use the observability guide for individual checks.
+- recentChanges contains up to three transitions per signal. A heartbeat alone is not a transition. Check unavailable and changesUnavailable. Missing or null insights lists indicate unavailable data. An empty list is different from unavailable data. Do not treat a partial ranking as a full inventory or a change count as an outage duration.
+
 ## Reproduce what visitors see
 
 Use the authenticated `query_published_status` tool for the public projection. Begin with `query_published_status.list_published_groups` and `query_published_status.get_published_summary`. Select the same group for `query_published_status.list_published_devices` and `query_published_status.list_published_applications`. Drill into `query_published_status.get_published_latency` for up to seven UTC days, `query_published_status.get_published_health` for up to 90 UTC days, or `query_published_status.get_published_health_periods` for at most one UTC day. Check the actual public projection before reporting visibility. Never fill a public report with private fields from an administrator query.

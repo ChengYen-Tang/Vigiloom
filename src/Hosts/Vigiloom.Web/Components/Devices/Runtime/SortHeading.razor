@@ -1,0 +1,14 @@
+<th scope="col" aria-sort="@Direction" class="@(Field is "cpu" or "memory" ? "runtime-number" : null)">
+    <a href="@Link(Sort == Field ? "-" + Field : Field)">
+        @Label
+        <span aria-hidden="true">@(Direction switch { "ascending" => "↑", "descending" => "↓", _ => "↕" })</span>
+    </a>
+</th>
+
+@code {
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Sort { get; set; }
+    [Parameter, EditorRequired] public Func<string, string> Link { get; set; } = default!;
+    private string? Direction => Sort == Field ? "ascending" : Sort == "-" + Field ? "descending" : null;
+}

@@ -1,3 +1,4 @@
+@inject Vigiloom.Web.Client.Services.BrowserTime LocalTime
 @using Vigiloom.Infrastructure.Clients.Management
 @using Vigiloom.Infrastructure.Clients.Applications
 @using Vigiloom.Web.Services
@@ -23,7 +24,7 @@ else
         <section class="detail-stack">
             <h3>@T("遙測", "遥测", "Telemetry")</h3>
             <dl class="detail-fields">
-                <div><dt>@T("最近遙測", "最近遥测", "Latest telemetry")</dt><dd>@(latest.HasValue ? ConsoleText.Time(latest) + " UTC" : T("未收到", "未收到", "Not received"))</dd></div>
+                <div><dt>@T("最近遙測", "最近遥测", "Latest telemetry")</dt><dd>@(latest.HasValue ? LocalTime.Format(latest) : T("未收到", "未收到", "Not received"))</dd></div>
                 <div><dt>@T("服務名稱", "服务名称", "Service name")</dt><dd>@Workspace.Detail.ServiceKey</dd></div>
                 @if (!string.IsNullOrEmpty(Workspace.Detail.ServiceNamespace))
                 {
