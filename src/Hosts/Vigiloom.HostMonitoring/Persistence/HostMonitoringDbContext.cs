@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Vigiloom.HostMonitoring.Domain;
+using Vigiloom.HostMonitoring.Domain.Diagnostics;
 using Vigiloom.Infrastructure.Persistence;
 
 namespace Vigiloom.HostMonitoring.Persistence;
@@ -23,11 +24,37 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     public DbSet<HostMetricRollup> HostMetricRollups => Set<HostMetricRollup>();
 
     internal DbSet<EsxiState> EsxiStates => Set<EsxiState>();
+    internal DbSet<WatchdogState> Watchdogs => Set<WatchdogState>();
+    internal DbSet<Incident> Incidents => Set<Incident>();
     internal DbSet<EsxiReading> EsxiReadings => Set<EsxiReading>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("agent");
+        modelBuilder.Entity<WatchdogState>(state =>
+        {
+            state.ToTable("Watchdogs");
+            state.HasKey(x => x.AgentId).IsClustered(false);
+            state.Property(x => x.AgentId).ValueGeneratedNever();
+            state.Property(x => x.RowId).UseIdentityColumn();
+            state.HasIndex(x => x.RowId).IsUnique().IsClustered();
+            state.HasIndex(x => x.DeviceId);
+            state.Property(x => x.Version).HasMaxLength(80).IsUnicode(false);
+            state.Property(x => x.SampleJson).HasMaxLength(4096).IsUnicode(false);
+        });
+        modelBuilder.Entity<Incident>(incident =>
+        {
+            incident.ToTable("DiagnosticIncidents");
+            incident.HasKey(x => x.Id).IsClustered(false);
+            incident.Property(x => x.Id).ValueGeneratedNever();
+            incident.Property(x => x.RowId).UseIdentityColumn();
+            incident.HasIndex(x => x.RowId).IsUnique().IsClustered();
+            incident.HasIndex(x => new { x.DeviceId, x.FirstAt });
+            incident.HasIndex(x => x.FirstAt);
+            incident.Property(x => x.Fingerprint).HasMaxLength(64).IsUnicode(false);
+            incident.HasIndex(x => x.StoredAt).HasFilter("[StoredAt] IS NOT NULL")
+                .IncludeProperties(x => new { x.Fingerprint, x.DeviceId, x.PackageBytes, x.Manual });
+        });
         modelBuilder.Entity<EsxiState>(state =>
         {
             state.ToTable("EsxiStates");

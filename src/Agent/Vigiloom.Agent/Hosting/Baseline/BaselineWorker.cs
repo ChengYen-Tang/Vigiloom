@@ -83,7 +83,7 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or CryptographicException or System.Data.Common.DbException or Win32Exception or PlatformNotSupportedException)
                 {
-                    failures?.Record(active, AgentModule.Baseline);
+                    failures?.Record(active, AgentModule.Baseline, ex);
                     logger.LogWarning("Agent baseline collection failed: {ErrorType}.", ex.GetType().Name);
                     next = clock.GetUtcNow().AddMinutes(1);
                 }

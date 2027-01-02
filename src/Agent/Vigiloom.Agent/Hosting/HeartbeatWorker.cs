@@ -1,3 +1,4 @@
+using Vigiloom.Agent.Hosting.Diagnostics;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Security;
 using Vigiloom.Agent.Core.Configuration;
@@ -12,7 +13,7 @@ using Vigiloom.Agent.Hosting.Baseline;
 namespace Vigiloom.Agent.Hosting;
 
 /// <summary>Runs the initial heartbeat schedule; configuration synchronization will supply its effective interval.</summary>
-internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettingsRuntime settings, AgentQueueCapacityRuntime capacity, AgentMetricSettingsRuntime metrics, AgentLogSettingsRuntime logs, IConfiguration configuration, TimeProvider clock, ILogger<HeartbeatWorker> logger, AgentLogStatusRuntime? logStatus = null, InventorySettingsRuntime? inventory = null, AgentIntegritySettingsRuntime? integrity = null, AgentBaselineSettingsRuntime? baseline = null, AgentModuleFailures? failures = null, AgentHeartbeatConnection? connection = null) : BackgroundService
+internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettingsRuntime settings, AgentQueueCapacityRuntime capacity, AgentMetricSettingsRuntime metrics, AgentLogSettingsRuntime logs, IConfiguration configuration, TimeProvider clock, ILogger<HeartbeatWorker> logger, AgentLogStatusRuntime? logStatus = null, InventorySettingsRuntime? inventory = null, AgentIntegritySettingsRuntime? integrity = null, AgentBaselineSettingsRuntime? baseline = null, AgentModuleFailures? failures = null, AgentHeartbeatConnection? connection = null, AgentDiagnostics? diagnostics = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -25,6 +26,8 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
         while (!stoppingToken.IsCancellationRequested)
         {
             string status;
+            Exception? failure = null;
+            AgentRuntimeReport? runtime = null;
             try
             {
                 string? directory = configuration["Vigiloom:Agent:StateDirectory"];
@@ -71,7 +74,7 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                         timer.SetInterval(settings.Current.HeartbeatSeconds);
                         AgentLogStatusObservation? logReport = logStatus?.ForOwner(owner);
                         if (owner is null || logs.ForOwner(owner)?.Revision != logReport?.Report.Revision) logReport = null;
-                        AgentRuntimeReport? runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
+                        runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
                         if (runtime is not null && failures is not null && owner is not null)
                         {
                             AgentFeatures enabled = settings.Current.Features ?? AgentFeatures.All;
@@ -96,8 +99,10 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or OperationCanceledException)
             {
+                failure = ex;
                 status = ex.GetType().Name;
             }
+            diagnostics?.Heartbeat(status, runtime, failure);
             if (!string.Equals(previous, status, StringComparison.Ordinal))
             {
                 if (status == nameof(HeartbeatResult.Accepted)) logger.LogInformation("Agent heartbeat connected.");

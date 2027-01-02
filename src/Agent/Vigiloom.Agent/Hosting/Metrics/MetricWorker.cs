@@ -220,7 +220,7 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or JsonException or CryptographicException or System.Data.Common.DbException or Win32Exception or PlatformNotSupportedException)
                 {
-                    failures?.Record(activeOwner, AgentModule.Metrics);
+                    failures?.Record(activeOwner, AgentModule.Metrics, ex);
                     logger.LogWarning("Agent metric sampling failed: {ErrorType}.", ex.GetType().Name);
                 }
                 try { await Task.Delay(delay, clock, stoppingToken); }

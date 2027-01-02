@@ -16,6 +16,7 @@ using Vigiloom.Agent.Core.Configuration;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Transport;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Diagnostics;
 using Vigiloom.Infrastructure.Authentication;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
 using OperationsHost::Vigiloom.Operations.HostLogs;
@@ -36,6 +37,30 @@ namespace Vigiloom.Web.Tests;
 [TestCategory("Database")]
 public sealed class DistributedAgentSiteTests(TestContext context)
 {
+    private static async Task VerifyWatchdogAsync(HttpClient client, Guid device, Guid agent, CancellationToken token)
+    {
+        const string endpoint = "/api/v1/agent/diagnostics";
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        ServiceSample sample = new(now, AgentCondition.Unknown, 0, null, false, 0, false, false, null);
+        WatchdogReport report = new(device, "1.0.0", sample, []);
+        using HttpRequestMessage request = new(HttpMethod.Post, endpoint)
+        {
+            Content = new ByteArrayContent(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(report, System.Text.Json.JsonSerializerOptions.Web))
+            {
+                Headers = { ContentType = new("application/json") }
+            }
+        };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        WatchdogResponse? receipt = await response.Content.ReadFromJsonAsync<WatchdogResponse>(token);
+        Assert.IsNotNull(receipt);
+        Assert.IsNull(receipt.Command);
+        Assert.IsFalse(receipt.Unresponsive);
+        using HttpResponseMessage denied = await client.PostAsync(
+            $"/api/v1/agent-management/diagnostics/{device:D}/{agent:D}/restart", null, token);
+        Assert.IsTrue(denied.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, denied.StatusCode.ToString());
+    }
+
     [TestMethod]
     public Task AdministratorInstallsAndRetriesWithoutDuplicatingTheDevice() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDatabase, outerToken) =>
@@ -213,6 +238,7 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                     Assert.IsNotNull(identity);
                     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{agentId:D}.{identity.MachineSecret}");
                 }
+                await VerifyWatchdogAsync(client, device.Id, agentId, token);
                 using (DropFirstSessionResponse transport = new(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = AcceptServer }))
                 using (HttpClient heartbeatHttp = new(transport))
                 {

@@ -107,9 +107,17 @@ public sealed record AgentPackageCatalogueRefreshed(int PackageCount, string Sou
 /// <summary>Records the fingerprint of an explicitly initialized publisher trust root.</summary>
 public sealed record AgentPackageTrustInitialized(int RootVersion, string Sha256) : OperationAuditDetails;
 
-public enum AgentRegistrationAction { EnrollmentIssued = 1, AgentEnrolled, RotationStarted, RotationFinished, EnrollmentRevoked, AgentRevoked }
+public enum AgentRegistrationAction
+{
+    EnrollmentIssued = 1, AgentEnrolled, RotationStarted, RotationFinished, EnrollmentRevoked, AgentRevoked,
+    DiagnosticCollectionRequested, RestartRequested, DiagnosticDownloaded
+}
 /// <summary>Records an Agent registration action without retaining credentials. AgentActor distinguishes Agent-initiated events.</summary>
-public sealed record AgentRegistrationRecorded(AgentRegistrationAction Action, Guid? AgentId, bool AgentActor) : OperationAuditDetails;
+public sealed record AgentRegistrationRecorded(AgentRegistrationAction Action, Guid? AgentId, bool AgentActor) : OperationAuditDetails
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? DiagnosticId { get; init; }
+}
 /// <summary>Records an administrator's change to the Agent's assigned package.</summary>
 public sealed record AgentVersionAssigned(Guid AgentId, Guid? PreviousPackageId, Guid? PackageId) : OperationAuditDetails;
 

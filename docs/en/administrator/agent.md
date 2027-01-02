@@ -54,6 +54,24 @@ Open **Hosts & updates** and search by host name or IP. Check the connection sta
 - If the host is missing, verify that it can reach the Gateway, installation finished, and the Agent service is running.
 - If heartbeats arrive but a data category is empty, check the host's collection settings, log sources, and selected time range. Platform defaults are under **Platform settings → Agent settings**.
 
+## Investigate a missing heartbeat
+
+Open the host under **Devices and hosts → Agent → Agent diagnostics**. Compare the timestamps. The platform measures Ping, the Agent sends heartbeats, and the Updater observes the local service independently. An Updater report never advances the Agent heartbeat.
+
+| Observation | What to check |
+| --- | --- |
+| Ping succeeds, the heartbeat is lost and the service failed | Check the occurrence count and the number of hosts with the same fault. If recovery is paused, download the evidence before deciding whether to restart. |
+| Stopped | Check whether an operator stopped the service. A clean stop does not trigger automatic recovery. |
+| Unresponsive | The Updater still sees the process, but both its previously active local pulse and server heartbeat have expired. This triggers evidence collection only. It cannot trigger an automatic restart on its own. |
+| Gateway communication failed | Check the Gateway, connectivity and registration. Communication failures alone do not trigger a restart. |
+| No report, a report older than 3 minutes or insufficient evidence | Check the Updater version, service and network. Older versions may lack diagnostics. An expired local heartbeat file alone cannot establish that the Agent crashed. |
+
+The Updater checks roughly every 10 seconds and reports independently every minute. After a confirmed service failure or sustained heartbeat stall it can attempt recovery immediately, then after 30 seconds and 2 minutes. Recovery is limited to three attempts in 10 minutes. Another failure pauses recovery until the service runs normally for 30 minutes. The Updater defers to OS recovery and avoids interfering with maintenance or upgrades.
+
+Administrators can select **Collect diagnostics**. Allow a minute of observation after the Updater picks up the command, then refresh to check the history. **Restart Agent** requires confirmation and briefly interrupts collection. Pending commands expire after 10 minutes. Manual requests and downloads are audited. Treat downloaded `.json.gz` files as internal data. Decompress and review them before sharing.
+
+The Agent keeps up to four 5 MB JSONL files covering at most three UTC calendar days. Routine reports contain status only. Fault samples include available service observations, resource usage and events from five minutes before detection through one minute afterward. Repeated faults increment a count. Offline storage holds up to three automatic samples, one manual sample and 16 summaries. If the Updater also loses connectivity, reports must wait until it reconnects.
+
 ## Change the server URL of an installed Agent
 
 When the same Vigiloom deployment changes IP address, host name or port, extract a new bundle for the host's OS and CPU. Run the command from the extracted directory. You don't need the installation path or a new registration. This also works with an installed 1.0.3 Agent and an offline old URL. Use the complete new bundle containing the script.

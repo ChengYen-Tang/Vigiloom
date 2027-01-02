@@ -4,6 +4,7 @@ using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Transport;
 using Vigiloom.Agent.Core.Configuration;
 using Vigiloom.Agent.Hosting.Metrics;
+using Vigiloom.Agent.Hosting.Diagnostics;
 using Vigiloom.Agent.Hosting.Logs;
 using Vigiloom.Agent.Hosting.Inventory;
 using Vigiloom.Agent.Core.Inventory;
@@ -53,6 +54,8 @@ public static class AgentHost
         builder.Services.AddSingleton<AgentWorkNotifications>();
         builder.Services.AddSingleton<AgentHeartbeatConnection>();
         builder.Services.AddSingleton<IAgentHeartbeatTransport>(provider => provider.GetRequiredService<AgentHeartbeatConnection>());
+        builder.Services.AddSingleton<AgentDiagnostics>();
+        builder.Services.AddHostedService<DiagnosticWorker>();
         builder.Services.AddHostedService<AgentEnrollmentWorker>();
         builder.Services.AddHostedService<AgentConnectionWorker>();
         builder.Services.AddHostedService<AgentSettingsWorker>();

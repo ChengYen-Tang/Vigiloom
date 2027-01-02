@@ -153,7 +153,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or CryptographicException or System.Data.Common.DbException or Win32Exception)
-                { failures?.Record(active, AgentModule.Inventory); logger.LogWarning("Agent inventory collection is unavailable: {ErrorType}.", ex.GetType().Name); }
+                { failures?.Record(active, AgentModule.Inventory, ex); logger.LogWarning("Agent inventory collection is unavailable: {ErrorType}.", ex.GetType().Name); }
                 try { await Task.Delay(PollInterval, clock, stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }
