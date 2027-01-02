@@ -82,6 +82,7 @@ builder.Services.AddScoped<SigmaDetectionHistory>();
 builder.Services.AddScoped<SigmaEvidenceReader>();
 builder.Services.AddScoped<IocDetectionHistory>();
 builder.Services.AddSingleton<MsrcUpdateCache>();
+builder.Services.AddSingleton<AdvisoryCatalogCache>();
 builder.Services.AddScoped<VulnerabilityMonitoring>();
 builder.Services.AddScoped<IKevCatalog, KevCatalog>();
 builder.Services.AddScoped<BaselineRemoteSources>();

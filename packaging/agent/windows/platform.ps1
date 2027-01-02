@@ -19,3 +19,13 @@ function Get-AgentExecutableArchitecture([string]$Path) {
         }
     } finally { $stream.Dispose() }
 }
+
+# Extract only to a fresh directory under the caller's protected staging root.
+function Expand-AgentPayload([string]$Stage) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archives = @(Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object { $_.Name -cmatch '^agent-win-x(64|86)(-compat)?\.zip$' })
+    if ($archives.Count -ne 1) { throw 'Expected one Agent update ZIP in the installer.' }
+    $agent = Join-Path $Stage 'agent'
+    [IO.Compression.ZipFile]::ExtractToDirectory($archives[0].FullName, $agent)
+    [IO.Directory]::Move((Join-Path $agent 'updater'), (Join-Path $Stage 'updater'))
+}

@@ -151,6 +151,11 @@ services:
     environment:
       <<: *platform-env
       ConnectionStrings__HostMonitoring: *sql-host
+      Vigiloom__Diagnostics__Path: /data/diagnostics
+      Vigiloom__Diagnostics__CapacityBytes: ${VIGILOOM_DIAGNOSTICS_BYTES:-1073741824}
+    volumes:
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}keys:/data/keys
+      - ${VIGILOOM_DATA_PATH:+${VIGILOOM_DATA_PATH}/}diagnostics:/data/diagnostics
 
   vigiloom-observability:
     <<: *platform
@@ -177,6 +182,7 @@ services:
 volumes:
   keys:
   packages:
+  diagnostics:
 
 networks:
   default:

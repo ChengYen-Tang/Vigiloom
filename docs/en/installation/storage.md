@@ -11,6 +11,15 @@ Use `docker compose stop` and `docker compose start` for every selection. Back u
 | `sql-data` | Platform accounts, settings, monitoring data, and schedules |
 | `rabbitmq-data` | RabbitMQ state |
 | `keys`, `packages` | Shared keys, Gateway certificates, and downloaded Agent packages |
+| `diagnostics` | Compressed Agent evidence maintained by Host Monitoring. Bind mounts use `diagnostics/` under `VIGILOOM_DATA_PATH`. |
+
+### Agent diagnostic storage
+
+Host Monitoring stores incident summaries in SQL and evidence in `/data/diagnostics` inside the container. Mount the same writable directory on all Host Monitoring replicas and configure the same capacity. Use shared storage across hosts. Restrict access and back up both files and summaries together.
+
+Each device can contribute up to three automatic samples per UTC day. The platform keeps one automatic sample for a given fault fingerprint each day while retaining the other hosts' summaries. The 5 MB file limit and total capacity apply to manual collections too. Set `VIGILOOM_DIAGNOSTICS_BYTES` in `.env` to change the default 1 GiB capacity. When space runs out, the platform retains summaries only. Incidents expire after 14 days. Keep scheduling enabled so Host Monitoring can remove expired data and orphan files hourly.
+
+For staged upgrades, migrate the database first, then update Operations, Host Monitoring, Gateway and Web before the Agent and Updater. Leave the new tables in place if you roll back application binaries. Schema rollback refuses to drop tables that still contain data.
 
 Before moving the deployment directory, note the project name in `docker compose ls`. A different project name can cause Compose to create empty volumes, making existing data appear to be missing.
 

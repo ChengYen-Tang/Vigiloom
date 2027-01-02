@@ -26,7 +26,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
         using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
-        InventoryCollector collector = new(clock);
+        InventoryCollector collector = new(clock, failure => logger.LogWarning("Windows Update inventory failed. {Diagnostic}", failure));
         InventoryCycle cycle = new(statusClient, clock, samples is null ? null : samples.SetSupport);
         int networkRevision = 0;
         int queuedRevision = 0;
@@ -153,7 +153,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or CryptographicException or System.Data.Common.DbException or Win32Exception)
-                { failures?.Record(active, AgentModule.Inventory); logger.LogWarning("Agent inventory collection is unavailable: {ErrorType}.", ex.GetType().Name); }
+                { failures?.Record(active, AgentModule.Inventory, ex); logger.LogWarning("Agent inventory collection is unavailable: {ErrorType}.", ex.GetType().Name); }
                 try { await Task.Delay(PollInterval, clock, stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             }

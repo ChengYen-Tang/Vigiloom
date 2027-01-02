@@ -74,10 +74,10 @@ trap 'exit 1' INT TERM
 if [[ $bundle == /opt/vigiloom/agent-tools ]]; then
     helper=$root/initial/Vigiloom.Agent
 else
-    cp -R -- "$bundle/payload/agent" "$stage/payload"
-    chmod -R u=rwX,go=rX "$stage/payload"
-    helper=$stage/payload/Vigiloom.Agent
-    chmod 0755 "$helper"
+    . "$bundle/unpack.sh"
+    expand_agent_payload "$bundle" "$stage"
+    chmod -R u=rwX,go=rX "$stage/agent"
+    helper=$stage/agent/Vigiloom.Agent
 fi
 chmod 0711 "$stage"
 cd "$root"

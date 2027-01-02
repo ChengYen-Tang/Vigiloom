@@ -57,7 +57,7 @@ function openWorkspaceDialog() {
     const mode = dialog.querySelector("[data-health-mode]");
     if (mode) syncHealthUrl(mode);
     if (!dialog.open) dialog.showModal();
-    dialog.querySelector("[data-device-preview]")?.focus();
+    dialog.querySelector("[data-device-preview], textarea[data-copy-source]")?.focus();
 }
 
 document.addEventListener("input", event => {
@@ -113,10 +113,11 @@ retry.addEventListener("click", async () => {
     }
 });
 
-async function copyCode(command) {
+async function copyText(source) {
+    const field = source instanceof HTMLTextAreaElement;
     if (navigator.clipboard?.writeText) {
         try {
-            await navigator.clipboard.writeText(command.textContent);
+            await navigator.clipboard.writeText(field ? source.value : source.textContent);
             return true;
         } catch {
             // The browser may only support copying the user's current selection.
@@ -124,15 +125,21 @@ async function copyCode(command) {
     }
 
     // HTTP on a LAN has no Clipboard API. Keep the selection for manual copy on failure.
-    const selection = window.getSelection();
-    if (!selection) return false;
-    selection.selectAllChildren(command);
+    if (!source.isConnected) return false;
+    if (field) {
+        source.focus();
+        source.select();
+    } else {
+        const selection = window.getSelection();
+        if (!selection) return false;
+        selection.selectAllChildren(source);
+    }
     try {
         if (!document.execCommand?.("copy")) return false;
     } catch {
         return false;
     }
-    selection.removeAllRanges();
+    if (!field) window.getSelection()?.removeAllRanges();
     return true;
 }
 
@@ -140,11 +147,11 @@ document.addEventListener("click", async ({ target }) => {
     const button = target instanceof Element ? target.closest("[data-copy-code]") : null;
     if (!button) return;
     const block = button.closest("[data-copy-block]");
-    const command = block?.querySelector("code");
+    const source = block?.querySelector("code, textarea[data-copy-source]");
     const feedback = block?.querySelector("[data-copy-feedback]");
-    if (!command || !feedback) return;
+    if (!source || !feedback) return;
     feedback.textContent = "";
-    const copied = await copyCode(command);
+    const copied = await copyText(source);
     feedback.textContent = copied ? feedback.dataset.success : feedback.dataset.manual;
 });
 

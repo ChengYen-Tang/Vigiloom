@@ -896,6 +896,18 @@ dialog.connection-notice:not([open]), dialog.connection-notice [hidden] { displa
 .detail-note strong { display: block; color: var(--blue); }
 .detail-stack .cards { grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)); }
 .detail-stack .card { padding: 12px; }
+.advisory-summary { display: grid; gap: 14px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+.advisory-summary [hidden], .advisory-links:empty { display: none; }
+.advisory-summary h3, .advisory-summary p, .detail-stack .heading h3 { margin: 0; }
+.advisory-summary h3 { font-size: 17px; color: var(--accent); }
+.advisory-summary p { line-height: 1.6; }
+.advisory-summary h3 + p, .advisory-summary small { margin-top: 6px; }
+.advisory-summary small { display: block; }
+.advisory-risk { margin: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(116px,100%),1fr)); gap: 10px; }
+.advisory-risk dt { color: var(--muted); font-size: 12px; }
+.advisory-risk dd { margin: 3px 0 0; font-weight: 600; font-size: 16px; }
+.advisory-links { display: flex; gap: 8px 16px; flex-wrap: wrap; }
+.advisory-summary [data-guidance] { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; }
 @media (max-width: 600px) { .detail-dialog { padding: 16px; } }
 
 .span-row { display: grid; grid-template-columns: minmax(90px, 20%) 1fr; gap: 8px; align-items: center; font: 12px monospace; padding: 6px 0; }

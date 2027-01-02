@@ -102,7 +102,9 @@ public static class OperationAuditValidation
         change.Sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     public static bool IsValid(AgentRegistrationRecorded change) =>
-        change.Action is >= AgentRegistrationAction.EnrollmentIssued and <= AgentRegistrationAction.AgentRevoked &&
+        change.Action is >= AgentRegistrationAction.DiagnosticCollectionRequested and <= AgentRegistrationAction.DiagnosticDownloaded
+        ? !change.AgentActor && change.AgentId is { Version: 7 } && change.DiagnosticId is { Version: 7 }
+        : change.DiagnosticId is null && change.Action is >= AgentRegistrationAction.EnrollmentIssued and <= AgentRegistrationAction.AgentRevoked &&
         (change.AgentId is null || change.AgentId.Value.Version == 7) && (!change.AgentActor || change.AgentId is not null);
 
     public static bool IsValid(AgentVersionAssigned change) => change.AgentId.Version == 7 &&

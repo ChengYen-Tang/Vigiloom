@@ -20,11 +20,15 @@ internal sealed class AgentIdentityAuditFeed(AuditQueryReader audit)
                 AgentRegistrationAction.AgentRevoked => AuditFeedAction.AgentRevoked,
                 AgentRegistrationAction.RotationStarted => AuditFeedAction.RotationStarted,
                 AgentRegistrationAction.RotationFinished => AuditFeedAction.RotationFinished,
+                AgentRegistrationAction.DiagnosticCollectionRequested => AuditFeedAction.AgentDiagnosticCollectionRequested,
+                AgentRegistrationAction.RestartRequested => AuditFeedAction.AgentRestartRequested,
+                AgentRegistrationAction.DiagnosticDownloaded => AuditFeedAction.AgentDiagnosticDownloaded,
                 _ when assignment is not null => assignment.PackageId is null ? AuditFeedAction.AgentVersionAssignmentCancelled : AuditFeedAction.AgentVersionAssigned,
                 _ => AuditFeedAction.Unknown
             };
             return new AuditFeedEntry(item.OccurredAt, registration?.AgentActor == true ? null : item.ActorId,
-                item.ResourceId, action, AuditFeedOutcome.Recorded, AgentId: registration?.AgentId ?? assignment?.AgentId,
+                item.ResourceId, action, AuditFeedOutcome.Recorded, Reference: registration?.DiagnosticId?.ToString("D"),
+                AgentId: registration?.AgentId ?? assignment?.AgentId,
                 AgentVersion: assignment is null ? null : new(assignment.PreviousPackageId, assignment.PackageId));
         }).ToArray();
         return new(AuditFeedSource.AgentIdentity, entries, page.Page, page.HasMore, page.LimitReached);

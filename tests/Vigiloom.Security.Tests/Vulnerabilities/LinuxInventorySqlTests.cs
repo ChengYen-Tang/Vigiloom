@@ -71,6 +71,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual(0, row.State);
             Assert.AreEqual("FEDORA-2025-16acfe9927", row.AdvisoryId);
             Assert.AreEqual("CVE-2025-7039", row.Fedora!.ReferencedCves.Single());
+            Assert.AreEqual("Resolve CVE-2025-7039", (await monitoring.GetAdvisoryAsync(owner.DeviceId, row.Id, token))?.Description);
             Assert.AreEqual("0:2.84.4-1.fc42", row.FixedVersion);
             Assert.IsEmpty((await Read("CVE-2025-0000")).Items);
             await job.RunAsync(token);
@@ -207,9 +208,10 @@ public sealed class LinuxInventorySqlTests(TestContext context)
                     Runtime: ".NET 10", AvailableProcessorCount: 2, OperatingSystemFamily: "Linux", DistributionId: "debian", DistributionVersion: "12"), 1);
             await PublishPackage("1.0-1", 1);
             IntelligenceSource? source = new() { Key = DebianRevisionStage.SourceKey, Enabled = true, LastSuccessfulCheckAt = now };
+            byte[] tracker = """{"openssl":{"CVE-2025-1234":{"description":"Example service interruption","releases":{}}}}"""u8.ToArray();
             IntelligenceRevision revision = new()
             { SourceId = source.Id, UpstreamVersion = "test", RetrievedAt = now,
-                Digest = SHA256.HashData([7]), Artifact = [7], SchemaVersion = DebianRevisionStage.SchemaVersion,
+                Digest = SHA256.HashData(tracker), Artifact = tracker, SchemaVersion = DebianRevisionStage.SchemaVersion,
                 MappingVersion = DebianRevisionStage.MappingVersion, LicenseEvidence = DebianRefresh.LicenseEvidence, RecordCount = 252, Normalized = true };
             source.LastObservedRevisionId = revision.Id;
             db.IntelligenceSources.Add(source);
@@ -257,6 +259,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual("debian-security", current.SourceProvider);
             Assert.AreEqual("CVE-2025-1234", current.Items.Single().AdvisoryId);
             Guid findingId = current.Items.Single().Id;
+            using AdvisoryCatalogCache cache = new();
+            Factory advisoryFactory = new(options);
+            AdvisoryReader advisories = new(advisoryFactory, TimeProvider.System,
+                new KevCatalog(advisoryFactory, TimeProvider.System), NullLogger.Instance, cache);
+            Assert.AreEqual("Example service interruption", (await advisories.ReadAsync(owner, findingId, token))?.Description);
+            Assert.IsNull(await AdvisoryCatalogCache.ReadAsync(cache, db, source.Key, source.Id, revision.Id, "other", "CVE-2025-1234", token));
             LinuxReassessment scheduled = new(new Factory(options), new OwnerResolver(owner), new OwnerFence(true), TimeProvider.System, NullLogger<LinuxReassessment>.Instance, new NotificationWriter());
             await PublishPackage("2.0-1", 2);
             LinuxPackageAssessment? fixedAssessment = await evaluator.EvaluateAsync(owner, TimeSpan.FromHours(1), token);
@@ -333,7 +341,8 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
             byte[] raw = Encoding.UTF8.GetBytes("""
-                {"id":"UBUNTU-CVE-2025-0012","modified":"2025-01-01T00:00:00Z","severity":[{"type":"Ubuntu","score":"high"}],"affected":[{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0-1"}]}]},{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"3.0-1"},{"fixed":"4.0-1"}]}]}]}
+                {"summary":"Example package advisory","details":"Example service interruption",
+                "id":"UBUNTU-CVE-2025-0012","modified":"2025-01-01T00:00:00Z","severity":[{"type":"Ubuntu","score":"high"}],"affected":[{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.0-1"}]}]},{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"3.0-1"},{"fixed":"4.0-1"}]}]}]}
                 """);
             UbuntuOsvRecord record = UbuntuOsvReader.Read(raw, 1024);
             UbuntuOsvDocument document = await UbuntuOsvDocument.CreateAsync(record, raw, token);
@@ -403,6 +412,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual((int)UbuntuFixStatus.Available, openssl.FixStatus);
             Assert.AreEqual("2.0-1", openssl.FixedVersion);
             Assert.AreEqual("high", openssl.UbuntuPriority);
+            Factory advisoryFactory = new(options);
+            AdvisoryReader advisories = new(advisoryFactory, TimeProvider.System, new KevCatalog(advisoryFactory, TimeProvider.System), NullLogger.Instance);
+            AdvisoryOverview? overview = await advisories.ReadAsync(owner, openssl.Id, token);
+            Assert.IsNotNull(overview);
+            Assert.AreEqual("Example package advisory", overview.Title);
+            Assert.AreEqual("Example service interruption", overview.Description);
             VulnerabilityHistoryPage? history = await new VulnerabilityHistory(new Factory(options)).GetAsync(owner.DeviceId, openssl.Id,
                 now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1), null, token);
             Assert.IsNotNull(history);

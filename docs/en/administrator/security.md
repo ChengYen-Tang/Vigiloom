@@ -6,6 +6,12 @@
 2. Open **Integrity & security → Vulnerabilities and fixes**. Search by advisory ID or package name and select **Details** to check the evidence. If you see **Pending security updates**, check the data source and timestamp.
 3. After patching the host, wait for the next successful inventory. Open **Details → Remediation history** for the finding to check how its status changed.
 
+## Read the finding details
+
+Select **Details** to read the advisory and its impact. Under **Remediation on this host**, check the package, version or installed updates. The advisory guidance applies to the products it lists and remains available after remediation.
+
+Vendor severity, CVSS, EPSS and CISA KEV reflect the available sources. A dash means there is no single value to display, for example when the advisory lists different CVSS scores. Absence from KEV does not establish that the host is safe. When no description is available, follow the CVE or vendor link to the original publication.
+
 ## Windows
 
 ![Three Windows-VM vulnerability findings marked Fixed](../images/vulnerability-list.jpg)

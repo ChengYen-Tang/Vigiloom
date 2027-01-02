@@ -11,6 +11,15 @@
 | `sql-data` | 平台帳號、設定、監控資料及排程 |
 | `rabbitmq-data` | RabbitMQ 狀態 |
 | `keys`、`packages` | 共用金鑰、Gateway 憑證及已下載的 Agent 套件 |
+| `diagnostics` | Host Monitoring 儲存的 Agent 壓縮診斷檔。使用主機目錄時為 `VIGILOOM_DATA_PATH` 下的 `diagnostics/` |
+
+### Agent 診斷儲存
+
+故障摘要保存在 Host Monitoring SQL 資料庫，檔案預設存於容器的 `/data/diagnostics`。所有 Host Monitoring 副本應掛載同一個可寫入的目錄，並使用相同容量設定。跨主機部署時需提供共享儲存。請一起備份摘要與檔案，並限制檔案存取權。
+
+每天以 UTC 計算，每台設備最多接受 3 包自動樣本，每包最多 5 MB。同一天相同故障指紋只保留一份自動樣本，其他主機仍保留摘要。手動收集同樣受單檔及總容量限制。預設檔案容量為 1 GiB，在 `.env` 設定 `VIGILOOM_DIAGNOSTICS_BYTES` 可調整。容量不足時保留摘要。故障資料保存 14 天，Host 每小時清理過期資料和孤立檔案。請保持排程服務啟用。
+
+分批更新時先執行資料庫移轉，再更新 Operations、Host Monitoring、Gateway 和 Web，最後更新 Agent 與 Updater。若需要回滾應用程式，可保留新增資料表。表內仍有資料時，移轉會拒絕刪表。
 
 更換部署目錄前，請記下 `docker compose ls` 顯示的專案名稱。若名稱改變，Compose 可能建立空白磁碟區，讓既有資料看似消失。
 

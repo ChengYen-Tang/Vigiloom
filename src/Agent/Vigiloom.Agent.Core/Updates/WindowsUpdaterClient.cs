@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -79,23 +80,36 @@ public static partial class WindowsUpdaterClient
     {
         WindowsUpdateScan local = await WindowsUpdateReader.ReadAsync(token);
         if (local.Status != WindowsScanStatus.PermissionDenied) return local;
+        long started = Stopwatch.GetTimestamp();
+        string stage = "UpdaterConnect";
+        WindowsUpdateFailure Diagnostic(string reason, int? hResult = null) =>
+            new(stage, reason, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, hResult);
+
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(40));
         try
         {
             await using NamedPipeClientStream pipe = CreateClient(WindowsUpdateScan.PipeName);
             await pipe.ConnectAsync(2000, timeout.Token);
+            stage = "UpdaterVerify";
             VerifyServer(pipe.SafePipeHandle);
+            stage = "UpdaterRead";
             WindowsUpdateScan scan = await BoundedJsonFrame.ReadAsync<WindowsUpdateScan>(pipe, timeout.Token, WindowsUpdateScan.MaximumBytes);
+            stage = "UpdaterReceipt";
             await pipe.WriteAsync(new byte[] { 1 }, timeout.Token);
-            return scan;
+            if (scan.Status == WindowsScanStatus.Partial) return scan;
+            stage = "UpdaterResult";
+            return scan with { Failure = Diagnostic(scan.Status.ToString()) };
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return local; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return local with { Failure = Diagnostic("Timeout") };
+        }
         catch (Exception error) when (error is UnauthorizedAccessException or IOException or TimeoutException or Win32Exception or System.Text.Json.JsonException or InvalidDataException)
         {
             // An older Updater may not have the inventory pipe.
             token.ThrowIfCancellationRequested();
-            return local;
+            return local with { Failure = Diagnostic(error.GetType().Name, error.HResult) };
         }
     }
 

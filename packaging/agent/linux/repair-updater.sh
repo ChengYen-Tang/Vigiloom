@@ -8,7 +8,6 @@ fail() { printf '%s\n' "$1" >&2; exit 1; }
 [[ -d /run/systemd/system ]] && systemctl show --property=Version >/dev/null || fail 'A running systemd service manager is required.'
 command -v flock >/dev/null || fail 'The flock command is required.'
 bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-source="$bundle/payload/updater"
 base=/opt/vigiloom
 current=$base/updater
 previous=$base/updater.previous
@@ -42,6 +41,11 @@ if [[ -d $previous ]]; then
     # A repair of a missing executable was interrupted. Continue with the new bundle;
     # the retained directory remains available for rollback until the replacement is ready.
 fi
+stage=$(mktemp -d "$base/.repair-updater.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+. "$bundle/unpack.sh"
+expand_agent_payload "$bundle" "$stage"
+source=$stage/updater
 [[ -d $current && -f $source/Vigiloom.Updater ]] || fail 'The installed Updater directory or bundled Updater is missing.'
 if ! (ulimit -c 0; env -u DOTNET_SYSTEM_GLOBALIZATION_APPLOCALICU DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0 timeout 10s "$source/Vigiloom.Updater" check-runtime); then
     fail 'The bundled Updater cannot start. Check the bundle and native .NET runtime prerequisites.'

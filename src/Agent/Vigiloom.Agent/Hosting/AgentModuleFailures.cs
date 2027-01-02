@@ -1,10 +1,11 @@
 using Vigiloom.Agent.Core.Configuration;
+using Vigiloom.Agent.Hosting.Diagnostics;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Hosting;
 
 /// <summary>Keeps outstanding collection errors, scoped to the Agent identity.</summary>
-internal sealed class AgentModuleFailures(TimeProvider clock)
+internal sealed class AgentModuleFailures(TimeProvider clock, AgentDiagnostics? diagnostics = null)
 {
     private readonly Lock gate = new();
     private readonly Dictionary<AgentModule, (AgentSettingsOwner Owner, DateTimeOffset At)> failures = [];
@@ -29,17 +30,24 @@ internal sealed class AgentModuleFailures(TimeProvider clock)
                 failures.Where(x => x.Value.Owner == owner).Select(x => new AgentModuleFailure(x.Key, x.Value.At)).ToArray());
     }
 
-    public void Record(AgentSettingsOwner? owner, AgentModule module)
+    public void Record(AgentSettingsOwner? owner, AgentModule module, Exception? error = null)
     {
         if (owner is null) return;
+        bool first;
         lock (gate)
         {
+            first = !failures.TryGetValue(module, out (AgentSettingsOwner Owner, DateTimeOffset At) previous) || previous.Owner != owner;
             failures[module] = (owner, clock.GetUtcNow());
             if (owner == observedOwner) observed &= ~Feature(module);
         }
+        if (first) diagnostics?.Record($"Collection.{module}.Failed", error);
     }
 
-    public void ReportSuccess(AgentSettingsOwner owner, AgentModule module) => ClearFailure(owner, module, ready: true);
+    public void ReportSuccess(AgentSettingsOwner owner, AgentModule module)
+    {
+        diagnostics?.Collected();
+        ClearFailure(owner, module, ready: true);
+    }
 
     public void Reset(AgentSettingsOwner owner, AgentModule module) => ClearFailure(owner, module, ready: false);
 
@@ -51,7 +59,10 @@ internal sealed class AgentModuleFailures(TimeProvider clock)
             if (ready) observed |= Feature(module);
             else observed &= ~Feature(module);
             if (failures.TryGetValue(module, out (AgentSettingsOwner Owner, DateTimeOffset At) failure) && failure.Owner == owner)
+            {
                 failures.Remove(module);
+                if (ready) diagnostics?.Record($"Collection.{module}.Recovered");
+            }
         }
     }
 }

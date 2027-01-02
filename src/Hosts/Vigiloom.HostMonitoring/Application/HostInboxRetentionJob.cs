@@ -7,11 +7,18 @@ using Vigiloom.Contracts.Services;
 namespace Vigiloom.HostMonitoring.Application;
 
 public sealed class HostInboxRetentionJob(HostInboxCleanup cleanup, HostLogIdentityCleanup identities, HostWorkRetention work,
-    ILogger<HostInboxRetentionJob> logger, IHttpClientFactory clients, TimeProvider clock) : IHostInboxRetentionJob
+    ILogger<HostInboxRetentionJob> logger, IHttpClientFactory clients, TimeProvider clock,
+    Diagnostics.DiagnosticVolume diagnostics) : IHostInboxRetentionJob
 {
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)
     {
+        try { await diagnostics.CleanupAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Diagnostic cleanup failed. Continuing with Host retention.");
+        }
         int count = await cleanup.RunAsync(token);
         logger.LogInformation("Removed {Count} expired Agent receipts", count);
         int removedWork = await work.RunAsync(token);

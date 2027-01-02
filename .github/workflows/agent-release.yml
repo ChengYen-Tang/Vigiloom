@@ -81,16 +81,21 @@ jobs:
             if ($IsLinux) {
               python tools/agent-release/stage_linux.py "$env:RUNNER_TEMP/native" $agent $updater
               if ($LASTEXITCODE -ne 0) { throw 'Linux dependency staging failed.' }
-              docker run --network none --rm -v "${agent}:/agent:ro" -v "${updater}:/updater:ro" -v "${PWD}/packaging/agent/linux:/installer:ro" ubuntu:22.04 bash -ec '/agent/Vigiloom.Agent check-runtime && /updater/Vigiloom.Updater check-runtime && bash /installer/install-dependencies.sh /agent'
-              if ($LASTEXITCODE -ne 0) { throw 'Offline runtime verification failed.' }
-            }
-            python tools/agent-release/package.py --publish-directory $agent --updater-directory $updater --output-directory $packages --rid "$env:RELEASE_RID$suffix"
-            if ($LASTEXITCODE -ne 0) { throw 'Agent package creation failed.' }
-            if ($IsWindows) {
-              & ./packaging/agent/windows/bundle.ps1 -AgentPublish $agent -UpdaterPublish $updater -OutputDirectory $packages -Suffix $suffix
-            } else {
-              bash ./packaging/agent/linux/bundle.sh $agent $updater $packages $suffix
+              bash ./packaging/agent/linux/bundle.sh $agent $updater $packages "$env:RUNNER_TEMP/native/unpack" $suffix
               if ($LASTEXITCODE -ne 0) { throw 'Agent installer creation failed.' }
+              $installer = Join-Path $packages "vigiloom-agent-linux-x64$suffix.tar.gz"
+              docker run --network none --rm -v "${installer}:/bundle.tar.gz:ro" ubuntu:22.04 bash -euc '
+                mkdir /bundle /stage
+                cd /bundle
+                tar xzf /bundle.tar.gz
+                source ./unpack.sh
+                expand_agent_payload /bundle /stage
+                /stage/agent/Vigiloom.Agent check-runtime
+                /stage/updater/Vigiloom.Updater check-runtime
+                bash install-dependencies.sh /stage/agent'
+              if ($LASTEXITCODE -ne 0) { throw 'Offline installer verification failed.' }
+            } else {
+              & ./packaging/agent/windows/bundle.ps1 -AgentPublish $agent -UpdaterPublish $updater -OutputDirectory $packages -Suffix $suffix
             }
           }
           if ($IsLinux) { Copy-Item "$env:RUNNER_TEMP/native/linux-tools-source.tar.gz" $packages }
@@ -121,6 +126,14 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_PREFIX: agent-v
         run: |
+          assets=(
+            packages/vigiloom-agent-win-{x64,x86}{,-compat}.zip
+            packages/vigiloom-agent-linux-x64{,-compat}.tar.gz
+            packages/linux-tools-source.tar.gz
+          )
+          for asset in "${assets[@]}"; do
+            [[ -s "$asset" ]] || { echo "Missing or empty release asset: $asset" >&2; exit 1; }
+          done
           tag="agent-v$RELEASE_VERSION"
           set +e
           git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null
@@ -134,4 +147,4 @@ jobs:
           [[ "$RELEASE_VERSION" == *-* ]] && flags+=(--prerelease)
           previous_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith(env.RELEASE_PREFIX))][0].tagName // ""')"
           [[ -z "$previous_tag" ]] || flags+=(--notes-start-tag "$previous_tag")
-          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" "${flags[@]}" --title "Agent $RELEASE_VERSION" --generate-notes packages/*
+          gh release create "agent-v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" "${flags[@]}" --title "Agent $RELEASE_VERSION" --generate-notes "${assets[@]}"

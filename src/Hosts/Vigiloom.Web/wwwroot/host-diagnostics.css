@@ -1,0 +1,24 @@
+.diagnostic-signals {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin-block: 1rem;
+}
+.diagnostic-signals > div {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: .4rem;
+    font-variant-numeric: tabular-nums;
+}
+#diagnostics form { margin: 0; }
+#diagnostics td small { display: block; }
+#diagnostics summary { cursor: pointer; }
+#diagnostics details[open] summary { margin-bottom: .5rem; }
+@media (max-width: 960px) {
+    .diagnostic-signals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .diagnostic-signals small { overflow-wrap: anywhere; }
+}
+@media (max-width: 360px) {
+    .diagnostic-signals { grid-template-columns: 1fr; }
+}

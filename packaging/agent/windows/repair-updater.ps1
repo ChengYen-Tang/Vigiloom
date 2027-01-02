@@ -9,7 +9,7 @@ $current = Join-Path $programRoot 'Updater'
 $previous = Join-Path $programRoot 'Updater.previous'
 $next = Join-Path $programRoot 'Updater.next'
 $updaterState = Join-Path $env:ProgramData 'VigiloomAgent\Updater'
-$source = Join-Path $PSScriptRoot 'payload\updater'
+$stage = $null
 $maintenance = [IO.File]::Open((Join-Path $agentRoot 'repair.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 try {
     $registry = 'HKLM:\SYSTEM\CurrentControlSet\Services\Vigiloom Updater'
@@ -45,6 +45,9 @@ try {
     $installedExe = $Matches[1]
     if (-not $installedExe.StartsWith($agentRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
         [IO.Path]::GetFileName($installedExe) -ne 'Vigiloom.Agent.exe') { throw 'Unexpected Agent service configuration.' }
+    $stage = (New-Item -Path $programRoot -Name ([IO.Path]::GetRandomFileName()) -ItemType Directory).FullName
+    Expand-AgentPayload $stage
+    $source = Join-Path $stage 'updater'
     $sourceExe = Join-Path $source 'Vigiloom.Updater.exe'
     if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf) -or -not (Test-Path -LiteralPath $sourceExe -PathType Leaf) -or
         (Get-AgentExecutableArchitecture $installedExe) -ne (Get-AgentExecutableArchitecture $sourceExe)) { throw 'The installed Agent and bundled Updater architectures do not match.' }
@@ -95,4 +98,7 @@ try {
     Remove-Item -LiteralPath (Join-Path $current '.vigiloom-updater-stage') -Force
     Remove-Item -LiteralPath $previous -Recurse -Force
     Write-Host 'The Updater was replaced. Agent identity, queued data, settings and recovery journal were retained.'
-} finally { $maintenance.Dispose() }
+} finally {
+    $maintenance.Dispose()
+    if ($stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+}

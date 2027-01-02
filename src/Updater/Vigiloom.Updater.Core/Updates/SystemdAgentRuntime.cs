@@ -13,13 +13,33 @@ namespace Vigiloom.Updater.Core.Updates;
 /// may be placed beneath that root. The caller must revalidate the assignment before switching.
 /// </remarks>
 [SupportedOSPlatform("linux")]
-public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgentUpdateRuntime
+public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgentServiceProbe
 {
     private const string Unit = "vigiloom-agent.service";
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan StableDuration = TimeSpan.FromSeconds(10);
     private readonly string root = Path.GetFullPath(installationRoot);
+
+    public async Task<ServiceObservation> ObserveAsync(CancellationToken token)
+    {
+        (int exitCode, string output) = await ExecuteAsync(["show", Unit,
+            "--property=LoadState,ActiveState,SubState,MainPID,ExecMainStatus,Restart", "--no-pager"], token);
+        return exitCode == 0 ? ParseObservation(output) : default;
+    }
+
+    internal static ServiceObservation ParseObservation(string output)
+    {
+        string[] lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!lines.Contains("LoadState=loaded")) return default;
+        if (ParseState(output) is int pid) return new(ServiceState.Running, pid);
+        if (lines.Contains("ActiveState=inactive")) return new(ServiceState.Stopped);
+        if (!lines.Contains("ActiveState=failed")) return new(ServiceState.Transitioning);
+        const string prefix = "ExecMainStatus=";
+        string? status = lines.FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal));
+        return new(ServiceState.Failed, ExitCode: int.TryParse(status?[prefix.Length..], out int code) ? code : null,
+            OperatingSystemRecovers: !lines.Contains("Restart=no"));
+    }
 
     public Task<string> GetSelectedDirectoryAsync(CancellationToken token)
     {

@@ -22,7 +22,15 @@
             @if (message is not null) { <p role="status">@message</p> }
             @if (code is not null)
             {
-                <label>@T("一次性設定密碼代碼", "一次性设置密码代码", "One-time password setup code")<textarea readonly rows="3">@(code)</textarea></label>
+                <div class="form-grid" data-copy-block>
+                    <label>@T("一次性設定密碼代碼", "一次性设置密码代码", "One-time password setup code")
+                        <textarea readonly rows="3" spellcheck="false" autocomplete="off" data-copy-source>@(code)</textarea>
+                    </label>
+                    <div class="actions">
+                        <button class="button primary" type="button" data-copy-code>@T("複製代碼", "复制代码", "Copy code")</button>
+                        <small role="status" data-copy-feedback data-success="@T("已複製", "已复制", "Copied")" data-manual="@T("請手動複製代碼", "请手动复制代码", "Copy the code manually")"></small>
+                    </div>
+                </div>
             }
             else
             {

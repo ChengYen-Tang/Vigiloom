@@ -14,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20270101172538_HeartbeatChanges";
+        public override string LastMigrationId => "20270102065430_AgentDiagnostics";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -578,6 +578,132 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.HasKey("DeviceId");
 
                     b.ToTable("DeletedHostDevices", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.Diagnostics.Incident", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Condition")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset>("FirstAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Manual")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Occurrences")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PackageBytes")
+                        .HasColumnType("int");
+
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                    b.Property<DateTimeOffset?>("StoredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("SummaryOnly")
+                        .HasColumnType("bit");
+
+                    KeyBuilder key = b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(key, false);
+
+                    b.HasIndex("FirstAt");
+
+                    IndexBuilder index = b.HasIndex("RowId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(index);
+
+                    IndexBuilder index0 = b.HasIndex("StoredAt")
+                        .HasFilter("[StoredAt] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "Fingerprint", "DeviceId", "PackageBytes", "Manual" });
+
+                    b.HasIndex("DeviceId", "FirstAt");
+
+                    b.ToTable("DiagnosticIncidents", "agent");
+                });
+
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.Diagnostics.WatchdogState", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CommandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("RequestedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Restart")
+                        .HasColumnType("bit");
+
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
+
+                    b.Property<string>("SampleJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(4096)");
+
+                    b.Property<bool?>("Succeeded")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    KeyBuilder key = b.HasKey("AgentId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(key, false);
+
+                    b.HasIndex("DeviceId");
+
+                    IndexBuilder index = b.HasIndex("RowId")
+                        .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(index);
+
+                    b.ToTable("Watchdogs", "agent");
                 });
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.EsxiReading", b =>
