@@ -17,6 +17,18 @@ Host performance history covers the most recent 24 hours. Derive a live UTC inte
 3. Fetch `query_host_metrics.list_host_metrics` for a narrow interval when exact samples matter. Continue with the returned cursor. Distinguish missing collection from a zero reading. An Agent's own process measurements and the host's system-wide utilization answer different questions.
 4. Check affected service deployments and logs near the first sustained change. A CPU spike alone cannot show which process caused it.
 
+## Match interfaces to traffic
+
+Use `query_host_metrics.list_host_network` with `deviceId` and `page`. Join on adapter ID, even when an IP has changed. Inventory describes the current adapter. Check each reading's Agent ID and timestamp before attributing a rate. A missing adapter or empty readings indicate incomplete coverage. For history, pass the reading's Agent ID, source, dimension and kind to the trend query. Use the same interval for receive and send. Multiply bytes/s by 8 and divide by 1,000,000 for Mbps. Error rates are errors/s.
+
+## Rank the latest processes
+
+```json
+{"list_host_runtime":{"deviceId":"<device-id>","agentId":"<agent-id>","source":"HostProcesses","sort":"-cpu","page":1}}
+```
+
+Call `query_host_inventory` with this input. Sort fields are name, pid, account, cpu, memory and started for HostProcesses, name, state and startup for HostServices, and port, protocol, address, name, pid and account for HostListeners. Prefix with a minus for descending order. Keep filters and sort unchanged across pages. If observedAt changes, restart the comparison. Check isPartial, processesPartial, listenersPartial and their snapshot times. Prefer the returned owner and listener associations over guessing from a reused PID. Paths and accounts can be sensitive. A snapshot cannot establish historical process activity.
+
 ## Find missing or repeated logs
 
 Read `query_host_logs.get_host_log_status` first. Compare source observations with delivery time, reported gaps and the requested window. Check the source's actual channel, collection permission and last successful read where reported. Review configured sources with an administrator if needed.

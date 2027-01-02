@@ -24,9 +24,15 @@ internal sealed class InventoryTools(InventoryAccess inventory,
         inventory.GetSoftwareAsync(deviceId, agentId, source, search, page, token);
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
-     Description("List processes, services or ports for an inventory source.")]
-    public Task<RuntimePage> ListHostRuntime(CancellationToken token, Guid deviceId, Guid agentId, InventorySource source, string? search = null, string? state = null, string? protocol = null, int? port = null, int page = 1) =>
-        inventory.GetRuntimeAsync(deviceId, agentId, source, search, state, protocol, port, page, token);
+     Description("Page through the latest process, service or listener snapshot. Sort before paging, e.g. -cpu or -memory for HostProcesses. Inspect partial flags and timestamps before attributing ports to processes.")]
+    public Task<RuntimePage> ListHostRuntime(CancellationToken token, Guid deviceId, Guid agentId, InventorySource source,
+        string? search = null, string? state = null, string? protocol = null, int? port = null, int page = 1, string? sort = null)
+    {
+        if (source is not (InventorySource.HostProcesses or InventorySource.HostServices or InventorySource.HostListeners)
+            || !RuntimePage.AcceptsSort(source, sort) || page < 1)
+            throw new McpException("Invalid runtime source, page or sort field. See the host guide.");
+        return inventory.GetRuntimeAsync(deviceId, agentId, source, search, state, protocol, port, page, token, sort);
+    }
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
      Description("Read paged inventory changes for a device.")]

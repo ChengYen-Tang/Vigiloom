@@ -15,6 +15,7 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 | `/services` | [ApplicationManagement](../src/Hosts/Vigiloom.Mcp/Tools/ApplicationManagementTools.cs), [Application](../src/Hosts/Vigiloom.Mcp/Tools/ApplicationTools.cs), [Published](../src/Hosts/Vigiloom.Mcp/Tools/PublishedTools.cs), [Group](../src/Hosts/Vigiloom.Mcp/Tools/GroupTools.cs) |
 | `/services/{Id:guid}` · `/services/{Id:guid}/instances` · `/services/{Id:guid}/health` · `/services/{Id:guid}/incident-evidence` | [Application](../src/Hosts/Vigiloom.Mcp/Tools/ApplicationTools.cs), [ApplicationManagement](../src/Hosts/Vigiloom.Mcp/Tools/ApplicationManagementTools.cs), [Health](../src/Hosts/Vigiloom.Mcp/Tools/HealthTools.cs), [Export](../src/Hosts/Vigiloom.Mcp/Tools/ExportTools.cs), [Published](../src/Hosts/Vigiloom.Mcp/Tools/PublishedTools.cs) |
 | `/devices/archived` | [Device](../src/Hosts/Vigiloom.Mcp/Tools/DeviceTools.cs) |
+| `/devices/{Id:guid}` · VM and ESXi tabs | [Virtualization](../src/Hosts/Vigiloom.Mcp/Tools/Virtualization/VirtualizationTools.cs) |
 | `/settings/audit` | [Event](../src/Hosts/Vigiloom.Mcp/Tools/EventTools.cs), [Retention](../src/Hosts/Vigiloom.Mcp/Tools/RetentionTools.cs) |
 | `/devices` | [Device](../src/Hosts/Vigiloom.Mcp/Tools/DeviceTools.cs), [Group](../src/Hosts/Vigiloom.Mcp/Tools/GroupTools.cs), [Published](../src/Hosts/Vigiloom.Mcp/Tools/PublishedTools.cs) |
 | `/devices/{Id:guid}` · `/devices/{Id:guid}/ping` · `/devices/{Id:guid}/ping-history` | [Device](../src/Hosts/Vigiloom.Mcp/Tools/DeviceTools.cs), [Group](../src/Hosts/Vigiloom.Mcp/Tools/GroupTools.cs), [Host](../src/Hosts/Vigiloom.Mcp/Tools/HostTools.cs), [Inventory](../src/Hosts/Vigiloom.Mcp/Tools/InventoryTools.cs), [Integrity](../src/Hosts/Vigiloom.Mcp/Tools/IntegrityTools.cs), [Finding](../src/Hosts/Vigiloom.Mcp/Tools/FindingTools.cs), [Network](../src/Hosts/Vigiloom.Mcp/Tools/NetworkTools.cs), [Export](../src/Hosts/Vigiloom.Mcp/Tools/ExportTools.cs), [Published](../src/Hosts/Vigiloom.Mcp/Tools/PublishedTools.cs), [ApplicationManagement](../src/Hosts/Vigiloom.Mcp/Tools/ApplicationManagementTools.cs) |
@@ -42,7 +43,21 @@ Every row requires a personal access token (PAT) with MCP access, including publ
 | `/settings/stability` | [Retention](../src/Hosts/Vigiloom.Mcp/Tools/RetentionTools.cs) |
 | `/settings/telemetry-retention` | [Retention](../src/Hosts/Vigiloom.Mcp/Tools/RetentionTools.cs) |
 
-Manage the [Gateway OTLP source list](en/administrator/telemetry.md) in the web console. The health network tools control outbound HTTP probes. Account setup, sign-in, roles, credential administration, application reporting keys, channel secrets, enrollment secrets and error pages have no tools. The client supplies authentication outside of model arguments. Administrative settings that use a secret preserve it.
+### Web-only routes and scope
+
+- Use `/settings/otlp-networks` to manage the [Gateway OTLP source list](en/administrator/telemetry.md). The health network tools control outbound HTTP probes.
+- `/account/*` and `/services/{Id:guid}/report-key` handle identity and secrets. Keep sign-in, roles, PATs, application reporting keys, channel secrets and enrollment secrets out of model arguments.
+- `/Error` and `/not-found` are presentation routes.
+
+### Monitoring data
+
+| Web task | MCP equivalent | Interpretation |
+| --- | --- | --- |
+| Compare host load and service stability | `get_workspace` with hours 1 or 24 | Latest CPU, memory or disk usage and affected service duration. Each ranking returns up to ten rows. Omitting groupId excludes Self. |
+| Rank processes or resolve a listener | `query_host_inventory.list_host_runtime` | Check appliedSort, collection times and partial flags before comparing snapshots. |
+| Compare adapter rates | `query_host_metrics.list_host_network` and `get_host_metric_trend` | Match by adapter ID. Rates are bytes/s or errors/s. |
+| Check service dependencies and probes | `query_applications.list_application_instances` and `query_application_health.list_health_observations` | Omit bounds for latest checks or pass both from and to for up to seven days per request. |
+| Inspect current guests and ESXi | [Virtualization guide](../src/Hosts/Vigiloom.Mcp/Guides/virtualization.md) | VM snapshots are host-scoped. Standalone ESXi exposes a diagnostic tail and 24 hours of host performance. |
 
 Two actions on these pages have a narrower scope in MCP.
 
@@ -69,7 +84,7 @@ For task examples, read the [built-in guides](../src/Hosts/Vigiloom.Mcp/Guides/)
 | [Finding](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | **`query_vulnerabilities`** → `list_vulnerabilities`, `get_vulnerability_history`, `get_device_baseline`<br>**`query_detections`** → `list_sigma_events`, `list_sigma_gaps`, `list_ioc_detections` | **`configure_baseline`** → `record_baseline_exception` |
 | [Group](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Resources) | `list_groups`<br>**`query_groups`** → `get_group`, `list_group_devices`, `list_group_services` | **`add_monitoring_target`** → `create_group`<br>**`manage_group`** → `update_group`, `change_group_devices`, `change_group_services`<br>`delete_group` |
 | [Health](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Management) | — | **`read_health_checks`** → `get_health_networks`, `list_health_network_revisions`, `get_health_target`, `list_health_targets`, `list_latest_health_checks`<br>**`configure_health_checks`** → `update_health_networks`, `update_health_target`<br>`create_health_target` |
-| [Host](../src/Infrastructure/Vigiloom.Infrastructure/Clients/HostMonitoring) | **`query_devices`** → `get_agent_status`<br>**`query_host_logs`** → `get_host_log_status`, `list_host_logs`, `get_host_log`<br>**`query_host_metrics`** → `list_host_metrics`, `list_host_metric_series`, `get_host_metric_trend` | — |
+| [Host](../src/Infrastructure/Vigiloom.Infrastructure/Clients/HostMonitoring) | **`query_devices`** → `get_agent_status`<br>**`query_host_logs`** → `get_host_log_status`, `list_host_logs`, `get_host_log`<br>**`query_host_metrics`** → `list_host_metrics`, `list_host_metric_series`, `get_host_metric_trend`, `list_host_network` | — |
 | [Inbox](../src/Infrastructure/Vigiloom.Infrastructure/Clients/HostMonitoring) | — | **`read_agent_inbox`** → `get_agent_inbox_settings`, `preview_agent_inbox_settings`, `get_agent_replay_policy`<br>**`configure_agent_inbox`** → `update_agent_inbox_settings`, `activate_agent_inbox_cleanup`, `change_agent_replay_phase` |
 | [Integrity](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | **`query_integrity`** → `get_integrity`, `list_integrity_changes`, `get_integrity_chunk` | **`read_host_collection`** → `list_integrity_scopes`<br>**`add_host_collection`** → `create_integrity_scope`<br>**`manage_integrity_scope`** → `update_integrity_scope`, `retire_integrity_scope` |
 | [Intelligence](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | — | **`read_intelligence`** → `list_intelligence_sources`, `list_intelligence_revisions`, `get_advisory_import`, `list_signature_files`, `list_ioc_issues`, `get_signature_evidence`, `list_sigma_revision_rules`<br>**`manage_intelligence`** → `update_intelligence_policy`, `abandon_advisory_import`, `activate_intelligence_revision`, `revoke_intelligence_revision` |
@@ -89,6 +104,7 @@ For task examples, read the [built-in guides](../src/Hosts/Vigiloom.Mcp/Guides/)
 | [Scan](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Security) | **`query_yara_scans`** → `list_yara_scans`, `get_yara_scan` | **`read_yara_rules`** → `preview_yara_rule`, `list_yara_rules`, `get_yara_rule`, `list_yara_scopes`<br>**`run_yara_scan`** → `start_yara_scan`, `start_saved_yara_scan`<br>`cancel_yara_scan`, `delete_yara_rule`<br>**`configure_yara`** → `save_yara_rule`, `set_yara_scope_rule` |
 | [Schedule](../src/Hosts/Vigiloom.Web/Scheduling/ScheduleEndpoints.cs) | — | **`read_schedules`** → `list_schedules`, `get_scheduled_run`<br>**`run_schedule`** → `trigger_schedule`, `requeue_scheduled_run`<br>`remove_schedule`, `delete_scheduled_run` |
 | [SpeedSettings](../src/Infrastructure/Vigiloom.Infrastructure/Clients/Network) | — | **`read_network_settings`** → `get_speed_settings`, `get_speed_retention`, `preview_speed_retention`<br>**`configure_network`** → `update_speed_settings`, `update_speed_retention` |
+| [Virtualization](../src/Infrastructure/Vigiloom.Infrastructure/Clients/HostMonitoring) | **`query_virtualization`** → `list_virtual_machines`, `get_esxi_host`, `get_esxi_runtime`, `list_esxi_logs`, `list_esxi_performance` | — |
 
 ## Audit and verification
 

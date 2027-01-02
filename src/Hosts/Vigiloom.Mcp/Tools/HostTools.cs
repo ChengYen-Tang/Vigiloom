@@ -17,6 +17,7 @@ internal sealed class HostTools(IAgentStatusReader agents,
     IHostLogMonitoring collection,
     HostLogEvidenceReader evidence,
     IDeviceManagement devices,
+    TimeProvider clock,
     TelemetryRetentionAccess retention,
     EventTimelineAudit audit,
     IHttpContextAccessor http)
@@ -61,6 +62,24 @@ internal sealed class HostTools(IAgentStatusReader agents,
             ?? throw new McpException("No matching resource.");
 
     [McpServerTool(ReadOnly = true, UseStructuredContent = true),
+     Description("Match current Agent network adapters by ID with the latest traffic and error rates in the last 24 hours. Rates are bytes or errors per second. Empty readings mean unknown.")]
+    public async Task<Page<AdapterTraffic>> ListHostNetwork(CancellationToken token, Guid deviceId, int page = 1)
+    {
+        Page<AdapterTraffic>.Validate(page);
+        DeviceDetails device = await devices.GetAsync(deviceId, token) ?? throw new McpException("Device not found.");
+        if (device.IsEsxi) throw new McpException("This device uses ESXi monitoring, not Agent metrics.");
+        DateTimeOffset until = clock.GetUtcNow();
+        HostMetricValue[] samples = await metrics.GetPerformanceAsync(deviceId, until.AddHours(-HostMetricRetention.Hours), until, token)
+            ?? throw new McpException("Host performance unavailable.");
+        ILookup<string, HostMetricValue> traffic = samples.Where(item => item.Source == "system.network" && item.Dimension is not null)
+            .ToLookup(item => item.Dimension!, StringComparer.Ordinal);
+        Dictionary<string, NetworkAdapterInfo> adapters = device.Adapters.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        AdapterTraffic[] rows = adapters.Keys.Union(traffic.Select(group => group.Key), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal).Select(id => new AdapterTraffic(id, adapters.GetValueOrDefault(id), [.. traffic[id]])).ToArray();
+        return Page<AdapterTraffic>.From(rows, page);
+    }
+
+    [McpServerTool(ReadOnly = true, UseStructuredContent = true),
      Description("Find measured sources and dimensions for performance charts.")]
     public async Task<HostMetricSeriesPage> ListHostMetricSeries(CancellationToken token, Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page = 1) =>
         await metrics.GetSeriesAsync(deviceId, from, until, kind, page, token)
@@ -72,3 +91,5 @@ internal sealed class HostTools(IAgentStatusReader agents,
         await metrics.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token)
             ?? throw new McpException("No matching resource.");
 }
+
+internal sealed record AdapterTraffic(string AdapterId, NetworkAdapterInfo? Adapter, HostMetricValue[] Readings);
