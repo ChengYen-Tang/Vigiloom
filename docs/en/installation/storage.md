@@ -1,6 +1,6 @@
 # Preserve Docker data and prepare for upgrades
 
-[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh-tw/installation/storage.md)
+[Documentation](../README.md) › [Installation and deployment](README.md) · [繁體中文](../../zh/installation/storage.md)
 
 Work in the original `docker/` directory with the same `.env`, project name and volumes. Follow the update steps below to apply changed settings or images.
 

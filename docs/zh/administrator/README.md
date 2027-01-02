@@ -7,6 +7,7 @@
 ## 開始使用
 
 - [登入與查看監控總覽](overview.md)
+- [比較主機負載與服務穩定性](overview.md#triage)
 - [檢查 Self 服務與依賴項目](self.md)
 - [建立群組與管理成員](groups.md)
 - [管理帳號與公開範圍](accounts.md)
@@ -20,6 +21,8 @@
 - [安裝 Agent 監控主機](agent.md)
 - [檢查主機效能、程序與日誌](hosts.md)
 - [查看個別網卡的流量與錯誤](hosts.md#traffic)
+- [查高負載程序與監聽埠](hosts.md#runtime)
+- [查看 Hyper-V 和 KVM 目前的虛擬機器](hosts.md#vms)
 - [調整採集設定與更新單台主機](agent-settings.md)
 - [管理套件與批量更新 Agent](agent-updates.md)
 - [查漏洞與修補](security.md)

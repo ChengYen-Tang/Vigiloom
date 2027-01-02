@@ -16,6 +16,22 @@
 
 下載 Windows 安裝包時，Resources 會預先從 GitHub 及 Microsoft 下載相依工具，存到平台套件目錄的 `dependencies` 子目錄。安裝包與工具分開快取。若預先下載失敗，主機需要該工具時 Resources 會重試。請允許 Resources 存取 GitHub 發布檔案、`download.sysinternals.com`、`aka.ms` 及其下載重新導向目的地。多個 Resources 實例請共用套件目錄。
 
+<a id="installers"></a>
+
+## 從 GitHub 選擇安裝包
+
+前往 [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases)，開啟所需版本的 `agent-v` 發行項目，依目標主機選一個安裝包即可。平台會從同一份安裝包取出更新包，供已安裝 Agent 的主機使用。
+
+主機或虛擬機器支援 SSE3、SSSE3、SSE4.1、SSE4.2、POPCNT 和 CX16 時，請選 **標準版**。缺少其中一項時，請選 **舊版 CPU 相容版**。
+
+| 目標主機 | 標準版 | 舊版 CPU 相容版 |
+| --- | --- | --- |
+| Windows x64 | `vigiloom-agent-win-x64.zip` | `vigiloom-agent-win-x64-compat.zip` |
+| Windows x86 | `vigiloom-agent-win-x86.zip` | `vigiloom-agent-win-x86-compat.zip` |
+| Linux x64 | `vigiloom-agent-linux-x64.tar.gz` | `vigiloom-agent-linux-x64-compat.tar.gz` |
+
+`linux-tools-source.tar.gz` 是隨附的 Linux 工具原始碼，安裝與更新時都可略過。
+
 ## 選擇要更新的主機
 
 1. 在套件庫找到目標版本，按 **選擇主機**。也可直接開啟 **主機與更新**，稍後再選 **目標版本**。

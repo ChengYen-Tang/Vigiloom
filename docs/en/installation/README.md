@@ -1,6 +1,6 @@
 # Installation and deployment
 
-[Documentation](../README.md) · [繁體中文](../../zh-tw/installation/README.md)
+[Documentation](../README.md) · [繁體中文](../../zh/installation/README.md)
 
 For a published build, choose a **Server** release with a `vigiloom-mcp-` asset on [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases). Use the part of the tag after `server-v`, including any prerelease suffix, for all services, images and configuration files. The host Agent has its own releases. Prebuilt images and service packages require no .NET SDK on the host.
 

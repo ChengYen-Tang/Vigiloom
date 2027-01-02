@@ -1,6 +1,6 @@
 # Check Self instances and dependencies
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/self.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/self.md)
 
 When users report a slowdown, identify the affected Vigiloom service and replica before changing a setting.
 

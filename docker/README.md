@@ -4,7 +4,7 @@ Use Linux x64 containers. Run the commands from this directory. The Linux
 images handle Self replica identification internally. Keep the images and
 Compose files on the same Server release.
 
-[English deployment guide](../docs/en/installation/docker.md) · [繁體中文部署手冊](../docs/zh-tw/installation/docker.md)
+[English deployment guide](../docs/en/installation/docker.md) · [繁體中文部署手冊](../docs/zh/installation/docker.md)
 
 ## Select infrastructure
 

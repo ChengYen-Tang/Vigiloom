@@ -1,6 +1,6 @@
 # Manage packages and update Agents in bulk
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/agent-updates.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/agent-updates.md)
 
 As an administrator, open **Platform settings → Agent packages & updates**. The same **Package library**, **Hosts & updates** and **Update history** tabs are available from **Devices & hosts → Install Agent**.
 
@@ -15,6 +15,22 @@ As an administrator, open **Platform settings → Agent packages & updates**. Th
 If the row says **Update saved, installer unavailable**, existing Agents can use the update. Select **Retry** to fetch the installer for [new hosts](agent.md). If it says **Download not confirmed**, reopen the library to check what was saved before retrying missing downloads.
 
 When caching a Windows installer, Resources also fetches tools from GitHub and Microsoft into the `dependencies` subdirectory of the platform package cache. The installer and tools are cached separately. If a tool fails to download, Resources retries when a host requests it. Allow Resources to reach GitHub release assets, `download.sysinternals.com`, `aka.ms` and their download redirect destinations. Share the package directory across Resources replicas.
+
+<a id="installers"></a>
+
+## Choose an installer on GitHub
+
+On [GitHub Releases](https://github.com/ChengYen-Tang/Vigiloom/releases), open the desired `agent-v` release and choose one installer for the host. The platform extracts the update from that installer for enrolled hosts.
+
+Choose **Standard** if the host or VM exposes SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT and CX16. If any are missing, choose **Legacy CPU compatibility**.
+
+| Target | Standard | Legacy CPU compatibility |
+| --- | --- | --- |
+| Windows x64 | `vigiloom-agent-win-x64.zip` | `vigiloom-agent-win-x64-compat.zip` |
+| Windows x86 | `vigiloom-agent-win-x86.zip` | `vigiloom-agent-win-x86-compat.zip` |
+| Linux x64 | `vigiloom-agent-linux-x64.tar.gz` | `vigiloom-agent-linux-x64-compat.tar.gz` |
+
+`linux-tools-source.tar.gz` contains the source code for bundled Linux tools. You can skip it for installations and updates.
 
 ## Choose hosts
 

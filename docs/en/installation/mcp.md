@@ -1,6 +1,6 @@
 # Deploy Vigiloom.Mcp
 
-[Installation](README.md) · [繁體中文](../../zh-tw/installation/mcp.md)
+[Installation](README.md) · [繁體中文](../../zh/installation/mcp.md)
 
 MCP and Web share the Gateway. Use the Gateway for `/mcp` and file transfers under `/mcp/files/…`. Preserve the `Authorization` header through any reverse proxy. Every MCP request requires a valid personal access token (PAT), including queries for public data.
 

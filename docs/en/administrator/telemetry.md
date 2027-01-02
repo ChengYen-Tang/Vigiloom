@@ -1,6 +1,6 @@
 # Send OTLP and verify telemetry
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/telemetry.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/telemetry.md)
 
 [Register the application](application.md) first. To send OTLP/HTTP protobuf directly to the Gateway, configure the SDK with these values.
 

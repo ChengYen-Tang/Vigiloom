@@ -19,6 +19,16 @@ Vigiloom 在 MCP 初始化時提供共通指引和指南索引，不需要另外
 
 可以請 AI 助理「只查詢 Self 群組，列出健康與異常的服務數、資料時間和需要注意的實例，不修改任何設定」。核對結果時，先在 **監控總覽** 選擇 [Self](self.md)。`get_workspace` 省略 `groupId` 時會排除 Self。要查 Self，先以 `list_groups` 找到 `isSelf=true` 的群組，再傳入它的 ID。
 
+<a id="compare"></a>
+
+## 用唯讀查詢核對監控總覽
+
+> 請查台北機房群組過去 1 小時的磁碟使用率前三名，列出磁碟區、剩餘容量和採樣時間。找出同時段受影響時間最長的服務，列出資料涵蓋情況和逐筆檢查結果。資料不足時請標明，不修改設定。
+
+1. 核對[監控總覽](overview.md#triage)的群組和時段。只要摘要和群組清單時，省略 `hours` 和 `rankBy`。要排名時，呼叫 `get_workspace`，傳入 `hours`（1 或 24）和 `rankBy`（預設 `Cpu`，也可選 `Memory` 或 `Disk`）。本例選 1 和 `Disk`。
+2. 檢查 `insights` 的 UTC 起訖時間。主機與服務各最多十筆。Web 的 **最新變化** 合計最多三筆，MCP 在 Agent、Ping、服務各回傳最多三筆。要比對畫面，合併各類的 `recentChanges`，按 `at` 由新到舊取前三筆。若 `unavailable` 或 `changesUnavailable` 為真，請標示資料不完整。
+3. 用服務 ID 查[逐筆健康檢查](telemetry.md#health-history)。`list_health_observations` 省略起訖時間時，每個目標只取最近一次結果。查歷史時同時提供 UTC 的 `from` 和 `to`，每次最多七天。若 `hasMore` 為真，保持時段不變，從第 1 頁逐頁往後查。核對[實例依賴項目](self.md)時，先看 `checkedAt` 與 `dependenciesStale`，避免將過期結果當成現況。
+
 ## 診斷 Vigiloom 並回報問題
 
 **先診斷。** 請 AI 助理讀取 [平台診斷指南](../../../src/Hosts/Vigiloom.Mcp/Guides/diagnostics.md)。例如：
@@ -43,7 +53,10 @@ Vigiloom MCP 不會代管 GitHub 憑證。確認內容並明確同意送出後�
 | --- | --- | --- |
 | 查看群組詳情 | `query_groups` | `{"get_group":{"id":"<群組 ID>"}}` |
 | 查看 24 小時內最新磁碟使用率排名及服務穩定性 | `get_workspace` | `{"groupId":"<群組 ID>","hours":24,"rankBy":"Disk"}` |
+| 找出設備目前的 Agent ID | `query_devices` | `{"get_device_agent":{"deviceId":"<設備 ID>"}}` |
 | 依 CPU 使用率排序最新程序快照 | `query_host_inventory` | `{"list_host_runtime":{"deviceId":"<設備 ID>","agentId":"<Agent ID>","source":"HostProcesses","sort":"-cpu"}}` |
+| 查 TCP 443 的監聽程序 | `query_host_inventory` | `{"list_host_runtime":{"deviceId":"<設備 ID>","agentId":"<Agent ID>","source":"HostListeners","protocol":"tcp","port":443}}` |
+| 查看實例和依賴檢查 | `query_applications` | `{"list_application_instances":{"id":"<應用 ID>","page":1}}` |
 | 查詢網卡與流量 | `query_host_metrics` | `{"list_host_network":{"deviceId":"<設備 ID>"}}` |
 | 查詢逐筆健康檢查 | `query_application_health` | `{"list_health_observations":{"id":"<應用 ID>","from":"<開始 UTC>","to":"<結束 UTC>"}}` |
 | 查詢已關機的 VM | `query_virtualization` | `{"list_virtual_machines":{"deviceId":"<主機設備 ID>","power":"Off"}}` |
@@ -52,7 +65,9 @@ Vigiloom MCP 不會代管 GitHub 憑證。確認內容並明確同意送出後�
 | 查看 YARA 掃描結果 | `query_yara_scans` | `{"get_yara_scan":{"deviceId":"<設備 ID>","scanId":"<掃描 ID>"}}` |
 | 列出排程（管理員） | `read_schedules` | `{"list_schedules":{}}` |
 
-查詢 Hyper-V、KVM 或獨立 ESXi 時，先讀取 `vigiloom://guides/virtualization`。VM 移轉後，請比對主機及快照時間。快照過期或無法讀取時，不能判定 VM 已消失。
+查[程序快照](hosts.md#runtime)時，排序欄位前加 `-` 表示降冪。核對 `appliedSort`，翻頁時維持相同篩選與排序。若 `observedAt` 改變，請從第一頁重新比對。查[網卡流量](hosts.md#traffic)時，以介面卡 ID 對應盤點，核對 Agent ID 與採樣時間。沒有讀值時保留缺值。
+
+查詢 [Hyper-V、KVM](hosts.md#vms) 或[獨立 ESXi](esxi.md#mcp) 時，先讀取 `vigiloom://guides/virtualization`。請使用虛擬化主機的設備 ID。VM 移轉後，比對兩台主機的採集狀態與快照時間。快照過期或無法讀取時，不能判定 VM 已消失。
 
 ## 下載資料
 

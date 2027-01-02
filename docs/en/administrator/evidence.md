@@ -1,6 +1,6 @@
 # Investigate application errors and exceptions
 
-[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh-tw/administrator/evidence.md)
+[Documentation](../README.md) › [Administrator guide](README.md) · [繁體中文](../../zh/administrator/evidence.md)
 
 A healthy endpoint can coexist with failed requests. For example, if an order submission failed, record the time, timezone and trace ID if available.
 

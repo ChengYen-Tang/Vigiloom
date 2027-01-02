@@ -1,12 +1,13 @@
 # Administrator guide
 
-[Documentation](../README.md) · [繁體中文](../../zh-tw/administrator/README.md)
+[Documentation](../README.md) · [繁體中文](../../zh/administrator/README.md)
 
 If the platform has no administrator yet, [complete initial setup](../installation/setup.md).
 
 ## Getting started
 
 - [Sign in and read the overview](overview.md)
+- [Compare host load and service stability](overview.md#triage)
 - [Check Self instances and dependencies](self.md)
 - [Create a group and manage members](groups.md)
 - [Manage accounts and public access](accounts.md)
@@ -20,6 +21,8 @@ If the platform has no administrator yet, [complete initial setup](../installati
 - [Install an Agent on a host](agent.md)
 - [Inspect host performance, processes and logs](hosts.md)
 - [Check traffic and errors by adapter](hosts.md#traffic)
+- [Find busy processes and listening ports](hosts.md#runtime)
+- [Check current Hyper-V and KVM guests](hosts.md#vms)
 - [Change collection settings and update one Agent](agent-settings.md)
 - [Manage packages and update Agents in bulk](agent-updates.md)
 - [Check vulnerabilities and fixes](security.md)

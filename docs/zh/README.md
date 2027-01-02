@@ -1,6 +1,6 @@
 # Vigiloom 使用文件
 
-[專案首頁](../../README.md) · [English](../en/README.md)
+[專案首頁](../../README.zh.md) · [English](../en/README.md)
 
 ## [安裝與部署](installation/README.md)
 
